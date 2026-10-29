@@ -59,7 +59,7 @@ export default function ChatInput() {
           disabled={isStreaming}
           autoSize={{ minRows: 3, maxRows: 10 }}
           maxLength={MAX_INPUT_CHARS}
-          bordered={false}
+          variant="borderless"
         />
         <div className="chat-input-toolbar">
           {/* 左侧保留区：后续可放附件、截图、字数等；当前仅在接近上限时展示计数 */}

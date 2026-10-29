@@ -15,6 +15,7 @@ import {
 } from '@ant-design/icons';
 import type { UIToolCall } from '@/domain/conversation';
 import { useChatStream } from '@/presentation/hooks/useChatStream';
+import { useChatStore } from '@/presentation/store/chatStore';
 
 const { Text } = Typography;
 
@@ -35,7 +36,11 @@ interface ToolCallCardProps {
 
 export default function ToolCallCard({ toolCall }: ToolCallCardProps) {
   const { confirmTool } = useChatStream();
+  const pendingConfirmId = useChatStore((s) => s.pendingConfirmId);
   const meta = statusMap[toolCall.status];
+  // 仅当前挂起的确认可点；历史卡片残留 awaiting_confirm 态时按钮置灰，
+  // 避免误触 confirmTool 决议了别的在途确认
+  const confirmable = toolCall.id === pendingConfirmId;
 
   return (
     <Card size="small" className="tool-call-card">
@@ -55,10 +60,15 @@ export default function ToolCallCard({ toolCall }: ToolCallCardProps) {
 
         {toolCall.status === 'awaiting_confirm' && (
           <Space>
-            <Button size="small" type="primary" onClick={() => confirmTool(true)}>
+            <Button
+              size="small"
+              type="primary"
+              disabled={!confirmable}
+              onClick={() => confirmTool(true)}
+            >
               允许
             </Button>
-            <Button size="small" danger onClick={() => confirmTool(false)}>
+            <Button size="small" danger disabled={!confirmable} onClick={() => confirmTool(false)}>
               拒绝
             </Button>
           </Space>

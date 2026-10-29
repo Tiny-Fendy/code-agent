@@ -376,7 +376,7 @@ body {
   color: #ff4d4f;
 }
 
-/* 圆形 icon 按钮：发送灰底白图标，hover 变主色；停止为红色 */
+/* 圆形 icon 按钮：发送可用时主色底白图标，hover 加深；禁用时灰底；停止为红色 */
 .chat-input-btn {
   width: 32px;
   height: 32px;
@@ -392,12 +392,12 @@ body {
 }
 
 .chat-input-btn-send {
-  background: #e0e0e0;
+  background: #12B886;
   color: #fff;
 }
 
 .chat-input-btn-send:hover:not(:disabled) {
-  background: #12B886;
+  background: #0ca678;
 }
 
 .chat-input-btn-send:disabled {
