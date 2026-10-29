@@ -5,10 +5,17 @@
  * 收敛在同一个类里；入口 index.ts 只负责创建实例并调用 bootstrap()。
  */
 
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, globalShortcut, session } from 'electron';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { MainServices } from '@code-agent/contracts';
-import { RpcRouter, bindIpc } from '@code-agent/rpc/main';
+import {
+  RpcRouter,
+  bindIpc,
+  openInspectorPanel,
+  registerInspectorSchemePrivileges,
+} from '@code-agent/rpc/main';
 import { registerServices } from './rpc/services';
 import { MainWindow } from './window/MainWindow';
 import { ConsoleLogger } from './logger';
@@ -18,12 +25,20 @@ const SERVICE_KEYS = ['config', 'chat', 'file'] as const satisfies ReadonlyArray
   keyof MainServices
 >;
 
+// React Developer Tools 的 Chrome 扩展 ID（本机 Chrome 商店安装目录按此 ID 组织）
+const REACT_DEVTOOLS_ID = 'fmkadmapgofadopljbjfkapdkoienihi';
+
 export class AppBootstrap {
   private readonly logger = new ConsoleLogger();
 
   /** 启动应用：注册生命周期，等待 ready 后装配服务并创建窗口 */
   async bootstrap(): Promise<void> {
     this.setupPaths();
+    // inspector 的自定义 scheme 必须在 app ready 之前注册（F21）；
+    // dev 编译期常量分支，生产构建整段消除（F25/F27）
+    if (import.meta.env.MODE === 'development') {
+      registerInspectorSchemePrivileges();
+    }
     this.registerLifecycle();
     await app.whenReady();
     await this.start();
@@ -59,18 +74,65 @@ export class AppBootstrap {
     });
   }
 
-  /** ready 之后：RPC 服务装配 + 首窗 */
+  /** ready 之后：RPC 服务装配 + 开发工具扩展 + 首窗 */
   private async start(): Promise<void> {
     const router = new RpcRouter<MainServices>({ serviceKeys: SERVICE_KEYS });
     await registerServices(router, app.getPath('userData'), this.logger);
     bindIpc(router);
 
+    // 扩展必须在建窗之前加载，窗口的 DevTools 才会出现对应面板
+    await this.loadDevToolsExtensionInDevelopment();
     this.createWindow();
+    this.registerInspectorShortcutInDevelopment();
 
     this.logger.info('app ready', {
       mode: import.meta.env.MODE,
       userData: app.getPath('userData'),
     });
+  }
+
+  /**
+   * 开发环境注册 RPC Inspector 打开快捷键（Cmd/Ctrl+Alt+I）
+   *
+   * 触发器只负责打开面板，捕获策略由使用者在需要时自行决定；
+   * dev 编译期常量分支，生产构建整段消除（F27）。
+   */
+  private registerInspectorShortcutInDevelopment(): void {
+    if (import.meta.env.MODE !== 'development') return;
+    globalShortcut.register('CommandOrControl+Alt+I', () => openInspectorPanel());
+    app.on('will-quit', () => globalShortcut.unregisterAll());
+  }
+
+  /**
+   * 开发环境加载 Chrome DevTools 扩展（React DevTools）
+   *
+   * Electron 不持久化 loadExtension 安装的扩展，每次启动都需重新加载；
+   * 路径为本机 Chrome 商店安装目录（当前仅覆盖 macOS Chrome Default profile）。
+   * 扩展未安装或加载失败只记录日志，不阻塞启动。
+   */
+  private async loadDevToolsExtensionInDevelopment(): Promise<void> {
+    if (import.meta.env.MODE !== 'development') return;
+
+    const extRoot = path.join(
+      os.homedir(),
+      'Library/Application Support/Google/Chrome/Default/Extensions',
+      REACT_DEVTOOLS_ID,
+    );
+    try {
+      // 目录形如 <版本>_0，numeric 排序保证 10.x > 9.x，取最新版本
+      const latest = fs
+        .readdirSync(extRoot)
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+        .at(-1);
+      if (!latest) throw new Error('extension not installed');
+      await session.defaultSession.loadExtension(path.join(extRoot, latest));
+      this.logger.info('devtools extension loaded', {
+        name: 'React Developer Tools',
+        version: latest,
+      });
+    } catch (error) {
+      this.logger.warn('devtools extension skipped', { reason: String(error) });
+    }
   }
 
   private createWindow(): void {

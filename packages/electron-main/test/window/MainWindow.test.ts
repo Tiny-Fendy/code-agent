@@ -87,7 +87,7 @@ describe('MainWindow 创建与安全配置', () => {
   });
 
   it('preload 指向构建产物目录下的 preload/index.mjs', () => {
-    delete process.env.VITE_DEV_SERVER_URL;
+    delete process.env.ELECTRON_RENDERER_URL;
 
     new MainWindow({ logger });
 
@@ -99,8 +99,9 @@ describe('MainWindow 创建与安全配置', () => {
 });
 
 describe('MainWindow 页面加载', () => {
-  it('存在 VITE_DEV_SERVER_URL 时加载开发服务器，不加载本地文件', () => {
-    process.env.VITE_DEV_SERVER_URL = 'http://localhost:5173';
+  it('存在 ELECTRON_RENDERER_URL 时加载开发服务器，不加载本地文件', () => {
+    // electron-vite dev 注入的 dev server 地址变量是 ELECTRON_RENDERER_URL（非 VITE_DEV_SERVER_URL）
+    process.env.ELECTRON_RENDERER_URL = 'http://localhost:5173';
 
     new MainWindow({ logger });
 
@@ -110,7 +111,7 @@ describe('MainWindow 页面加载', () => {
   });
 
   it('没有 dev server 时加载 renderer/index.html', () => {
-    delete process.env.VITE_DEV_SERVER_URL;
+    delete process.env.ELECTRON_RENDERER_URL;
 
     new MainWindow({ logger });
 

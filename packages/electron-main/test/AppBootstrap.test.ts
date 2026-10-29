@@ -37,11 +37,34 @@ const h = vi.hoisted(() => {
     sequence.push('mainWindow');
   });
   const logInfo = vi.fn();
+  const logWarn = vi.fn();
+  const loadExtension = vi.fn(async () => ({ id: 'ext-1' }));
+  const readdirSync = vi.fn((): string[] => []);
+  const registerInspectorSchemePrivileges = vi.fn(() => {
+    sequence.push('inspectorScheme');
+  });
+  const openInspectorPanel = vi.fn();
+  const globalShortcut = { register: vi.fn(), unregisterAll: vi.fn() };
 
-  return { sequence, appHandlers, app, BrowserWindow, registerServices, bindIpc, rpcRouter, mainWindow, logInfo };
+  return {
+    sequence, appHandlers, app, BrowserWindow, registerServices, bindIpc, rpcRouter,
+    mainWindow, logInfo, logWarn, loadExtension, readdirSync,
+    registerInspectorSchemePrivileges, openInspectorPanel, globalShortcut,
+  };
 });
 
-vi.mock('electron', () => ({ app: h.app, BrowserWindow: h.BrowserWindow }));
+vi.mock('electron', () => ({
+  app: h.app,
+  BrowserWindow: h.BrowserWindow,
+  session: { defaultSession: { loadExtension: h.loadExtension } },
+  globalShortcut: h.globalShortcut,
+}));
+vi.mock('node:fs', () => ({
+  default: { readdirSync: (...args: Parameters<typeof h.readdirSync>) => h.readdirSync(...args) },
+}));
+vi.mock('node:os', () => ({
+  default: { homedir: () => '/home/tester' },
+}));
 vi.mock('../src/rpc/services/index.ts', () => ({ registerServices: h.registerServices }));
 vi.mock('@code-agent/rpc/main', () => ({
   RpcRouter: class {
@@ -50,6 +73,8 @@ vi.mock('@code-agent/rpc/main', () => ({
     }
   },
   bindIpc: (router: unknown) => h.bindIpc(router),
+  registerInspectorSchemePrivileges: () => h.registerInspectorSchemePrivileges(),
+  openInspectorPanel: () => h.openInspectorPanel(),
 }));
 vi.mock('../src/window/MainWindow', () => ({
   MainWindow: class {
@@ -62,6 +87,9 @@ vi.mock('../src/logger/index', () => ({
   ConsoleLogger: class {
     info(...args: unknown[]) {
       h.logInfo(...args);
+    }
+    warn(...args: unknown[]) {
+      h.logWarn(...args);
     }
   },
 }));
@@ -86,6 +114,7 @@ afterEach(() => {
   }
   delete process.env.DIST;
   delete process.env.VITE_PUBLIC;
+  vi.unstubAllEnvs();
 });
 
 function setPlatform(platform: string): void {
@@ -179,5 +208,85 @@ describe('AppBootstrap 生命周期', () => {
     h.BrowserWindow.getAllWindows.mockReturnValue([]);
     activate?.();
     expect(h.mainWindow).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('AppBootstrap RPC Inspector 接入（仅开发模式）', () => {
+  it('开发模式：ready 之前注册 scheme，并注册打开面板快捷键', async () => {
+    vi.stubEnv('MODE', 'development');
+
+    await new AppBootstrap().bootstrap();
+
+    // inspector scheme 必须先于 app ready 注册
+    expect(h.sequence[0]).toBe('inspectorScheme');
+    expect(h.globalShortcut.register).toHaveBeenCalledWith(
+      'CommandOrControl+Alt+I',
+      expect.any(Function),
+    );
+  });
+
+  it('非开发模式：不注册 scheme，也不注册快捷键（生产零残留）', async () => {
+    await new AppBootstrap().bootstrap();
+
+    expect(h.registerInspectorSchemePrivileges).not.toHaveBeenCalled();
+    expect(h.globalShortcut.register).not.toHaveBeenCalled();
+  });
+});
+
+describe('AppBootstrap DevTools 扩展加载（仅开发模式）', () => {
+  it('开发模式：加载本机 React DevTools 最新版本并记录日志', async () => {
+    // 版本号倒序排列：numeric 语义下 10.x 应排在 9.x 之后，验证取的是最新版本
+    vi.stubEnv('MODE', 'development');
+    h.readdirSync.mockReturnValue(['9.0.0_0', '10.0.0_0']);
+
+    await new AppBootstrap().bootstrap();
+
+    expect(h.loadExtension).toHaveBeenCalledWith(
+      path.normalize(
+        '/home/tester/Library/Application Support/Google/Chrome/Default/Extensions/fmkadmapgofadopljbjfkapdkoienihi/10.0.0_0',
+      ),
+    );
+    expect(h.logInfo).toHaveBeenCalledWith(
+      'devtools extension loaded',
+      expect.objectContaining({ name: 'React Developer Tools', version: '10.0.0_0' }),
+    );
+  });
+
+  it('非开发模式：不读取扩展目录，也不调用 loadExtension', async () => {
+    await new AppBootstrap().bootstrap();
+
+    expect(h.readdirSync).not.toHaveBeenCalled();
+    expect(h.loadExtension).not.toHaveBeenCalled();
+  });
+
+  it('扩展目录不存在：记录 warn，不抛异常，窗口照常创建', async () => {
+    vi.stubEnv('MODE', 'development');
+    h.readdirSync.mockImplementation(() => {
+      throw new Error('ENOENT: no such directory');
+    });
+
+    await new AppBootstrap().bootstrap();
+
+    expect(h.loadExtension).not.toHaveBeenCalled();
+    expect(h.logWarn).toHaveBeenCalledWith(
+      'devtools extension skipped',
+      expect.objectContaining({ reason: expect.stringContaining('ENOENT') }),
+    );
+    expect(h.mainWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('loadExtension 失败：记录 warn，启动流程继续', async () => {
+    vi.stubEnv('MODE', 'development');
+    // clearAllMocks 不清 implementation，显式重置目录 mock，让流程走到 loadExtension
+    h.readdirSync.mockReturnValue(['8.0.0_0']);
+    h.loadExtension.mockRejectedValue(new Error('manifest invalid'));
+
+    await new AppBootstrap().bootstrap();
+
+    expect(h.logWarn).toHaveBeenCalledWith(
+      'devtools extension skipped',
+      expect.objectContaining({ reason: expect.stringContaining('manifest invalid') }),
+    );
+    expect(h.mainWindow).toHaveBeenCalledTimes(1);
   });
 });

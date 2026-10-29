@@ -1,0 +1,37 @@
+[
+  {
+    "role": "assistant",
+    "content": "好的，我先浏览一下项目根目录，了解工程结构。",
+    "toolCalls": [
+      {
+        "id": "call_mock_list_dir",
+        "name": "list_dir",
+        "arguments": { "dir_path": ".", "max_depth": 2 }
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": "目录结构已拿到。接下来执行一条只读命令验证 Shell 通道，该命令需要你确认后才会执行。",
+    "toolCalls": [
+      {
+        "id": "call_mock_run_command",
+        "name": "run_command",
+        "arguments": { "command": "echo mock-shell-ok", "timeout_ms": 10000 }
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": "命令输出正常，工具链与确认门控均已验证。",
+    "toolCalls": [
+      {
+        "id": "call_mock_finish",
+        "name": "finish",
+        "arguments": {
+          "summary": "Mock 主流程验证完成：文本流式输出、list_dir 工具调用、run_command 确认门控、finish 收尾均正常。"
+        }
+      }
+    ]
+  }
+]

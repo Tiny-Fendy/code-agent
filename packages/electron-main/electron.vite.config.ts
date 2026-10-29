@@ -1,5 +1,6 @@
 import { defineConfig } from 'electron-vite';
 import { resolve } from 'path';
+import react from '@vitejs/plugin-react';
 
 // electron-vite 配置
 // preload 入口与本包 src/preload/index.ts，实现收口在 @code-agent/rpc/preload
@@ -32,6 +33,8 @@ export default defineConfig({
     },
   },
   renderer: {
+    // React Fast Refresh 依赖此插件；缺它则 HMR 退化为整页刷新，组件状态丢失
+    plugins: [react()],
     root: resolve(__dirname, '../web'),
     resolve: {
       // 与 web 包 vite.config.ts / tsconfig paths 保持一致（electron-vite renderer 不继承 web 包配置）

@@ -42,8 +42,9 @@ export class MainWindow {
 
   /** 开发环境加载 Vite dev server，生产环境加载静态文件 */
   private load(): void {
-    if (process.env.VITE_DEV_SERVER_URL) {
-      this.win.loadURL(process.env.VITE_DEV_SERVER_URL);
+    // electron-vite dev 注入的 dev server 地址变量是 ELECTRON_RENDERER_URL（非 VITE_DEV_SERVER_URL）
+    if (process.env.ELECTRON_RENDERER_URL) {
+      this.win.loadURL(process.env.ELECTRON_RENDERER_URL);
     } else {
       this.win.loadFile(path.join(import.meta.dirname, '../renderer/index.html'));
     }
