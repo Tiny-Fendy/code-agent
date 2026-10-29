@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "RPC 通信机制包：协议 / 主进程 Router / preload 哑管道 / 渲染端客户端 / mock 框架，零业务概念",
+  "sideEffects": false,
   "exports": {
     "./protocol": {
       "types": "./dist/protocol.d.ts",
@@ -24,6 +25,10 @@
     "./mock": {
       "types": "./dist/mock/index.d.ts",
       "import": "./dist/mock/index.js"
+    },
+    "./inspector": {
+      "types": "./dist/inspector/index.d.ts",
+      "import": "./dist/inspector/index.js"
     }
   },
   "scripts": {

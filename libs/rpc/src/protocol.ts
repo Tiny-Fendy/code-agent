@@ -27,6 +27,22 @@ export interface RpcRequest {
   args: unknown[];
 }
 
+// ---- 可观测性信封（inspector，types only；上方核心类型与 Router 签名不变） ----
+
+/**
+ * 请求信封：RpcRequest + 可选 traceId（F1/D2）。
+ * traceId 由 preload 的 transport.invoke 在发出时生成；字段可选，
+ * mock Transport 与既有构造 RpcRequest 的代码零改动。
+ */
+export type RpcRequestEnvelope = RpcRequest & { traceId?: string };
+
+/**
+ * 响应信封：RpcResponse + 可选 traceId（F2/D2）。
+ * 由 main 侧 dispatch 外壳在返回后原样回带 req.traceId；
+ * 渲染端 client 拆信封无感知（结构化类型吞掉多余字段）。
+ */
+export type RpcResponseEnvelope<T = unknown> = RpcResponse<T> & { traceId?: string };
+
 /**
  * 原子传输接口（preload 哑管道，Proxy 在 web 层）
  * preload 负责实现，web 负责消费；新增任何服务方法，preload 零改动

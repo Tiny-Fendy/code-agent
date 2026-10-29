@@ -37,7 +37,7 @@
 
 ## 4. 方向决策
 
-第二期主线 = **四大地基任务（A→B→C→D）+ 测试基建穿插**。
+第二期主线 = **四大地基任务（A→B→C→D）+ 一条并行可观测性任务（E）+ 测试基建穿插**。
 功能层只在地基就绪后落地对应部分，不提前写。
 
 ```
@@ -52,9 +52,14 @@ C. 工具元数据与安全模型
 
 D. 权限引擎（规则模型）
    └─→ 解锁：权限规则 UI（allow once / always / deny）
+
+E. RPC Inspector（可观测性，归属 libs/rpc）
+   └─→ 解锁：全链路 IPC 时延拆解、流式帧可视化、协议回归的抓手
+        加速 A/B/C/D 的调试；协议稳定即可启动，不依赖其他地基
 ```
 
 测试基建（e2e 全链路、LLM mock server）穿插在 A/B/C/D 中，不单独占阶段。
+E 与 A/B/C/D 并行，且越早越好——它本身就是调试其余任务的工具。
 
 ---
 
@@ -121,6 +126,30 @@ D. 权限引擎（规则模型）
 - "总是允许"在 UI 确认卡片上落规则（功能层入口，本阶段只做引擎与数据模型）
 
 **验收**：规则命中后不再弹确认；deny 规则直接返回拒绝结果；规则写入后可持久化并在重启后生效。
+
+### E. RPC Inspector（可观测性）
+
+**包**：`libs/rpc`（让 RPC 成为"通信 + 协议 + 调试"的完整方案）
+
+**目标**：把第一期"print 调试"升级为结构化全链路可观测。所有 IPC 调用在协议层自动埋点，零业务侵入，开发期一键打开面板查看。
+
+**核心决策**：
+- **归属 RPC 包**：协议是单源事实，调试必须与协议同包演进；消费方零配置即用
+- **零 UI 框架依赖**：面板是自包含 `viewer.html`（vanilla JS + shadow DOM），不向 RPC 包引入 React/Vue。消费方若想换皮，可直接订阅同一事件源自己画
+- **生产零开销**：全部埋点走 `process.env.NODE_ENV !== 'production'` 守卫，构建时 dead-code 消除
+
+**范围**：
+- **协议层关联 ID**：`RpcRequest` / `RpcResponse` 增加 `traceId`（preload 生成，main 回带）；流式帧仍用 `streamId`，由 invoke 响应建立 `traceId ↔ streamId` 映射
+- **三侧埋点（仅协议入口）**：
+  - preload `invoke` / `onStream`：renderer 侧出入口
+  - main `bindIpc` dispatch + `StreamEmitter.send`：main 侧出入口，含 handler 耗时
+  - main → renderer 转发：main 侧事件经 dev 通道 `rpc:__inspector` 推到 renderer 聚合
+- **事件模型**：`RpcTraceEvent { traceId, streamId?, side: renderer|main, phase: request|response|stream-next|stream-end, service, method, payload?, timestamp, duration?, ok?, error?, endStatus? }`
+- **内存事件环**：固定容量（默认 1000 条），订阅推送 + 快照查询
+- **面板**：时间线表格（时间 / 侧 / 方向 / service.method / 状态 / 耗时 / payload 折叠），流式帧树形缩进，按 service/method/状态/耗时过滤，清除
+- **加载方式**：main 注册自定义协议 `rpc-inspector://` 提供 `viewer.html`；renderer `installInspectorPanel()` 注入浮动按钮 + iframe 浮层；iframe 与父窗口通过 `postMessage` 交换事件
+
+**验收**：dev 模式下任一 invoke 与流式调用均能在面板中看到 renderer/main 两侧时间戳与耗时拆解；生产构建产物 grep 无 `RpcTraceEvent` / `rpc:__inspector` 残留；RPC 包 `package.json` 无 React/Vue 依赖。
 
 ---
 

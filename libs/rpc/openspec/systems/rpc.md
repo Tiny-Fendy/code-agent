@@ -3,7 +3,8 @@
 > 渲染层 ↔ 主进程的统一通信机制，零业务概念。
 > 流式通信不是独立能力，而是本机制支持的一种**交互模式**。
 
-状态：已落地（Unary + Server Streaming v2：帧二态 / 终局三态 / 双形态生产端 / 错误结构单源 / 注册收口）。
+状态：已落地（Unary + Server Streaming v2：帧二态 / 终局三态 / 双形态生产端 / 错误结构单源 / 注册收口）；
+Phase 2 已落地 RPC Inspector（协议层 traceId + 双侧埋点 + main 聚合 + 独立窗口面板）。
 
 ---
 
@@ -47,6 +48,7 @@
 | `@code-agent/rpc/preload` | `exposeRpcTransport()`：contextBridge 暴露哑管道 | peerDependency（optional） |
 | `@code-agent/rpc/renderer` | createRpcClient 双层 Proxy、RpcStreamImpl 消费端句柄 | 无 |
 | `@code-agent/rpc/mock` | 通用 mock Transport 框架（脚本化场景注入） | 无 |
+| `@code-agent/rpc/inspector` | Inspector 纯逻辑（RpcTracer / truncate / traceId / stream-map / 通道常量 / 事件类型） | 无 |
 
 泛化约束（本包必须持续满足）：通道名以常量导出、`StreamEvent` 不含业务字段、`RPC_*` 保留码通用、
 Router 不 import electron、全包无任何业务概念。
@@ -226,20 +228,81 @@ Router 提供两层注册 API：
   `serviceKeys` 白名单内即启动 throw（fail fast）。
   服务名的单源事实是契约接口，不依赖类名约定，构建压缩改名无影响
 
-## 12. 已知限制与非目标
+## 12. Inspector（可观测性）
+
+协议内置的 dev 调试能力：任一 Unary / Streaming 调用以 `traceId` 关联成完整调用链，
+业务页面零注入、零改动。详见 [changes/002-rpc-inspector](../changes/002-rpc-inspector/design.md)。
+
+**架构（main 单点聚合）**
+
+```
+renderer client ──transport.invoke──► preload（隔离世界）
+                                        │ 生成 traceId + record request
+                                        │ ipc.send('rpc:__inspector:upload', event)
+                                        ▼
+                                  main RpcTracer（唯一环形缓冲，1000 条）
+                                        ▲                    │
+                            upload 监听 │                    │ subscribe
+                                        │                    ▼
+                                bindIpc dispatch 出入口   独立面板窗口（rpc-inspector://panel）
+                                + traceEmitter 流帧         内存 HTML + 内联 JS，零框架
+```
+
+- 埋点只在协议入口三处：preload `invoke` 出入口、preload 单一 stream tap、main dispatch / emitter
+- 事件在产生侧就地截断（二进制占位 / 2048 字符截断 / 循环引用退化）
+- 面板只做渲染与过滤；聚合与缓冲全在 main，面板卡顿不影响业务窗口
+
+**协议信封**
+
+- `RpcRequestEnvelope = RpcRequest & { traceId?: string }`、`RpcResponseEnvelope<T> = RpcResponse<T> & { traceId?: string }`（types only）
+- traceId 由 preload 发起侧生成（Web Crypto `randomUUID`），main 只回带；`RpcRequest` / `RpcResponse` / Router 签名不变
+- 流式帧不加 traceId：invoke 响应的 `{ __stream, traceId }` 一次性建立映射，帧协议零改动
+
+**通道（`src/inspector/channels.ts`，不进 protocol 的 `RPC` 对象）**
+
+| 常量 | 通道 | 方向 |
+| --- | --- | --- |
+| `INSPECTOR_UPLOAD` | `rpc:__inspector:upload` | preload → main 事件上报（`send`，单向） |
+| `INSPECTOR_EVENT` | `rpc:__inspector:event` | main → 面板（snapshot / event / cleared） |
+| `INSPECTOR_CONTROL` | `rpc:__inspector:control` | 面板 → main（subscribe / clear） |
+
+**接入方式（消费方仅两处，dev 编译期分支内）**
+
+1. `app.whenReady()` 之前调 `registerInspectorSchemePrivileges()`（注册 `rpc-inspector` 为 privileged scheme）
+2. 需要打开面板处（菜单 / 快捷键 / 命令）调 `openInspectorPanel()`（幂等，已开则聚焦）
+
+面板 preload 为 `.cts` 源编译出的 `dist/inspector/panel/preload.cjs`（sandboxed preload 只认 CJS），
+运行时经 `createRequire(import.meta.url).resolve('@code-agent/rpc/main')` 上溯包根定位（D5.4）。
+
+**生产剥离约定**
+
+- 全部埋点 / 上报 / 聚合 / 面板代码包裹字面量 `process.env.NODE_ENV !== 'production'` 守卫（不抽共享常量）
+- `package.json` 声明 `"sideEffects": false`，死引用模块整体 tree-shake
+- **traceId 信封字段生产保留**（一个 UUID，开销可忽略，对生产日志定位有价值）
+- 验收口径：`packages/electron-main` 生产构建输出 grep 无
+  `RpcTraceEvent` / `rpc:__inspector` / `rpc-inspector` / `openInspectorPanel` / `registerInspectorSchemePrivileges`
+  （rpc 自身 dist 为 tsc 产物，不作验收对象）
+- mock / 纯浏览器模式不接入 inspector（无 main 进程可聚合）
+
+## 13. 已知限制与非目标
 
 - Unary 业务错误码暂无机制级位置（抛异常统一收敛为 RPC_HANDLER_ERROR），属独立议题
 - 取消仅支持消费端发起；服务端主动取消（反向 end 帧）随 client-stream / bidi 二期细化
 - 本包不包含：服务契约定义、业务 mock 场景、依赖组装——均为使用方职责
 
-## 13. 路线图
+## 14. 路线图
 
 - **Phase 2（规划）**：独立构建（双格式 + dts）、最小示例工程、版本与 CHANGELOG，具备发 npm 条件
+- **Phase 2（已落地）**：RPC Inspector（可观测性）——协议层 traceId 关联 + 双侧埋点 + main 聚合 + 零框架 HTML 面板，
+  让本包成为"通信 + 协议 + 调试"完整方案。见 §12 与 [changes/002-rpc-inspector](../changes/002-rpc-inspector/design.md)
 
-## 14. 变更记录
+## 15. 变更记录
 
 - 2026-10：文档自 `packages/electron-main/openspec/systems/rpc-communication.md` 迁入，
   机制内容与应用组装视图分离；终局状态机、演进路径等细节自 `changes/rpc-communication-v2/design.md` 提炼补全。
 - 2026-10-18：服务注册名来源由类名推导（`serviceNameOf`）改为契约接口显式声明——
   契约侧新增 `ServiceDef<N>`（`serviceName` 字面量字段）与 `MainServices` 键一致性编译期校验，
   Router 删除 `serviceNameOf`，`registerAll` 直接读实例字段；客户端 RpcClient 类型映射排除该元字段。
+- 2026-10-29：新增 §12 Inspector（可观测性）——协议信封 traceId、preload / main 双侧埋点、
+  main 单点聚合、独立窗口面板（`rpc-inspector://panel`）与生产剥离约定；
+  新增 `@code-agent/rpc/inspector` 纯逻辑子路径；`sideEffects: false` 与 `tsconfig` 支持 `.cts`。
