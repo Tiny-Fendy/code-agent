@@ -71,7 +71,12 @@ function broadcastToPanels(message: unknown): void {
 
 /** 面板订阅：先登记订阅再同步回快照——同一 tick 内不会有新事件插入，快照与增量恰好衔接 */
 function subscribePanel(sender: WebContents, tracer: RpcTracer): void {
-  if (subscribers.has(sender.id)) return;
+  const existing = subscribers.get(sender.id);
+  if (existing) {
+    // 重复订阅（面板暂停后恢复重新拉快照）：沿用既有订阅，只重发快照，不重复登记
+    sender.send(INSPECTOR_EVENT, { type: 'snapshot', events: tracer.getEvents() });
+    return;
+  }
 
   const off = tracer.subscribe((event) => {
     if (sender.isDestroyed()) return;

@@ -274,6 +274,8 @@ export const PANEL_HTML = `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:" />
 <title>RPC Inspector</title>
 <style>${PANEL_CSS}</style>
 </head>
