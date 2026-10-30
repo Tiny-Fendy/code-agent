@@ -1,28 +1,23 @@
 /**
- * Agent 相关共享类型
+ * Agent 执行事件契约（跨进程共享的传输词汇）
+ *
+ * 依赖方向：agent-events → tools / capabilities。
+ * 本目录定义的是「过程协议」，不是 web 的领域语义 —— 消费方需要自行解释。
  */
 
-import type { ToolResult } from './tool.js';
-import type { Logger } from './logger.js';
-import type { UserInputCallback } from './user-input.js';
+import type { ToolCall, ToolResult } from '../tools/index.js';
+import type { Logger, UserInputCallback } from '../capabilities/index.js';
 
 // 对话角色
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
 
-// 聊天消息
+/** 聊天消息（agent-core 的 LLM 消息模型） */
 export interface ChatMessage {
   role: ChatRole;
   content: string;
   toolCalls?: ToolCall[];
   toolCallId?: string;
   name?: string;
-}
-
-// 工具调用
-export interface ToolCall {
-  id: string;
-  name: string;
-  arguments: Record<string, any>;
 }
 
 /**
@@ -98,17 +93,4 @@ export interface AgentOptions {
   onConfirm?: ToolConfirmCallback;
   onAskUser?: UserInputCallback;
   logger?: Logger;
-}
-
-// 对话配置
-export interface AgentConfig {
-  apiKey: string;
-  baseUrl: string;
-  model: string;
-  temperature?: number;
-  maxTokens?: number;
-  maxSteps?: number;
-  systemPrompt?: string;
-  /** 上下文窗口预算（token），超过 80% 触发摘要压缩；默认 8000 */
-  contextTokens?: number;
 }

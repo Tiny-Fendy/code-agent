@@ -9,8 +9,9 @@
  * 不允许函数、class 实例等。
  */
 
-import type { AgentEvent, SendResult } from '../types/agent.js';
-import type { AppConfig, FileNode } from '../types/ipc.js';
+import type { AgentEvent, SendResult } from '../agent-events/events.js';
+import type { AppConfig, TestConnResult } from '../app-config/config.js';
+import type { FileNode } from '../file/node.js';
 import type { RpcStream } from '@code-agent/rpc/protocol';
 
 // ---- 服务元定义 ----
@@ -34,14 +35,6 @@ export type ServiceNameMismatch<S> = {
       : `键 "${K}" 与 serviceName "${N & string}" 不一致`
     : `服务 "${K}" 缺少 serviceName 字段`;
 };
-
-// ---- 契约数据类型 ----
-
-/** 连接测试结果 */
-export interface TestConnResult {
-  ok: boolean;
-  error?: string;
-}
 
 // ---- 服务契约 ----
 

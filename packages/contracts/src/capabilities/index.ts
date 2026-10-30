@@ -1,5 +1,28 @@
 /**
- * 用户交互相关共享类型
+ * 运行时能力契约（非数据）
+ *
+ * 本目录只放宿主实现、跨包注入的「能力」——接口/函数类型，不含可序列化数据。
+ * 依赖方向：本目录为叶子节点，不 import 仓内任何其他目录。
+ */
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+
+/**
+ * 日志接口（面向开发者的诊断通道，与产品事件严格分离）
+ *
+ * 契约：实现方必须自行消化异常，任何情况下不得向调用方抛出。
+ */
+export interface Logger {
+  debug(message: string, context?: Record<string, unknown>): void;
+  info(message: string, context?: Record<string, unknown>): void;
+  warn(message: string, context?: Record<string, unknown>): void;
+  error(message: string, context?: Record<string, unknown>): void;
+}
+
+// ---- 用户交互 ----
+
+/**
+ * 用户交互相关契约
  *
  * Agent 在执行中途需要用户决策时（ask_user 工具），
  * 通过宿主注入的回调把请求转发给 UI，并等待用户作答。

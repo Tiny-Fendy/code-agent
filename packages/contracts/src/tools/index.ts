@@ -1,25 +1,35 @@
 /**
- * 工具相关共享类型
+ * 工具契约
+ *
+ * 工具的调用描述、Schema、执行结果与执行上下文。
+ * 依赖方向：tools → capabilities（仅注入能力），不反向依赖事件层。
  */
 
-import type { Logger } from './logger.js';
-import type { UserInputCallback } from './user-input.js';
+import type { Logger, UserInputCallback } from '../capabilities/index.js';
 
-// 工具定义（用于传给 LLM 的 schema）
+/** 工具调用描述：LLM 请求执行某个工具时的实参包 */
+export interface ToolCall {
+  id: string;
+  name: string;
+  /** 已解析的工具实参 */
+  arguments: Record<string, any>;
+}
+
+/** 工具定义（用于传给 LLM 的 schema） */
 export interface ToolDefinition {
   name: string;
   description: string;
   parameters: Record<string, any>; // JSON Schema
 }
 
-// 工具执行结果
+/** 工具执行结果 */
 export interface ToolResult {
   success: boolean;
   content: string;
   error?: string;
 }
 
-// 工具执行上下文（宿主环境提供给工具的能力）
+/** 工具执行上下文（宿主环境提供给工具的能力） */
 export interface ToolContext {
   projectPath: string;
   /** 可选日志器，工具内诊断信息经此输出；缺省由 ToolManager 注入 NullLogger */
