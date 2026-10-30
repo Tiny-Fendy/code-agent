@@ -271,7 +271,8 @@ main：tracer.subscribe(event => 向订阅者集合 send('rpc:__inspector:event'
 
 - 增量渲染：`Map<traceId, RowGroup>` 维护分组，新事件局部更新对应行，不全量重绘
 - **暂停 = 面板本地停止渲染；恢复 = 重新 `subscribe` 拉快照重建**。
-  无本地缓冲队列——main tracer 的环形缓冲就是事实源，恢复时快照即最新全貌
+  无本地缓冲队列——main tracer 的环形缓冲就是事实源，恢复时快照即最新全貌；
+  因此 main 对同一面板的重复 subscribe 必须重发快照（订阅只登记一次，退订仍只发生在窗口销毁时）
 - 面板页面独占窗口，无宿主样式冲突，不再需要 shadow DOM（v1 页内浮层的隔离手段随之废弃）
 
 ### D5.4 面板 preload 的形态与定位

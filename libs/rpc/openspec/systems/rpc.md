@@ -295,7 +295,8 @@ renderer client ──transport.invoke──► preload（隔离世界）
 - 时间线表格：时间 / 侧（R 蓝、M 绿）/ 方向 / `service.method` / 状态 / 耗时 / 可折叠 payload
 - 流帧按 `traceId` 分组缩进在 invoke 行下，end 帧显示 `endStatus`；`__stream.cancel` 标注「取消调用」与目标 streamId
 - 过滤栏：service / method / 状态 / 最小耗时 / 来源窗口（窗口选项从已见事件收集）
-- 暂停 = 面板本地停止渲染；恢复 = 重新 `subscribe` 拉快照重建（main 环形缓冲即事实源，无本地队列）
+- 暂停 = 面板本地停止渲染；恢复 = 重新 `subscribe` 拉快照重建（main 环形缓冲即事实源，无本地队列）；
+  main 侧对重复 subscribe 只重发快照、不重复登记订阅
 - 清除：control 通道 → `tracer.clear()` + 广播 `cleared`
 - 增量渲染：`Map<traceId, 行组>` 局部更新 + rAF 批处理，高频流不整表重绘
 - 页面只经 contextBridge 拿到 `__rpcInspector { onEvent, subscribe, clear }`，无任何 Node 能力
