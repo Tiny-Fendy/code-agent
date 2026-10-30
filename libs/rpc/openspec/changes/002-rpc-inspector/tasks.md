@@ -128,7 +128,8 @@ Task 2 inspector 纯逻辑 ────┴────────────�
   - `openInspectorPanel()`（幂等：protocol.handle 一次性注册，仅 `panel` 路径其余 404；
     窗口存在则 focus；`webContents.destroyed` 清订阅）
   - 面板 preload 定位：`createRequire(import.meta.url).resolve('@code-agent/rpc/main')` 上溯包根
-    拼 `dist/inspector/panel/preload.cjs`（D5.4）
+    拼 `dist/inspector/panel/preload.cjs`（D5.4；`exports` 各子路径需带 `default` 条件，否则 CJS 解析抛
+    `ERR_PACKAGE_PATH_NOT_EXPORTED`）
   - control 处理：`subscribe` → 回快照 + 登记订阅；`clear` → tracer.clear() + 广播 `cleared`
   - tracer.subscribe → 向订阅 webContents 集合推送 `{type:'event', event}`（isDestroyed 守卫）
   - 两函数内置 dev 字面量守卫

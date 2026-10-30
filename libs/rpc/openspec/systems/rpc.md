@@ -44,7 +44,7 @@ Phase 2 已落地 RPC Inspector（协议层 traceId + 双侧埋点 + main 聚合
 | 子路径 | 内容 | electron 依赖 |
 | --- | --- | --- |
 | `@code-agent/rpc/protocol` | 通道常量、信封、帧、StreamEnd、RpcErrorInfo、Sink/Handle 类型 | 无 |
-| `@code-agent/rpc/main` | RpcRouter、createRpcStream、bindIpc | peerDependency（optional） |
+| `@code-agent/rpc/main` | RpcRouter、createRpcStream、bindIpc，以及 dev 专属 Inspector 入口（getMainTracer / registerInspectorSchemePrivileges / openInspectorPanel） | peerDependency（optional） |
 | `@code-agent/rpc/preload` | `exposeRpcTransport()`：contextBridge 暴露哑管道 | peerDependency（optional） |
 | `@code-agent/rpc/renderer` | createRpcClient 双层 Proxy、RpcStreamImpl 消费端句柄 | 无 |
 | `@code-agent/rpc/mock` | 通用 mock Transport 框架（脚本化场景注入） | 无 |
@@ -266,17 +266,44 @@ renderer client ──transport.invoke──► preload（隔离世界）
 | `INSPECTOR_EVENT` | `rpc:__inspector:event` | main → 面板（snapshot / event / cleared） |
 | `INSPECTOR_CONTROL` | `rpc:__inspector:control` | 面板 → main（subscribe / clear） |
 
-**接入方式（消费方仅两处，dev 编译期分支内）**
+**接入方式**
 
-1. `app.whenReady()` 之前调 `registerInspectorSchemePrivileges()`（注册 `rpc-inspector` 为 privileged scheme）
-2. 需要打开面板处（菜单 / 快捷键 / 命令）调 `openInspectorPanel()`（幂等，已开则聚焦）
+- **埋点零改动**：`exposeRpcTransport()`（preload）与 `bindIpc()`（main）内部在 dev 下自动创建
+  preload inspector 与 main 聚合器，业务代码与既有 RPC 调用不感知
+- **消费方仅两处**（均在 dev 编译期分支内）：
+  1. `app.whenReady()` 之前调 `registerInspectorSchemePrivileges()`（注册 `rpc-inspector` 为 privileged scheme）
+  2. 需要打开面板处（菜单 / 快捷键 / 命令）调 `openInspectorPanel()`（幂等，已开则聚焦）
 
 面板 preload 为 `.cts` 源编译出的 `dist/inspector/panel/preload.cjs`（sandboxed preload 只认 CJS），
 运行时经 `createRequire(import.meta.url).resolve('@code-agent/rpc/main')` 上溯包根定位（D5.4）。
+该定位依赖 `exports` 每个子路径带 `default` 条件（`createRequire` 不匹配 `import` 条件）。
+
+**事件模型（`src/inspector/types.ts`）**
+
+`RpcTraceEvent { traceId, streamId?, side, phase, service, method, webContentsId?, payload?, timestamp, duration?, ok?, error?, endStatus? }`
+
+| 字段 | 说明 |
+| --- | --- |
+| `side` / `phase` | `renderer` \| `main` × `request` / `response` / `stream-next` / `stream-end`；一次 Unary 即 R→M→M→R 四条事件 |
+| `duration` | 各侧各自的高精度耗时（ms），只做同侧比较，不跨侧相加 |
+| `payload` | 产生侧就地 `truncate`：二进制占位（`[Binary len=N]` / `[TypedArray len=N]`）、≤2048 原样、超长截断、不可序列化退化 256 字符 |
+| `webContentsId` | preload 不知道自己的窗口 id，由 main 接收上报时补写 |
+| `endStatus` | 流终局三态 `completed` / `failed` / `aborted` |
+
+**面板能力（`src/inspector/panel/`）**
+
+- 时间线表格：时间 / 侧（R 蓝、M 绿）/ 方向 / `service.method` / 状态 / 耗时 / 可折叠 payload
+- 流帧按 `traceId` 分组缩进在 invoke 行下，end 帧显示 `endStatus`；`__stream.cancel` 标注「取消调用」与目标 streamId
+- 过滤栏：service / method / 状态 / 最小耗时 / 来源窗口（窗口选项从已见事件收集）
+- 暂停 = 面板本地停止渲染；恢复 = 重新 `subscribe` 拉快照重建（main 环形缓冲即事实源，无本地队列）
+- 清除：control 通道 → `tracer.clear()` + 广播 `cleared`
+- 增量渲染：`Map<traceId, 行组>` 局部更新 + rAF 批处理，高频流不整表重绘
+- 页面只经 contextBridge 拿到 `__rpcInspector { onEvent, subscribe, clear }`，无任何 Node 能力
 
 **生产剥离约定**
 
-- 全部埋点 / 上报 / 聚合 / 面板代码包裹字面量 `process.env.NODE_ENV !== 'production'` 守卫（不抽共享常量）
+- 全部埋点 / 上报 / 聚合 / 面板代码包裹字面量 `process.env.NODE_ENV !== 'production'`
+  （或等价的早退 `=== 'production'`）守卫，不抽共享常量
 - `package.json` 声明 `"sideEffects": false`，死引用模块整体 tree-shake
 - **traceId 信封字段生产保留**（一个 UUID，开销可忽略，对生产日志定位有价值）
 - 验收口径：`packages/electron-main` 生产构建输出 grep 无
@@ -306,3 +333,6 @@ renderer client ──transport.invoke──► preload（隔离世界）
 - 2026-10-29：新增 §12 Inspector（可观测性）——协议信封 traceId、preload / main 双侧埋点、
   main 单点聚合、独立窗口面板（`rpc-inspector://panel`）与生产剥离约定；
   新增 `@code-agent/rpc/inspector` 纯逻辑子路径；`sideEffects: false` 与 `tsconfig` 支持 `.cts`。
+- 2026-10-30：`exports` 全部子路径补 `default` 条件，修复面板 preload 定位时
+  `createRequire` 解析抛 `ERR_PACKAGE_PATH_NOT_EXPORTED`；§3 `main` 导出清单与
+  §12 补齐零改动接入、事件模型、面板能力。

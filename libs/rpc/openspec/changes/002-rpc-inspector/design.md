@@ -285,7 +285,9 @@ main：tracer.subscribe(event => 向订阅者集合 send('rpc:__inspector:event'
    bundle 内 `import.meta.url` 指向宿主产物、无法回推 rpc 的 dist。
    故用 `createRequire(import.meta.url).resolve('@code-agent/rpc/main')` 解析出
    `<pkg>/dist/main/index.js`，上溯包根再拼 `dist/inspector/panel/preload.cjs`。
-   dev（pnpm workspace 符号链接，resolve 默认返回真实路径）与发布后（node_modules 实体）均成立
+   dev（pnpm workspace 符号链接，resolve 默认返回真实路径）与发布后（node_modules 实体）均成立。
+   前提是 `exports` 每个子路径都带 `default` 条件：`createRequire` 走 require/node/default
+   条件集，仅声明 `import` 会直接抛 `ERR_PACKAGE_PATH_NOT_EXPORTED`
 
 `.cts` 不能 import 包内 ESM 模块（CJS require ESM 会抛错），
 故两个通道字符串在 preload.cts 内联字面量，注释指向 `channels.ts` 单源（D16）。
