@@ -8,27 +8,33 @@
   "exports": {
     "./protocol": {
       "types": "./dist/protocol.d.ts",
-      "import": "./dist/protocol.js"
+      "import": "./dist/protocol.js",
+      "default": "./dist/protocol.js"
     },
     "./main": {
       "types": "./dist/main/index.d.ts",
-      "import": "./dist/main/index.js"
+      "import": "./dist/main/index.js",
+      "default": "./dist/main/index.js"
     },
     "./preload": {
       "types": "./dist/preload/index.d.ts",
-      "import": "./dist/preload/index.js"
+      "import": "./dist/preload/index.js",
+      "default": "./dist/preload/index.js"
     },
     "./renderer": {
       "types": "./dist/renderer/index.d.ts",
-      "import": "./dist/renderer/index.js"
+      "import": "./dist/renderer/index.js",
+      "default": "./dist/renderer/index.js"
     },
     "./mock": {
       "types": "./dist/mock/index.d.ts",
-      "import": "./dist/mock/index.js"
+      "import": "./dist/mock/index.js",
+      "default": "./dist/mock/index.js"
     },
     "./inspector": {
       "types": "./dist/inspector/index.d.ts",
-      "import": "./dist/inspector/index.js"
+      "import": "./dist/inspector/index.js",
+      "default": "./dist/inspector/index.js"
     }
   },
   "scripts": {
