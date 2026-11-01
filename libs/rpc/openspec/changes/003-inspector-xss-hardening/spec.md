@@ -32,7 +32,7 @@
 - F2：状态类名不得直接使用原始值，统一经 `rpcStatusClass` 白名单
   （`ok` / `error` / `completed` / `failed` / `aborted` / `stream` / `pending`），未知值回落 `pending`
 - F3：窗口下拉选项的 `value` 与文本同样经 `esc`
-- F4：HTML 构建与转义属纯逻辑（`panel/view-model.ts` 的 `rpcRender*` 系列），
+- F4：HTML 构建与转义属纯逻辑（`panel/page/render.ts` 的 `rpcRender*` 系列），
   DOM 读写留在面板脚本，可脱离 DOM 单测
 
 ### 3.2 入口侧（不可信上报校验）
@@ -43,7 +43,7 @@
   `error` 要求 `code` 与 `message` 均为字符串，半截对象不得进入事件
 - F8：未声明字段一律不透传，事件对象按事件模型逐字段重建
 - F9：`stream-end` 的 `endStatus` 走白名单（`completed` / `failed` / `aborted`），
-  `ok` 由终局推导，`error` 仅在 `failed` 时携带（与 `events.ts` 的构造语义一致）
+  `ok` 由终局推导，`error` 仅在 `failed` 时携带（与 `core/events.ts` 的构造语义一致）
 - F10：`webContentsId` 由 main 强制覆盖为 `sender.id`，上报值不可信
 - F11：`sanitizeTraceEvent` 从 `@code-agent/rpc/inspector` 导出，保持 electron-free、可被自定义消费者复用
 
@@ -63,9 +63,9 @@
 
 ## 6. 测试覆盖（回填，2026-11-01）
 
-为让渲染输出可断言，HTML 构建从面板 DOM 脚本抽为 `panel/view-model.ts` 的纯函数
+为让渲染输出可断言，HTML 构建从面板 DOM 脚本抽为 `panel/page/render.ts` 的纯函数
 （`rpcEscapeHtml` / `rpcRenderCallRow` / `rpcRenderDetailRow` / `rpcRenderPayloadRow` /
-`rpcRenderWindowOptionsHtml`），DOM 读写仍留在 `panel/html.ts`。
+`rpcRenderWindowOptionsHtml`），DOM 读写仍留在 `panel/page/app.ts`。
 
 | 用例所在 | 覆盖需求 | 断言要点 |
 | --- | --- | --- |

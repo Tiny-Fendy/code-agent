@@ -49,7 +49,7 @@ CSP 不能兜底：`script-src 'unsafe-inline'` 是面板内联脚本的运行�
 补充约定：
 
 - `stream-end` 的 `endStatus` 走白名单，`ok` 由终局推导，`error` 仅在 `failed` 时携带，
-  与 `events.ts` 的构造语义一致。
+  与 `core/events.ts` 的构造语义一致。
 - `webContentsId` 在 main 接收处强制覆盖为 `sender.id`，上报值不可信。
 - 校验放在 main 接收处而非 preload：信任边界在 IPC 接收侧；消费者也可能自建上报者。
 - 可选字段非法只忽略而非丢弃整条，是为了让一条坏字段不至于让整次调用从面板消失。
@@ -57,11 +57,11 @@ CSP 不能兜底：`script-src 'unsafe-inline'` 是面板内联脚本的运行�
 ## D22. HTML 构建纯函数化，使渲染输出可验证
 
 原实现中 `esc` / `renderCallRow` 等函数封闭在面板 IIFE 内，只能靠阅读代码判断安全性。
-本次把**全部 HTML 字符串构建**移入 `panel/view-model.ts`（仍是内联进页面的 JS 源码）：
+本次把**全部 HTML 字符串构建**移入 `panel/page/render.ts`（仍是内联进页面的 JS 源码）：
 
-- 纯函数，只依赖事件数据与两个展开集合（`expanded` / `openPayload`）；
-- `panel/html.ts` 只保留 DOM 读写、状态与事件绑定；
-- 单测用 `new Function(VIEW_MODEL_JS)` 取到 `rpcRender*`，直接断言生成字符串；
+- 纯函数，只依赖事件数据与展开态参数（`open` / `openPayload`）；
+- `panel/page/app.ts` 只保留 DOM 读写、状态与事件绑定；
+- 单测用 `new Function(VIEW_MODEL_JS + RENDER_JS)` 取到 `rpcRender*`，直接断言生成字符串；
 - 面板内联脚本另加「可解析」断言（`PANEL_HTML` 抽 `<script>` 段 `new Function` 编译），
   防止抽取重构引入语法回归。
 

@@ -15,4 +15,4 @@ export {
 } from './Router.js';
 export { bindIpc } from './bindIpc.js';
 export { getMainTracer } from '../inspector/capture/main-tracer.js';
-export { registerInspectorSchemePrivileges, openInspectorPanel } from '../inspector/main-panel.js';
+export { registerInspectorSchemePrivileges, openInspectorPanel } from '../inspector/panel/index.js';

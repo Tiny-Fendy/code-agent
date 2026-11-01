@@ -19,9 +19,9 @@ Task 1 渲染侧加固 ──► Task 2 上报入口校验 ──► Task 3 渲�
 
 **任务内容**：
 
-- [x] `panel/view-model.ts`：新增 `rpcStatusClass`，已知状态原样返回，未知值回落 `pending`
-- [x] `panel/html.ts`：调用行、详情行的状态类名改用 `rpcStatusClass`
-- [x] `panel/html.ts`：窗口下拉选项的 `value` 与文本补 `esc`
+- [x] `panel/page/view-model.ts`：新增 `rpcStatusClass`，已知状态原样返回，未知值回落 `pending`
+- [x] `panel/page/render.ts`：调用行、详情行的状态类名改用 `rpcStatusClass`
+- [x] `panel/page/render.ts`：窗口下拉选项的 `value` 与文本补 `esc`
 
 **验收标准**：
 
@@ -37,11 +37,11 @@ Task 1 渲染侧加固 ──► Task 2 上报入口校验 ──► Task 3 渲�
 
 **任务内容**：
 
-- [x] 新增 `src/inspector/sanitize.ts`：`sanitizeTraceEvent(raw: unknown): RpcTraceEvent | null`，
+- [x] 新增 `src/inspector/core/sanitize.ts`：`sanitizeTraceEvent(raw: unknown): RpcTraceEvent | null`，
   逐字段重建事件
 - [x] 必填字段非法整条丢弃；可选字段非法仅忽略；未声明字段不透传
 - [x] `stream-end`：`endStatus` 白名单、`ok` 由终局推导、`error` 仅 `failed` 携带
-- [x] `main-inspector.ts`：`INSPECTOR_UPLOAD` 监听先校验再 `tracer.record`，
+- [x] `capture/main.ts`：`INSPECTOR_UPLOAD` 监听先校验再 `tracer.record`，
   `webContentsId` 覆盖为 `sender.id`
 - [x] `src/inspector/index.ts` 导出 `sanitizeTraceEvent`（保持 electron-free）
 - [x] 单测：非对象 / 缺字段 / 非法枚举 / 半截 error / 未声明字段 / `webContentsId` 类型
@@ -61,9 +61,9 @@ Task 1 渲染侧加固 ──► Task 2 上报入口校验 ──► Task 3 渲�
 **任务内容**：
 
 - [x] 把 `esc` / `party` / `transferHtml` / `renderPayloadRow` / `renderDetailRow` /
-  `renderCallDetail` / `renderCallRow` / 窗口选项构建移入 `panel/view-model.ts`，
+  `renderCallDetail` / `renderCallRow` / 窗口选项构建移入 `panel/page/render.ts`，
   重命名为 `rpcRender*` / `rpcEscapeHtml`
-- [x] `panel/html.ts` 只保留 DOM 读写、状态与事件绑定，调用纯函数产出 HTML
+- [x] `panel/page/app.ts` 只保留 DOM 读写、状态与事件绑定，调用纯函数产出 HTML
 - [x] 单测：直接断言渲染输出（状态类名、调用名、payload、`data-key`、窗口 id）
 - [x] 单测：端到端组合 `sanitizeTraceEvent` + 渲染，验证伪造上报被拒、合法上报无标签注入
 - [x] 单测：`PANEL_HTML` 内联脚本可解析（防抽取重构语法回归）

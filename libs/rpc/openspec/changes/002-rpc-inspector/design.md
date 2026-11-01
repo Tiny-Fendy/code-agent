@@ -21,28 +21,35 @@
 - 埋点只能在协议入口（preload / main dispatch / emitter）做，这些都在 rpc 包内
 - 消费方零配置：import 即用，不必在 electron-main / web 各自实现埋点
 
-**包内新增 `src/inspector/` 目录**，模块分两类：
+**包内新增 `src/inspector/` 目录**，模块按「纯逻辑 / 采集 / 展示」三层划分：
 
 | 模块 | 内容 | import electron |
 | --- | --- | --- |
-| `types.ts` | `RpcTraceEvent` 等类型 | 否 |
-| `events.ts` | 事件构造器（唯一写入点 + `TraceOrigin`，D18） | 否 |
-| `sanitize.ts` | 上报事件校验与重建（D19） | 否 |
-| `tracer.ts` | `RpcTracer` 环形缓冲 | 否 |
-| `truncate.ts` | payload 截断 | 否 |
-| `trace-id.ts` | `createTraceId()` | 否 |
-| `stream-map.ts` | streamId → {traceId,service,method} 映射 | 否 |
-| `channels.ts` | 三个 inspector 通道常量（D16） | 否 |
-| `preload-inspector.ts` | preload 侧埋点（DI 接收 ipc 句柄） | 否（类型层面也不依赖） |
-| `main-tracer.ts` | main 进程 tracer 单例 | 否 |
-| `main-inspector.ts` | upload 通道监听 + 事件聚合 | 是 |
-| `main-panel.ts` | 面板窗口 + 自定义协议 + 推送/控制 | 是 |
-| `panel/html.ts` | 面板页面（内存字符串） | 否 |
-| `panel/view-model.ts` | 面板视图纯逻辑（内联 JS 源，D17） | 否 |
+| `core/types.ts` | `RpcTraceEvent` 等类型 | 否 |
+| `core/events.ts` | 事件构造器（唯一写入点 + `TraceOrigin`，D18） | 否 |
+| `core/sanitize.ts` | 上报事件校验与重建（D19） | 否 |
+| `core/tracer.ts` | `RpcTracer` 环形缓冲 | 否 |
+| `core/truncate.ts` | payload 截断 | 否 |
+| `core/trace-id.ts` | `createTraceId()` | 否 |
+| `core/stream-map.ts` | streamId → {traceId,service,method} 映射 | 否 |
+| `core/channels.ts` | 三个 inspector 通道常量（D16） | 否 |
+| `capture/renderer.ts` | preload 侧埋点（DI 接收 ipc 句柄） | 否（类型层面也不依赖） |
+| `capture/main-tracer.ts` | main 进程 tracer 单例 | 否 |
+| `capture/main.ts` | upload 通道监听 + 事件聚合 | 是 |
+| `capture/emitter.ts` | 流帧先 record 再投递（D3.2） | 否 |
+| `panel/index.ts` | 面板装配（协议 + 订阅 + 窗口） | 是 |
+| `panel/protocol.ts` | 自定义协议 / privileges / preload 定位 | 是 |
+| `panel/window.ts` | 面板窗口创建与聚焦 | 是 |
+| `panel/publisher.ts` | 订阅表 + 快照 + 广播 + control 通道 | 是 |
+| `panel/page/html.ts` | 面板页面外壳（内存字符串） | 否 |
+| `panel/page/view-model.ts` | 面板视图纯逻辑（内联 JS 源，D17） | 否 |
+| `panel/page/style.ts` | 面板样式常量 | 否 |
+| `panel/page/render.ts` | 展示值 → HTML 片段（纯字符串） | 否 |
+| `panel/page/app.ts` | 面板控制器（状态 + DOM 接线） | 否 |
 | `panel/preload.cts` | 面板窗口的 CJS preload 桥 | 是 |
 
 > 目录结构（`core` / `capture` / `panel` 三层）的重组方案见
-> [004-inspector-module-layout](../004-inspector-module-layout/design.md)（规划中；实现后本节路径随之迁移）。
+> [004-inspector-module-layout](../004-inspector-module-layout/design.md)（已实现，本节路径已迁移）。
 
 **导出面**：
 
@@ -122,7 +129,7 @@ export function exposeRpcTransport(): void {
 }
 ```
 
-`createPreloadInspector(ipc)`（`preload-inspector.ts`）：
+`createPreloadInspector(ipc)`（`capture/renderer.ts`）：
 
 - `onInvokeStart` / `onInvokeEnd`：构造事件 → truncate → `ipc.send(INSPECTOR_UPLOAD, event)`
 - **模块级单一 stream tap**：`ipc.on(RPC.STREAM, tapListener)`，与 `transport.onStream` 的订阅完全无关。
@@ -178,7 +185,7 @@ async (event, req: RpcRequestEnvelope) => {
 preload（隔离世界）                    main
    │ record → truncate                   ▲
      └─ ipc.send('rpc:__inspector:upload', event) ─┘
-                                       main-inspector：
+                                       capture/main：
                                        ipcMain.on(UPLOAD, (e, ev) =>
                                          tracer.record({ ...ev, webContentsId: e.sender.id }))
 ```
@@ -190,7 +197,7 @@ preload（隔离世界）                    main
 
 ## D4. 纯逻辑模块（electron-free）
 
-**`RpcTracer`**（`tracer.ts`）：环形缓冲 + 订阅。
+**`RpcTracer`**（`core/tracer.ts`）：环形缓冲 + 订阅。
 
 ```typescript
 export class RpcTracer {
@@ -212,20 +219,20 @@ export class RpcTracer {
 }
 ```
 
-- main 进程单例由 `main-tracer.ts` 的 `getMainTracer()` 提供
+- main 进程单例由 `capture/main-tracer.ts` 的 `getMainTracer()` 提供
 - renderer 侧**没有** tracer（v3 删除 renderer 聚合）
 
-**`truncate(value)`**（`truncate.ts`）：
+**`truncate(value)`**（`core/truncate.ts`）：
 - `ArrayBuffer` / `TypedArray` / `Buffer` → `[TypedArray len=N]`（不 stringify）
 - 否则 `JSON.stringify(value)`：序列化长度 ≤2048 时经 `JSON.parse` 往返再返回——
   保留结构让面板能按对象格式化（还保证是纯数据、可结构化克隆）；超长 → 前 2048 + `…[truncated]`
 - stringify 抛错（循环引用等）→ `String(value).slice(0, 256)`
 
-**`createTraceId()`**（`trace-id.ts`）：`globalThis.crypto.randomUUID()`。
+**`createTraceId()`**（`core/trace-id.ts`）：`globalThis.crypto.randomUUID()`。
 Web Crypto 在 Node 20+ / 浏览器 / preload 隔离世界均全局可用，无需 import `node:crypto`，
 同一份代码三处通用。
 
-**`stream-map.ts`**：`streamId → {traceId, service, method}`，写入于 invoke 响应（含 `__stream`），
+**`core/stream-map.ts`**：`streamId → {traceId, service, method}`，写入于 invoke 响应（含 `__stream`），
 清理于 `stream-end`，容量 500 FIFO 兜底。仅 preload 侧使用。
 
 ## D5. 面板（独立 BrowserWindow）
@@ -314,7 +321,7 @@ main：tracer.subscribe(event => 向订阅者集合 send('rpc:__inspector:event'
    条件集，仅声明 `import` 会直接抛 `ERR_PACKAGE_PATH_NOT_EXPORTED`
 
 `.cts` 不能 import 包内 ESM 模块（CJS require ESM 会抛错），
-故两个通道字符串在 preload.cts 内联字面量，注释指向 `channels.ts` 单源（D16）。
+故两个通道字符串在 preload.cts 内联字面量，注释指向 `core/channels.ts` 单源（D16）。
 
 ### D5.5 为什么独立窗口（决策记录）
 
@@ -346,7 +353,7 @@ bundler 的 define 把 `process.env.NODE_ENV` 替换为字面量后，`'producti
 - **renderer / preload / main（Vite / electron-vite）**：默认已 define `process.env.NODE_ENV`，
   守卫折叠后 inspector 模块的 import 变为死引用
 - **`sideEffects: false`**（package.json）：向 bundler 声明 rpc 模块无副作用，
-  死引用模块（tracer / channels / 面板 HTML / main-panel 等）整体 tree-shake 消除
+  死引用模块（tracer / channels / 面板 HTML / panel/index 等）整体 tree-shake 消除
 - **纯 Node 消费者**（如 tsx 跑测试）：`process.env.NODE_ENV` 是运行时变量，守卫为运行时判断，
   不消除——但纯 Node 场景无 UI，开销仅为几处空判断
 
@@ -449,7 +456,7 @@ protocol.handle('rpc-inspector', (req) => {
 - `standard: true`：标准 URL 语义（同源策略等）；`secure: true`：安全上下文
 - 不开启 `bypassCSP`：dev 工具也守安全边界
 - 只服务 `panel` 一个路径，其他 404
-- **HTML 内联为 TS 字符串模块（`panel/html.ts` 导出 `PANEL_HTML`）**：tsc 不拷贝 .html 资产
+- **HTML 内联为 TS 字符串模块（`panel/page/html.ts` 导出 `PANEL_HTML`）**：tsc 不拷贝 .html 资产
   （rootDir 外资产不进 dist），bundle 后 fs 路径亦失真；内存字符串经 protocol.handle
   直接服务，零资产管道、零 fs 拷贝
 - 面板 preload 必须物理文件，定位策略见 D5.4
@@ -477,7 +484,7 @@ protocol.handle('rpc-inspector', (req) => {
 
 ## D16. inspector 通道常量的归属
 
-三个通道常量集中在 `src/inspector/channels.ts`，**不进 `protocol.ts` 的 `RPC` 对象**：
+三个通道常量集中在 `src/inspector/core/channels.ts`，**不进 `protocol.ts` 的 `RPC` 对象**：
 
 ```typescript
 export const INSPECTOR_UPLOAD = 'rpc:__inspector:upload';   // preload → main 事件上报
@@ -486,9 +493,9 @@ export const INSPECTOR_CONTROL = 'rpc:__inspector:control'; // 面板 → main s
 ```
 
 原因：`protocol.ts` 的 `RPC` 对象被全链路静态 import，其中字符串必进生产 bundle，
-违背 F27 的 grep 零残留验收；`channels.ts` 仅被 dev 守卫分支引用，随 tree-shake 消除。
+违背 F27 的 grep 零残留验收；`core/channels.ts` 仅被 dev 守卫分支引用，随 tree-shake 消除。
 
-例外：`panel/preload.cts` 因 CJS↔ESM 隔离无法 import `channels.ts`（D5.4），
+例外：`panel/preload.cts` 因 CJS↔ESM 隔离无法 import `core/channels.ts`（D5.4），
 内联 `INSPECTOR_EVENT` / `INSPECTOR_CONTROL` 两个字面量，注释指回单源。
 
 ## D17. 测试策略
@@ -502,13 +509,13 @@ export const INSPECTOR_CONTROL = 'rpc:__inspector:control'; // 面板 → main s
   断言事件形状、duration、traceId 回带；`initMainInspector` 的 ipcMain 注册属薄壳，手工验证
 - 面板：分组 / 过滤等可抽纯函数的部分单测；DOM 渲染手工验证
 
-## D18. 事件构造器单一写入点（`events.ts`）
+## D18. 事件构造器单一写入点（`core/events.ts`）
 
-**问题**：`types.ts` 只有类型，没有唯一构造实现。preload 与 main 各自拼装 `RpcTraceEvent`，
+**问题**：`core/types.ts` 只有类型，没有唯一构造实现。preload 与 main 各自拼装 `RpcTraceEvent`，
 同一套推导规则存在两份：帧的 `next / end` 分支、`endStatus → ok / error`、payload 截断时机、
 `{ __stream }` 提取。新增字段或终局语义变化必须同步两处，是漂移风险。
 
-**方案**：`inspector/events.ts` 作为事件模型的唯一写入点。
+**方案**：`inspector/core/events.ts` 作为事件模型的唯一写入点。
 
 - `TraceOrigin`：`{ traceId, side, service, method, webContentsId? }`——两侧唯一的差异是「来源」
 - `requestEvent` / `responseEvent` / `frameEvent`：phase → 字段映射、截断、错误子集、终局三态推导只此一份
@@ -527,7 +534,7 @@ export const INSPECTOR_CONTROL = 'rpc:__inspector:control'; // 面板 → main s
 `RpcStreamNextEvent` / `RpcStreamEndEvent`，每支只含该阶段真实拥有的字段：
 
 - 非法组合在编译期消失（`request` 不会带 `endStatus`，`response` 必带 `ok`）
-- `events.ts` 各构造器返回类型与支一一对应，消费侧 `switch (ev.phase)` 可穷尽
+- `core/events.ts` 各构造器返回类型与支一一对应，消费侧 `switch (ev.phase)` 可穷尽
 - 代价：测试构造事件需补齐该支必填字段；面板内联 JS 无类型，运行时行为不变
 
 **`side` / `phase` 用字符串字面量，不用 `enum`**（这是会到处使用的类型，故明确记录）：
@@ -551,7 +558,7 @@ export const INSPECTOR_CONTROL = 'rpc:__inspector:control'; // 面板 → main s
   统一走 `rpcStatusClass` 白名单（`ok / error / completed / failed / aborted / stream / pending`），
   未知值回落 `pending`；窗口下拉选项的 id 同样转义。
 - 可验证性：HTML 构建（`rpcRenderCallRow` / `rpcRenderDetailRow` / `rpcRenderPayloadRow` 等）
-  抽为 `panel/view-model.ts` 的纯字符串函数，DOM 读写留在面板脚本，渲染输出可在 Node 下直接断言。
+  抽为 `panel/page/render.ts` 的纯字符串函数，DOM 读写留在 `app.ts`，渲染输出可在 Node 下直接断言。
 - 入口侧：`initMainInspector` 的 `INSPECTOR_UPLOAD` 监听在写入聚合器前调用
   `sanitizeTraceEvent` 逐字段重建：必填字段（traceId / side / service / method / timestamp）非法
   整条丢弃，可选字段（duration / error / streamId / payload）非法仅忽略，未声明字段一律不透传；

@@ -30,7 +30,7 @@ Task 2 inspector 纯逻辑 ────┴────────────�
 - [x] `main/bindIpc.ts`：抽取 `createDispatchHandler(router)` 纯函数（dispatch 外壳），
   返回时 `req.traceId` 存在则 `{ ...res, traceId: req.traceId }` 回带；`bindIpc` 薄壳签名不变
 - [x] 单测：preload 工厂（假 ipc 断言请求信封含 UUID 形状 traceId）、dispatch handler（假 router 断言回带）
-- [x] 新建 `src/inspector/trace-id.ts` 先行落地（Task 2 的纯逻辑模块之一，Task 1 依赖它）
+- [x] 新建 `src/inspector/core/trace-id.ts` 先行落地（Task 2 的纯逻辑模块之一，Task 1 依赖它）
 
 **验收标准**：
 
@@ -46,12 +46,12 @@ Task 2 inspector 纯逻辑 ────┴────────────�
 
 **任务内容**：
 
-- [x] `src/inspector/types.ts`：`RpcTraceEvent` / `RpcTraceSide` / `RpcTracePhase`（含 `webContentsId?`）
-- [x] `src/inspector/tracer.ts`：`RpcTracer`（环形 1000 / subscribe / getEvents / clear）
-- [x] `src/inspector/truncate.ts`：二进制占位 / ≤2048 经 JSON 往返保留结构 / 超长截断 / 循环引用退化 `String().slice(0,256)`
-- [x] `src/inspector/trace-id.ts`：`createTraceId()`（`globalThis.crypto.randomUUID()`）
-- [x] `src/inspector/stream-map.ts`：`streamId → {traceId,service,method}`（FIFO 500，end 清理）
-- [x] `src/inspector/channels.ts`：`INSPECTOR_UPLOAD` / `INSPECTOR_EVENT` / `INSPECTOR_CONTROL`
+- [x] `src/inspector/core/types.ts`：`RpcTraceEvent` / `RpcTraceSide` / `RpcTracePhase`（含 `webContentsId?`）
+- [x] `src/inspector/core/tracer.ts`：`RpcTracer`（环形 1000 / subscribe / getEvents / clear）
+- [x] `src/inspector/core/truncate.ts`：二进制占位 / ≤2048 经 JSON 往返保留结构 / 超长截断 / 循环引用退化 `String().slice(0,256)`
+- [x] `src/inspector/core/trace-id.ts`：`createTraceId()`（`globalThis.crypto.randomUUID()`）
+- [x] `src/inspector/core/stream-map.ts`：`streamId → {traceId,service,method}`（FIFO 500，end 清理）
+- [x] `src/inspector/core/channels.ts`：`INSPECTOR_UPLOAD` / `INSPECTOR_EVENT` / `INSPECTOR_CONTROL`
   （**不进 protocol.ts 的 RPC 对象**，理由见 D16）
 - [x] `src/inspector/index.ts` 汇总导出纯逻辑；`package.json` + `./inspector` export + `"sideEffects": false`
 - [x] 单测：环形溢出丢弃最旧 / subscribe 增量 / clear / truncate 全分支 / stream-map 回填清理淘汰 /
@@ -70,7 +70,7 @@ Task 2 inspector 纯逻辑 ────┴────────────�
 
 **任务内容**：
 
-- [x] `src/inspector/preload-inspector.ts`：`createPreloadInspector(ipc)` 返回
+- [x] `src/inspector/capture/renderer.ts`：`createPreloadInspector(ipc)` 返回
   `{ onInvokeStart, onInvokeEnd }`；内部 truncate + `ipc.send(INSPECTOR_UPLOAD, event)`
 - [x] **模块级单一 stream tap**：`ipc.on(RPC.STREAM, tap)`，同一 ipc 实例幂等（模块级 WeakSet）；
   按 stream-map 回填 traceId/service/method，`stream-end` 时清理
@@ -95,8 +95,8 @@ Task 2 inspector 纯逻辑 ────┴────────────�
 
 **任务内容**：
 
-- [x] `src/inspector/main-tracer.ts`：`getMainTracer()` 单例
-- [x] `src/inspector/main-inspector.ts`：`initMainInspector()`（模块级幂等）：
+- [x] `src/inspector/capture/main-tracer.ts`：`getMainTracer()` 单例
+- [x] `src/inspector/capture/main.ts`：`initMainInspector()`（模块级幂等）：
   `ipcMain.on(INSPECTOR_UPLOAD)` 接收上报 → 标 `webContentsId: event.sender.id` → `tracer.record`；
   返回 `{ tracer, record, wrapEmitter }`
 - [x] `createDispatchHandler(router, inspector?)`：出入口 record（response 带
@@ -119,11 +119,11 @@ Task 2 inspector 纯逻辑 ────┴────────────�
 
 **任务内容**：
 
-- [x] `src/inspector/panel/html.ts`：`PANEL_HTML` 骨架（占位页面，Task 6 填充完整 UI）
+- [x] `src/inspector/panel/page/html.ts`：`PANEL_HTML` 骨架（占位页面，Task 6 填充完整 UI）
 - [x] `src/inspector/panel/preload.cts`：contextBridge 暴露 `__rpcInspector`
-  `{ onEvent(cb), subscribe(), clear() }`；两个通道字符串内联字面量 + 注释指向 channels.ts（D16）
+  `{ onEvent(cb), subscribe(), clear() }`；两个通道字符串内联字面量 + 注释指向 core/channels.ts（D16）
 - [x] `tsconfig.json` include + `"src/**/*.cts"`
-- [x] `src/inspector/main-panel.ts`：
+- [x] `src/inspector/panel/index.ts`（装配；协议 / 窗口 / 订阅分别在 `protocol.ts` / `window.ts` / `publisher.ts`）：
   - `registerInspectorSchemePrivileges()`（pre-ready，`standard + secure`）
   - `openInspectorPanel()`（幂等：protocol.handle 一次性注册，仅 `panel` 路径其余 404；
     窗口存在则 focus；`webContents.destroyed` 清订阅）
@@ -198,14 +198,14 @@ Task 2 inspector 纯逻辑 ────┴────────────�
 
 **任务内容**：
 
-- [x] `src/inspector/events.ts`：事件模型唯一写入点——`TraceOrigin` + `requestEvent` / `responseEvent` /
+- [x] `src/inspector/core/events.ts`：事件模型唯一写入点——`TraceOrigin` + `requestEvent` / `responseEvent` /
   `frameEvent` + `streamIdOf`；phase→字段映射、截断、错误子集、终局三态推导只此一份
 - [x] preload / main 两侧退化为「来源 + 去向」适配器：`createPreloadInspector` 只上报、
   `createTraceEmitter` 只保留「先 record 再 send」的顺序语义
-- [x] `types.ts`：`RpcTraceEvent` 改为按 `phase` 的判别联合（`RpcRequestEvent` / `RpcResponseEvent` /
+- [x] `core/types.ts`：`RpcTraceEvent` 改为按 `phase` 的判别联合（`RpcRequestEvent` / `RpcResponseEvent` /
   `RpcStreamNextEvent` / `RpcStreamEndEvent` + `RpcTraceBase`），分支类型随 `@code-agent/rpc/inspector` 导出
 - [x] main 侧 response 以 `withPayload: false` 构造（面板以 renderer 副本为准，F16）
-- [x] `src/inspector/sanitize.ts` + `initMainInspector` 接入：上报事件跨信任边界后逐字段重建（F8a）
+- [x] `src/inspector/core/sanitize.ts` + `initMainInspector` 接入：上报事件跨信任边界后逐字段重建（F8a）
 - [x] 面板渲染安全：`esc` 转义 + `rpcStatusClass` 白名单 + 窗口选项转义（F17b）
 - [x] 单测：`sanitize` 全分支、`frameEvent` / `responseEvent` 形状、两侧埋点断言按新契约更新
 - [x] 文档：F9 换判别联合定义、D18 补判别联合与 `side` / `phase` 不用 `enum` 的理由、D19 记录双层防御
@@ -213,7 +213,7 @@ Task 2 inspector 纯逻辑 ────┴────────────�
 **验收标准**：
 
 - rpc `typecheck` / `test` / `build` 全绿，面板行为零回退（两侧事件形状不变）
-- 事件字段或终局语义变化时，改动点收敛在 `events.ts` / `types.ts` / `sanitize.ts` 三处，
+- 事件字段或终局语义变化时，改动点收敛在 `core/events.ts` / `core/types.ts` / `core/sanitize.ts` 三处，
   不再需要逐侧修改
 
 ---

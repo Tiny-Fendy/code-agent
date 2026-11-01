@@ -3,7 +3,7 @@
  *
  * sandbox: true 的 preload 必须为 CJS（Electron 的 ESM preload 要求 .mjs + sandbox:false），
  * 故用 .cts 源；CJS 不能 require 包内 ESM，两个通道字符串内联字面量，
- * 单源见 src/inspector/channels.ts（D5.4 / D16）。
+ * 单源见 src/inspector/core/channels.ts（D5.4 / D16）。
  */
 
 import { contextBridge, ipcRenderer } from 'electron';

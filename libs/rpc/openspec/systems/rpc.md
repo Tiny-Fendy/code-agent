@@ -258,7 +258,7 @@ renderer client ──transport.invoke──► preload（隔离世界）
 - traceId 由 preload 发起侧生成（Web Crypto `randomUUID`），main 只回带；`RpcRequest` / `RpcResponse` / Router 签名不变
 - 流式帧不加 traceId：invoke 响应的 `{ __stream, traceId }` 一次性建立映射，帧协议零改动
 
-**通道（`src/inspector/channels.ts`，不进 protocol 的 `RPC` 对象）**
+**通道（`src/inspector/core/channels.ts`，不进 protocol 的 `RPC` 对象）**
 
 | 常量 | 通道 | 方向 |
 | --- | --- | --- |
@@ -278,7 +278,7 @@ renderer client ──transport.invoke──► preload（隔离世界）
 运行时经 `createRequire(import.meta.url).resolve('@code-agent/rpc/main')` 上溯包根定位（D5.4）。
 该定位依赖 `exports` 每个子路径带 `default` 条件（`createRequire` 不匹配 `import` 条件）。
 
-**事件模型（`src/inspector/types.ts`）**
+**事件模型（`src/inspector/core/types.ts`）**
 
 `RpcTraceEvent { traceId, streamId?, side, phase, service, method, webContentsId?, payload?, timestamp, duration?, ok?, error?, endStatus? }`
 
@@ -290,7 +290,7 @@ renderer client ──transport.invoke──► preload（隔离世界）
 | `webContentsId` | preload 不知道自己的窗口 id，由 main 接收上报时补写 |
 | `endStatus` | 流终局三态 `completed` / `failed` / `aborted` |
 
-**面板能力（`src/inspector/panel/`）**
+**面板能力（`src/inspector/panel/`：`index` 装配、`protocol` / `window` / `publisher` 三职责、`page/` 四段）**
 
 - 主表一行 = 一次完整调用：**调用**（最左）/ 时间 / `Renderer ⇄ Main` / 调用级状态 / 耗时；
   默认收起，点击整行展开详情
@@ -309,7 +309,7 @@ renderer client ──transport.invoke──► preload（隔离世界）
 **安全边界**
 
 - 渲染侧：进入 HTML 的字段一律 `esc`；状态类名走 `rpcStatusClass` 白名单（未知值回落 `pending`），
-  窗口选项 id 亦转义——避免 `class` 属性注入导致的 DOM XSS；HTML 构建为 `view-model` 纯函数，
+  窗口选项 id 亦转义——避免 `class` 属性注入导致的 DOM XSS；HTML 构建为 `page/render` 纯函数，
   渲染输出可直接单测
 - 入口侧：`INSPECTOR_UPLOAD` 到达 main 后经 `sanitizeTraceEvent` 逐字段重建（必填非法丢整条、
   可选非法忽略、未声明字段不透传），`webContentsId` 强制覆盖为 `sender.id`

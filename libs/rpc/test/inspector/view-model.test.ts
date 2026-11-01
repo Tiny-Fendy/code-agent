@@ -6,10 +6,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VIEW_MODEL_JS } from '../../src/inspector/panel/view-model';
-import { PANEL_HTML } from '../../src/inspector/panel/html';
-import { sanitizeTraceEvent } from '../../src/inspector/sanitize';
-import type { RpcTraceEvent } from '../../src/inspector/types';
+import { VIEW_MODEL_JS } from '../../src/inspector/panel/page/view-model';
+import { RENDER_JS } from '../../src/inspector/panel/page/render';
+import { PANEL_HTML } from '../../src/inspector/panel/page/html';
+import { sanitizeTraceEvent } from '../../src/inspector/core/sanitize';
+import type { RpcTraceEvent } from '../../src/inspector/core/types';
 
 interface ViewModelApi {
   rpcFormatTime(ts: number): string;
@@ -40,11 +41,12 @@ interface ViewModelApi {
   rpcTransferOf(ev: RpcTraceEvent): string;
   rpcFormatPayload(value: unknown): string;
   rpcHasPayload(value: unknown): boolean;
+  rpcFmtDuration(ms: unknown): string;
   rpcEscapeHtml(value: unknown): string;
   rpcRenderCallRow(
     traceId: string,
     group: { events: RpcTraceEvent[] },
-    expanded: Set<string>,
+    open: boolean,
     openPayload: Set<string>,
   ): string;
   rpcRenderDetailRow(
@@ -64,10 +66,11 @@ interface ViewModelApi {
 
 const vm = new Function(
   `${VIEW_MODEL_JS}
+   ${RENDER_JS}
    return { rpcFormatTime, rpcStatusOf, rpcStatusClass, rpcIsStreamPhase, rpcEventOf, rpcFramesOf,
             rpcStartedAt, rpcCallStatus, rpcCallDuration, rpcMatchesCall,
             rpcGroupEvents, rpcTotalDuration, rpcDisplayName, rpcTransferOf,
-            rpcFormatPayload, rpcHasPayload, rpcEscapeHtml, rpcRenderCallRow,
+            rpcFmtDuration, rpcFormatPayload, rpcHasPayload, rpcEscapeHtml, rpcRenderCallRow,
             rpcRenderDetailRow, rpcRenderPayloadRow, rpcRenderWindowOptionsHtml };`,
 )() as ViewModelApi;
 
@@ -273,7 +276,7 @@ test('rpcEscapeHtml：转义 & < > "', () => {
 test('调用行：伪造 endStatus 不跳出 class 属性，文本按纯文本渲染', () => {
   const evil = 'x" onmouseover="alert(1)';
   const group = { events: [ev({ phase: 'stream-end', endStatus: evil, timestamp: 1000 })] };
-  const html = vm.rpcRenderCallRow('t1', group, new Set(), new Set());
+  const html = vm.rpcRenderCallRow('t1', group, false, new Set());
 
   assert.equal(html.includes('class="status x"'), false);
   assert.match(html, /class="status pending"/);
@@ -298,7 +301,7 @@ test('调用名含标签时按纯文本渲染（service / method 不进入标签
   const group = {
     events: [ev({ service: '<img src=x onerror=alert(1)>', method: 'send' })],
   };
-  const html = vm.rpcRenderCallRow('t1', group, new Set(), new Set());
+  const html = vm.rpcRenderCallRow('t1', group, false, new Set());
 
   assert.equal(html.includes('<img'), false);
   assert.equal(html.includes('onerror=alert(1)>'), false);
@@ -329,6 +332,30 @@ test('payload 切换 key 自身来自 traceId，进入属性前已转义', () =>
 
   assert.equal(html.includes('data-key="t"1'), false);
   assert.match(html, /data-key="t&quot;1\|/);
+});
+
+test('render 展开态为显式参数：收起 / 行展开 / payload 展开三种输出', () => {
+  const group = {
+    events: [
+      ev({ timestamp: 1000, payload: { q: 'x' } }),
+      ev({ phase: 'response', ok: true, timestamp: 1100, duration: 12.5, payload: { a: 1 } }),
+    ],
+  };
+
+  const collapsed = vm.rpcRenderCallRow('t1', group, false, new Set());
+  assert.match(collapsed, /<tr class="detail-row hidden">/);
+  assert.equal(collapsed.includes('data-open="true"'), false);
+  assert.equal(collapsed.includes('<pre class="pfull">'), false);
+
+  const expanded = vm.rpcRenderCallRow('t1', group, true, new Set());
+  assert.match(expanded, /<tr class="detail-row">/);
+  assert.equal(expanded.includes('detail-row hidden'), false);
+  assert.match(expanded, /<td class="phase">请求<\/td>/);
+  assert.match(expanded, /<td class="phase">响应<\/td>/);
+
+  const payloadOpen = vm.rpcRenderCallRow('t1', group, true, new Set(['t1|1000|request|renderer']));
+  assert.match(payloadOpen, /data-open="true"/);
+  assert.match(payloadOpen, /<pre class="pfull">/);
 });
 
 test('窗口选项：上报 id 进入 value / 文本前已转义', () => {
@@ -373,7 +400,7 @@ test('端到端：伪造上报被入口校验拦截，合法上报渲染后无�
   const html = vm.rpcRenderCallRow(
     't1',
     { events: [legit] },
-    new Set(),
+    false,
     new Set(['t1|1000|request|renderer']),
   );
   assert.equal(html.includes('<img'), false);
