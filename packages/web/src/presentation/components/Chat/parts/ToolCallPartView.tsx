@@ -1,11 +1,11 @@
 /**
- * 工具调用卡片
+ * 工具调用片段视图
  *
- * 展示工具名、参数摘要、执行状态（执行中 / 等待确认 / 成功 / 失败 / 已拒绝）、结果摘要。
- * 等待确认时渲染「允许 / 拒绝」按钮，点击后调用 confirmTool。
+ * 展示工具名、参数、执行状态（执行中 / 等待确认 / 成功 / 失败 / 已拒绝）与结果。
+ * 确认按钮交给 ToolConfirmActions，本组件只负责「卡片长什么样」。
  */
 
-import { Button, Card, Space, Tag, Typography } from 'antd';
+import { Card, Space, Tag, Typography } from 'antd';
 import {
   CheckCircleOutlined,
   CloseCircleOutlined,
@@ -13,34 +13,28 @@ import {
   LoadingOutlined,
   StopOutlined,
 } from '@ant-design/icons';
-import type { UIToolCall } from '@/domain/conversation';
-import { useChatStream } from '@/presentation/hooks/useChatStream';
-import { useChatStore } from '@/presentation/store/chatStore';
+import type { ToolCallSnapshot, ToolCallState } from '@/domain/conversation';
+import ToolConfirmActions from './ToolConfirmActions';
 
 const { Text } = Typography;
 
 const statusMap: Record<
-  UIToolCall['status'],
+  ToolCallState,
   { label: string; color: string; icon: React.ReactNode }
 > = {
   running: { label: '执行中', color: 'processing', icon: <LoadingOutlined /> },
-  awaiting_confirm: { label: '等待确认', color: 'warning', icon: <ExclamationCircleOutlined /> },
+  awaitingConfirm: { label: '等待确认', color: 'warning', icon: <ExclamationCircleOutlined /> },
   success: { label: '成功', color: 'success', icon: <CheckCircleOutlined /> },
   failed: { label: '失败', color: 'error', icon: <CloseCircleOutlined /> },
   denied: { label: '已拒绝', color: 'default', icon: <StopOutlined /> },
 };
 
-interface ToolCallCardProps {
-  toolCall: UIToolCall;
+interface ToolCallPartViewProps {
+  toolCall: ToolCallSnapshot;
 }
 
-export default function ToolCallCard({ toolCall }: ToolCallCardProps) {
-  const { confirmTool } = useChatStream();
-  const pendingConfirmId = useChatStore((s) => s.pendingConfirmId);
+export default function ToolCallPartView({ toolCall }: ToolCallPartViewProps) {
   const meta = statusMap[toolCall.status];
-  // 仅当前挂起的确认可点；历史卡片残留 awaiting_confirm 态时按钮置灰，
-  // 避免误触 confirmTool 决议了别的在途确认
-  const confirmable = toolCall.id === pendingConfirmId;
 
   return (
     <Card size="small" className="tool-call-card">
@@ -58,21 +52,7 @@ export default function ToolCallCard({ toolCall }: ToolCallCardProps) {
           </pre>
         )}
 
-        {toolCall.status === 'awaiting_confirm' && (
-          <Space>
-            <Button
-              size="small"
-              type="primary"
-              disabled={!confirmable}
-              onClick={() => confirmTool(true)}
-            >
-              允许
-            </Button>
-            <Button size="small" danger disabled={!confirmable} onClick={() => confirmTool(false)}>
-              拒绝
-            </Button>
-          </Space>
-        )}
+        {toolCall.status === 'awaitingConfirm' && <ToolConfirmActions toolCallId={toolCall.id} />}
 
         {toolCall.result && (
           <div className="tool-call-result">
