@@ -132,11 +132,6 @@ const PANEL_APP_JS = `
     windows: new Set(), totalEvents: 0, paused: false, scheduled: false
   };
 
-  function esc(s) {
-    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
-
   function readFilters() {
     state.filters = {
       service: fService.value.trim(),
@@ -145,91 +140,6 @@ const PANEL_APP_JS = `
       minDuration: Number(fMin.value) || 0,
       windowId: fWindow.value === '' ? null : Number(fWindow.value)
     };
-  }
-
-  function fmtDuration(ms) {
-    return typeof ms === 'number' ? ms.toFixed(1) + ' ms' : '';
-  }
-
-  function evKey(traceId, ev) {
-    return traceId + '|' + ev.timestamp + '|' + ev.phase + '|' + ev.side;
-  }
-
-  function party(name) {
-    return '<span class="party ' + name.toLowerCase() + '">' + name + '</span>';
-  }
-
-  function flowHtml(from, to, arrow) {
-    return party(from) + '<span class="arrow">' + arrow + '</span>' + party(to);
-  }
-
-  /** 发送方 → 接收方单元格（进程全名 + 配色） */
-  function transferHtml(ev) {
-    var parts = rpcTransferOf(ev).split(' \\u2192 ');
-    return flowHtml(parts[0], parts[1], '\\u2192');
-  }
-
-  /** payload 独立一行：手风琴，默认收起（只显示切换标签），点击展开完整 JSON / 原文 */
-  function renderPayloadRow(traceId, ev, colspan) {
-    if (!rpcHasPayload(ev.payload)) return '';
-    var key = evKey(traceId, ev);
-    var open = state.openPayload.has(key);
-    var body = open
-      ? '<pre class="pfull">' + esc(rpcFormatPayload(ev.payload)) + '</pre>'
-      : '';
-    return '<tr class="prow"><td colspan="' + colspan + '">' +
-      '<span class="ptoggle" data-key="' + esc(key) + '" data-open="' +
-      (open ? 'true' : 'false') + '">' +
-      (open ? '\\u25be' : '\\u25b8') + ' payload</span>' + body +
-      '</td></tr>';
-  }
-
-  /** 详情行（嵌套表格里）：请求 / 响应 / 帧，各带 payload 手风琴 */
-  function renderDetailRow(traceId, label, ev) {
-    var st = rpcStatusOf(ev);
-    var status = ev.phase === 'request' ? '' :
-      '<span class="status ' + rpcStatusClass(st) + '">' + esc(st) + '</span>';
-    return '<tr class="ev">' +
-      '<td class="t">' + rpcFormatTime(ev.timestamp) + '</td>' +
-      '<td class="phase">' + label + '</td>' +
-      '<td class="flow">' + transferHtml(ev) + '</td>' +
-      '<td>' + status + '</td>' +
-      '<td class="dur">' + fmtDuration(ev.duration) + '</td>' +
-      '</tr>' + renderPayloadRow(traceId, ev, 5);
-  }
-
-  /** 调用详情：一次往返的请求与响应，流式再追加帧；默认收起 */
-  function renderCallDetail(traceId, group, open) {
-    var rows = '';
-    var req = rpcEventOf(group, 'request');
-    if (req) rows += renderDetailRow(traceId, '请求', req);
-    var resp = rpcEventOf(group, 'response');
-    if (resp) rows += renderDetailRow(traceId, '响应', resp);
-    var frames = rpcFramesOf(group);
-    for (var i = 0; i < frames.length; i++) {
-      rows += renderDetailRow(traceId, '帧', frames[i]);
-    }
-    return '<tr class="detail-row' + (open ? '' : ' hidden') + '"><td colspan="6">' +
-      '<table class="events"><thead><tr>' +
-      '<th>时间</th><th>阶段</th><th>发送方 → 接收方</th><th>状态</th><th>耗时</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table>' +
-      '</td></tr>';
-  }
-
-  /** 主表一行 = 一次完整往返（请求 + 响应 + 流帧都收进详情） */
-  function renderCallRow(traceId, group) {
-    var open = state.expanded.has(traceId);
-    var frames = rpcFramesOf(group);
-    var status = rpcCallStatus(group);
-    return '<tr class="call-row">' +
-      '<td class="name">' + esc(rpcDisplayName(group.events[0])) +
-        (frames.length ? '<span class="tag">流式帧 ' + frames.length + '</span>' : '') + '</td>' +
-      '<td class="t">' + rpcFormatTime(rpcStartedAt(group)) + '</td>' +
-      '<td class="flow">' + flowHtml('Renderer', 'Main', '\\u21c4') + '</td>' +
-      '<td><span class="status ' + rpcStatusClass(status) + '">' + esc(status) + '</span></td>' +
-      '<td class="dur">' + fmtDuration(rpcCallDuration(group)) + '</td>' +
-      '<td class="chev">' + (open ? '\\u25be' : '\\u25b8') + '</td>' +
-      '</tr>' + renderCallDetail(traceId, group, open);
   }
 
   function renderGroup(traceId) {
@@ -242,7 +152,7 @@ const PANEL_APP_JS = `
 
     var tbody = document.createElement('tbody');
     tbody.setAttribute('data-trace-id', traceId);
-    tbody.innerHTML = renderCallRow(traceId, group);
+    tbody.innerHTML = rpcRenderCallRow(traceId, group, state.expanded, state.openPayload);
     if (existing) existing.replaceWith(tbody); else table.appendChild(tbody);
     state.tbodies.set(traceId, tbody);
   }
@@ -266,11 +176,7 @@ const PANEL_APP_JS = `
 
   function renderWindowOptions() {
     var current = fWindow.value;
-    var html = '<option value="">全部窗口</option>';
-    Array.from(state.windows).sort(function (a, b) { return a - b; }).forEach(function (id) {
-      html += '<option value="' + esc(id) + '">窗口 ' + esc(id) + '</option>';
-    });
-    fWindow.innerHTML = html;
+    fWindow.innerHTML = rpcRenderWindowOptionsHtml(Array.from(state.windows));
     fWindow.value = state.windows.has(Number(current)) ? current : '';
   }
 

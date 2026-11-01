@@ -7,6 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VIEW_MODEL_JS } from '../../src/inspector/panel/view-model';
+import { PANEL_HTML } from '../../src/inspector/panel/html';
+import { sanitizeTraceEvent } from '../../src/inspector/sanitize';
 import type { RpcTraceEvent } from '../../src/inspector/types';
 
 interface ViewModelApi {
@@ -38,6 +40,26 @@ interface ViewModelApi {
   rpcTransferOf(ev: RpcTraceEvent): string;
   rpcFormatPayload(value: unknown): string;
   rpcHasPayload(value: unknown): boolean;
+  rpcEscapeHtml(value: unknown): string;
+  rpcRenderCallRow(
+    traceId: string,
+    group: { events: RpcTraceEvent[] },
+    expanded: Set<string>,
+    openPayload: Set<string>,
+  ): string;
+  rpcRenderDetailRow(
+    traceId: string,
+    label: string,
+    ev: RpcTraceEvent,
+    openPayload: Set<string>,
+  ): string;
+  rpcRenderPayloadRow(
+    traceId: string,
+    ev: RpcTraceEvent,
+    colspan: number,
+    openPayload: Set<string>,
+  ): string;
+  rpcRenderWindowOptionsHtml(windows: Array<number | string>): string;
 }
 
 const vm = new Function(
@@ -45,7 +67,8 @@ const vm = new Function(
    return { rpcFormatTime, rpcStatusOf, rpcStatusClass, rpcIsStreamPhase, rpcEventOf, rpcFramesOf,
             rpcStartedAt, rpcCallStatus, rpcCallDuration, rpcMatchesCall,
             rpcGroupEvents, rpcTotalDuration, rpcDisplayName, rpcTransferOf,
-            rpcFormatPayload, rpcHasPayload };`,
+            rpcFormatPayload, rpcHasPayload, rpcEscapeHtml, rpcRenderCallRow,
+            rpcRenderDetailRow, rpcRenderPayloadRow, rpcRenderWindowOptionsHtml };`,
 )() as ViewModelApi;
 
 /** 测试用事件工厂：面板视图逻辑是 JS 源码，此处只求形状可断言，不校验联合分支 */
@@ -236,4 +259,123 @@ test('rpcHasPayload：undefined / null / 空串不展示', () => {
   assert.equal(vm.rpcHasPayload(''), false);
   assert.equal(vm.rpcHasPayload({ a: 1 }), true);
   assert.equal(vm.rpcHasPayload(0), true);
+});
+
+test('rpcEscapeHtml：转义 & < > "', () => {
+  assert.equal(
+    vm.rpcEscapeHtml('<img src="x" onerror="alert(1)">'),
+    '&lt;img src=&quot;x&quot; onerror=&quot;alert(1)&quot;&gt;',
+  );
+  assert.equal(vm.rpcEscapeHtml('a & b'), 'a &amp; b');
+  assert.equal(vm.rpcEscapeHtml(42), '42');
+});
+
+test('调用行：伪造 endStatus 不跳出 class 属性，文本按纯文本渲染', () => {
+  const evil = 'x" onmouseover="alert(1)';
+  const group = { events: [ev({ phase: 'stream-end', endStatus: evil, timestamp: 1000 })] };
+  const html = vm.rpcRenderCallRow('t1', group, new Set(), new Set());
+
+  assert.equal(html.includes('class="status x"'), false);
+  assert.match(html, /class="status pending"/);
+  assert.equal(html.includes('onmouseover="alert(1)">'), false);
+  assert.match(html, /&quot; onmouseover=&quot;alert\(1\)/);
+});
+
+test('详情行：伪造 endStatus 同样收敛为白名单类名', () => {
+  const evil = 'x" onmouseover="alert(1)';
+  const html = vm.rpcRenderDetailRow(
+    't1',
+    '帧',
+    ev({ phase: 'stream-end', endStatus: evil, timestamp: 1000 }),
+    new Set(),
+  );
+
+  assert.match(html, /class="status pending"/);
+  assert.equal(html.includes('onmouseover="alert(1)">'), false);
+});
+
+test('调用名含标签时按纯文本渲染（service / method 不进入标签结构）', () => {
+  const group = {
+    events: [ev({ service: '<img src=x onerror=alert(1)>', method: 'send' })],
+  };
+  const html = vm.rpcRenderCallRow('t1', group, new Set(), new Set());
+
+  assert.equal(html.includes('<img'), false);
+  assert.equal(html.includes('onerror=alert(1)>'), false);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;\.send/);
+});
+
+test('payload 行：默认收起，展开后脚本按纯文本转义', () => {
+  const event = ev({ payload: '</pre><script>alert(1)</script>' });
+  const key = 't1|1000|request|renderer';
+
+  const collapsed = vm.rpcRenderPayloadRow('t1', event, 5, new Set());
+  assert.equal(collapsed.includes('<pre class="pfull">'), false);
+  assert.match(collapsed, /data-open="false"/);
+
+  const opened = vm.rpcRenderPayloadRow('t1', event, 5, new Set([key]));
+  assert.equal(opened.includes('<script'), false);
+  assert.match(opened, /data-open="true"/);
+  assert.match(opened, /&lt;\/pre&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+});
+
+test('payload 切换 key 自身来自 traceId，进入属性前已转义', () => {
+  const html = vm.rpcRenderPayloadRow(
+    't"1',
+    ev({ payload: 'x' }),
+    5,
+    new Set(),
+  );
+
+  assert.equal(html.includes('data-key="t"1'), false);
+  assert.match(html, /data-key="t&quot;1\|/);
+});
+
+test('窗口选项：上报 id 进入 value / 文本前已转义', () => {
+  const html = vm.rpcRenderWindowOptionsHtml([7]);
+  assert.match(html, /<option value="7">窗口 7<\/option>/);
+
+  const forged = vm.rpcRenderWindowOptionsHtml(['7" onfocus="alert(1)']);
+  assert.equal(forged.includes('onfocus="alert(1)">'), false);
+  assert.match(forged, /&quot;/);
+});
+
+test('面板内联脚本可解析（HTML 构建抽取后无语法错误）', () => {
+  const script = PANEL_HTML.match(/<script>\n([\s\S]*?)\n<\/script>/);
+  assert.ok(script && script[1]);
+  assert.doesNotThrow(() => new Function(script[1]));
+});
+
+test('端到端：伪造上报被入口校验拦截，合法上报渲染后无标签注入', () => {
+  const forged = {
+    traceId: 't1',
+    side: 'renderer',
+    phase: 'stream-end',
+    service: 'chat',
+    method: 'send',
+    timestamp: 1000,
+    streamId: 's1',
+    endStatus: 'x" onmouseover="alert(1)',
+  };
+  assert.equal(sanitizeTraceEvent(forged), null);
+
+  const legit = sanitizeTraceEvent({
+    traceId: 't1',
+    side: 'renderer',
+    phase: 'request',
+    service: 'chat',
+    method: 'send',
+    timestamp: 1000,
+    payload: ['<img src=x onerror=alert(1)>'],
+  });
+  assert.ok(legit);
+
+  const html = vm.rpcRenderCallRow(
+    't1',
+    { events: [legit] },
+    new Set(),
+    new Set(['t1|1000|request|renderer']),
+  );
+  assert.equal(html.includes('<img'), false);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
 });
