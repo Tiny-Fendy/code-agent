@@ -16,7 +16,7 @@ import {
   type RpcResponseEnvelope,
 } from '../protocol.js';
 import type { RpcRouter, StreamEmitter } from './Router.js';
-import { truncate } from '../inspector/truncate.js';
+import { requestEvent, responseEvent, type TraceOrigin } from '../inspector/events.js';
 import type { RpcTraceEvent } from '../inspector/types.js';
 
 /** 只依赖 dispatch 的最小结构：任意契约泛型的 RpcRouter 都可绑定（规避泛型不变性） */
@@ -58,15 +58,6 @@ function createEmitter(sender: InvokeSenderLike): StreamEmitter {
   };
 }
 
-/** 流句柄引用（`{ __stream: streamId }`），用于 response 事件标注 streamId */
-function extractStreamId(res: RpcResponseEnvelope): string | undefined {
-  if (!res.ok) return undefined;
-  const data = res.data;
-  if (typeof data !== 'object' || data === null) return undefined;
-  const id = (data as { __stream?: unknown }).__stream;
-  return typeof id === 'string' ? id : undefined;
-}
-
 /** 创建 ipcMain.handle(RPC.INVOKE) 的分发处理函数 */
 export function createDispatchHandler(
   router: DispatchSurface,
@@ -81,17 +72,16 @@ export function createDispatchHandler(
     // traceId 缺失（非 preload 客户端）时不埋点，避免无主事件污染聚合
     const traced = inspector && traceId !== undefined ? inspector : null;
 
+    let origin: TraceOrigin | null = null;
     if (traced) {
-      traced.record({
+      origin = {
         traceId: traceId!,
         side: 'main',
-        phase: 'request',
         service: req.service,
         method: req.method,
-        payload: truncate(req.args),
         webContentsId: sender.id,
-        timestamp: Date.now(),
-      });
+      };
+      traced.record(requestEvent(origin, req.args));
     }
 
     const emitter = traced
@@ -103,21 +93,9 @@ export function createDispatchHandler(
     const res = await router.dispatch(req.service, req.method, req.args, emitter);
     const duration = Number(process.hrtime.bigint() - t0) / 1e6;
 
-    if (traced) {
-      const streamId = extractStreamId(res);
-      traced.record({
-        traceId: traceId!,
-        side: 'main',
-        phase: 'response',
-        service: req.service,
-        method: req.method,
-        webContentsId: sender.id,
-        timestamp: Date.now(),
-        duration,
-        ok: res.ok,
-        ...(res.ok ? {} : { error: { code: res.error.code, message: res.error.message } }),
-        ...(streamId === undefined ? {} : { streamId }),
-      });
+    // main 侧响应不重复存 payload：面板以 renderer 副本为准（F16 / events.ts）
+    if (traced && origin) {
+      traced.record(responseEvent(origin, res, { duration, withPayload: false }));
     }
 
     // traceId 回带：可选字段，请求未携带时响应保持原样（不附加多余键）

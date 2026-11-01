@@ -16,6 +16,7 @@ function ev(traceId: string): RpcTraceEvent {
     phase: 'request',
     service: 'svc',
     method: 'm',
+    payload: [],
     timestamp: 1,
   };
 }

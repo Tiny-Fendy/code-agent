@@ -1,5 +1,5 @@
 /**
- * createTraceEmitter / toFrameEvent 单元测试（Task 4 / D3.2）
+ * createTraceEmitter / frameEvent 单元测试（Task 4 / D3.2 / D18）
  *
  * 覆盖：流帧事件形状（next / end 三态）、先 record 再 send、销毁后只 record 不投递。
  */
@@ -7,10 +7,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RPC, type StreamFrame } from '../../src/protocol';
-import { createTraceEmitter, toFrameEvent } from '../../src/inspector/trace-emitter';
+import { createTraceEmitter, type TraceTarget } from '../../src/inspector/trace-emitter';
+import { frameEvent, type TraceOrigin } from '../../src/inspector/events';
 import type { RpcTraceEvent } from '../../src/inspector/types';
 
-const target = { traceId: 't1', service: 'chat', method: 'send' };
+const target: TraceTarget = { traceId: 't1', service: 'chat', method: 'send' };
+const origin: TraceOrigin = { ...target, side: 'main', webContentsId: 3 };
 
 const nextFrame: StreamFrame = { streamId: 's1', kind: 'next', value: { type: 'delta', data: 'a' } };
 
@@ -31,8 +33,8 @@ function makeSenderStub(id = 3) {
   };
 }
 
-test('toFrameEvent：next 帧带 payload 与 streamId', () => {
-  const event = toFrameEvent(nextFrame, target, 3);
+test('frameEvent：next 帧带 payload 与 streamId', () => {
+  const event = frameEvent(nextFrame, origin);
   assert.equal(event.traceId, 't1');
   assert.equal(event.streamId, 's1');
   assert.equal(event.side, 'main');
@@ -43,29 +45,26 @@ test('toFrameEvent：next 帧带 payload 与 streamId', () => {
   assert.deepEqual(event.payload, { type: 'delta', data: 'a' });
 });
 
-test('toFrameEvent：end 帧三态', () => {
-  const completed = toFrameEvent(
+test('frameEvent：end 帧三态', () => {
+  const completed = frameEvent(
     { streamId: 's1', kind: 'end', value: { status: 'completed' } },
-    target,
-    3,
+    origin,
   );
   assert.equal(completed.phase, 'stream-end');
   assert.equal(completed.endStatus, 'completed');
   assert.equal(completed.ok, true);
 
-  const aborted = toFrameEvent(
+  const aborted = frameEvent(
     { streamId: 's1', kind: 'end', value: { status: 'aborted' } },
-    target,
-    3,
+    origin,
   );
   assert.equal(aborted.endStatus, 'aborted');
   assert.equal(aborted.ok, false);
   assert.equal('error' in aborted, false);
 
-  const failed = toFrameEvent(
+  const failed = frameEvent(
     { streamId: 's1', kind: 'end', value: { status: 'failed', error: { code: 'X', message: 'bad' } } },
-    target,
-    3,
+    origin,
   );
   assert.equal(failed.endStatus, 'failed');
   assert.deepEqual(failed.error, { code: 'X', message: 'bad' });

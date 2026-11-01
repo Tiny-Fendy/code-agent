@@ -16,4 +16,9 @@ export type {
   RpcTracePhase,
   RpcTraceError,
   RpcTraceEndStatus,
+  RpcTraceBase,
+  RpcRequestEvent,
+  RpcResponseEvent,
+  RpcStreamNextEvent,
+  RpcStreamEndEvent,
 } from './types.js';

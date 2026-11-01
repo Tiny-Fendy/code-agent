@@ -47,7 +47,8 @@ const vm = new Function(
             rpcFormatPayload, rpcHasPayload };`,
 )() as ViewModelApi;
 
-function ev(overrides: Partial<RpcTraceEvent> = {}): RpcTraceEvent {
+/** 测试用事件工厂：面板视图逻辑是 JS 源码，此处只求形状可断言，不校验联合分支 */
+function ev(overrides: Record<string, unknown> = {}): RpcTraceEvent {
   return {
     traceId: 't1',
     side: 'renderer',
@@ -55,8 +56,9 @@ function ev(overrides: Partial<RpcTraceEvent> = {}): RpcTraceEvent {
     service: 'chat',
     method: 'send',
     timestamp: 1000,
+    payload: [],
     ...overrides,
-  };
+  } as RpcTraceEvent;
 }
 
 test('rpcStatusOf 覆盖全部阶段', () => {
