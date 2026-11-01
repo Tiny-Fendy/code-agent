@@ -48,7 +48,7 @@ Phase 2 已落地 RPC Inspector（协议层 traceId + 双侧埋点 + main 聚合
 | `@code-agent/rpc/preload` | `exposeRpcTransport()`：contextBridge 暴露哑管道 | peerDependency（optional） |
 | `@code-agent/rpc/renderer` | createRpcClient 双层 Proxy、RpcStreamImpl 消费端句柄 | 无 |
 | `@code-agent/rpc/mock` | 通用 mock Transport 框架（脚本化场景注入） | 无 |
-| `@code-agent/rpc/inspector` | Inspector 纯逻辑（RpcTracer / truncate / traceId / stream-map / 通道常量 / 事件类型） | 无 |
+| `@code-agent/rpc/inspector` | Inspector 纯逻辑（RpcTracer / truncate / sanitizeTraceEvent / traceId / stream-map / 通道常量 / 事件类型） | 无 |
 
 泛化约束（本包必须持续满足）：通道名以常量导出、`StreamEvent` 不含业务字段、`RPC_*` 保留码通用、
 Router 不 import electron、全包无任何业务概念。
@@ -306,6 +306,14 @@ renderer client ──transport.invoke──► preload（隔离世界）
 - 增量渲染：`Map<traceId, 行组>` 局部更新 + rAF 批处理，高频流不整表重绘
 - 页面只经 contextBridge 拿到 `__rpcInspector { onEvent, subscribe, clear }`，无任何 Node 能力
 
+**安全边界**
+
+- 渲染侧：进入 HTML 的字段一律 `esc`；状态类名走 `rpcStatusClass` 白名单（未知值回落 `pending`），
+  窗口选项 id 亦转义——避免 `class` 属性注入导致的 DOM XSS
+- 入口侧：`INSPECTOR_UPLOAD` 到达 main 后经 `sanitizeTraceEvent` 逐字段重建（必填非法丢整条、
+  可选非法忽略、未声明字段不透传），`webContentsId` 强制覆盖为 `sender.id`
+- 面板窗口 `sandbox: true` + `contextIsolation: true`，CSP `default-src 'none'`，无 Node 能力
+
 **生产剥离约定**
 
 - 全部埋点 / 上报 / 聚合 / 面板代码包裹字面量 `process.env.NODE_ENV !== 'production'`
@@ -342,3 +350,5 @@ renderer client ──transport.invoke──► preload（隔离世界）
 - 2026-10-30：`exports` 全部子路径补 `default` 条件，修复面板 preload 定位时
   `createRequire` 解析抛 `ERR_PACKAGE_PATH_NOT_EXPORTED`；§3 `main` 导出清单与
   §12 补齐零改动接入、事件模型、面板能力。
+- 2026-11-01：§12 补安全边界——面板渲染统一 `esc` + 状态类名白名单，上报入口新增
+  `sanitizeTraceEvent` 校验，封堵 `class` 属性注入型 XSS（见 design D19）。

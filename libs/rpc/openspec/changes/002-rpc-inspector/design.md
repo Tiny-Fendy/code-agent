@@ -518,3 +518,21 @@ export const INSPECTOR_CONTROL = 'rpc:__inspector:control'; // 面板 → main s
 才出现差异，是真实信号；展示层按 F16 去重（优先 renderer）。这与上面的「构造重复」是两件事：
 前者是同一事实被实现两次，后者是不同事实被分别记录。
 
+## D19. 面板渲染与上报的安全边界
+
+**问题**：面板以字符串拼接 + `innerHTML` 渲染（零框架，D7）。事件字段来自 IPC 上报，
+跨信任边界后运行期没有类型约束，而 `endStatus` 等值会被拼进 `class` 属性——
+`'x" onmouseover="alert(1)'` 可跳出属性，形成 DOM XSS。面板 CSP 为
+`script-src 'unsafe-inline'`（内联脚本必需），不构成兜底。
+
+**方案：渲染侧 + 入口侧双层防御。**
+
+- 渲染侧：所有进入 HTML 的业务数据经 `esc`（转义 `& < > "`）；状态类名不可直接使用原始值，
+  统一走 `rpcStatusClass` 白名单（`ok / error / completed / failed / aborted / stream / pending`），
+  未知值回落 `pending`；窗口下拉选项的 id 同样转义。
+- 入口侧：`initMainInspector` 的 `INSPECTOR_UPLOAD` 监听在写入聚合器前调用
+  `sanitizeTraceEvent` 逐字段重建：必填字段（traceId / side / service / method / timestamp）非法
+  整条丢弃，可选字段（duration / error / streamId / payload）非法仅忽略，未声明字段一律不透传；
+  `webContentsId` 由 main 强制覆盖为 `sender.id`。
+- 残余影响面：面板窗口 `sandbox: true` + `contextIsolation: true`，页面仅有
+  `__rpcInspector { onEvent, subscribe, clear }`，无 Node 能力；即便注入成功也无法越出面板。
