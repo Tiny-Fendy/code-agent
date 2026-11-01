@@ -14,5 +14,5 @@ export {
   type StreamEmitter,
 } from './Router.js';
 export { bindIpc } from './bindIpc.js';
-export { getMainTracer } from '../inspector/main-tracer.js';
+export { getMainTracer } from '../inspector/capture/main-tracer.js';
 export { registerInspectorSchemePrivileges, openInspectorPanel } from '../inspector/main-panel.js';

@@ -11,8 +11,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RPC, type RpcResponse, type StreamFrame } from '../../src/protocol';
-import { INSPECTOR_UPLOAD } from '../../src/inspector/channels';
-import { createPreloadInspector } from '../../src/inspector/preload-inspector';
+import { INSPECTOR_UPLOAD } from '../../src/inspector/core/channels';
+import { createPreloadInspector } from '../../src/inspector/capture/renderer';
 import { createRpcTransport, type IpcRendererLike } from '../../src/preload/transport';
 
 type Listener = (event: unknown, ...args: unknown[]) => void;

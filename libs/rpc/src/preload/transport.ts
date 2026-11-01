@@ -13,13 +13,13 @@ import {
   type StreamFrame,
   type Transport,
 } from '../protocol.js';
-import { createTraceId } from '../inspector/trace-id.js';
-import { createPreloadInspector } from '../inspector/preload-inspector.js';
+import { createTraceId } from '../inspector/core/trace-id.js';
+import { createPreloadInspector } from '../inspector/capture/renderer.js';
 
 /**
  * IpcRenderer 的结构子集（invoke / on / removeListener / send）。
  * invoke / on / removeListener 承载 RPC 链路；send 供 inspector 事件上报
- * （dev 守卫内使用，见 inspector/preload-inspector.ts）。
+ * （dev 守卫内使用，见 inspector/capture/renderer.ts）。
  */
 export interface IpcRendererLike {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>;

@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { truncate } from '../../src/inspector/truncate';
+import { truncate } from '../../src/inspector/core/truncate';
 
 test('ArrayBuffer 显示占位而不 stringify', () => {
   assert.equal(truncate(new ArrayBuffer(8)), '[Binary len=8]');

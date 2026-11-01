@@ -6,8 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RpcTracer } from '../../src/inspector/tracer';
-import type { RpcTraceEvent } from '../../src/inspector/types';
+import { RpcTracer } from '../../src/inspector/core/tracer';
+import type { RpcTraceEvent } from '../../src/inspector/core/types';
 
 function ev(traceId: string): RpcTraceEvent {
   return {

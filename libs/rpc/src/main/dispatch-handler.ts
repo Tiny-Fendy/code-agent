@@ -16,8 +16,8 @@ import {
   type RpcResponseEnvelope,
 } from '../protocol.js';
 import type { RpcRouter, StreamEmitter } from './Router.js';
-import { requestEvent, responseEvent, type TraceOrigin } from '../inspector/events.js';
-import type { RpcTraceEvent } from '../inspector/types.js';
+import { requestEvent, responseEvent, type TraceOrigin } from '../inspector/core/events.js';
+import type { RpcTraceEvent } from '../inspector/core/types.js';
 
 /** 只依赖 dispatch 的最小结构：任意契约泛型的 RpcRouter 都可绑定（规避泛型不变性） */
 export type DispatchSurface = Pick<RpcRouter, 'dispatch'>;

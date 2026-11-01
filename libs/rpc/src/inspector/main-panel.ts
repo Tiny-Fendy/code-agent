@@ -11,10 +11,10 @@
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { BrowserWindow, ipcMain, protocol, type WebContents } from 'electron';
-import { INSPECTOR_CONTROL, INSPECTOR_EVENT } from './channels.js';
-import { getMainTracer } from './main-tracer.js';
+import { INSPECTOR_CONTROL, INSPECTOR_EVENT } from './core/channels.js';
+import { getMainTracer } from './capture/main-tracer.js';
 import { PANEL_HTML } from './panel/html.js';
-import type { RpcTracer } from './tracer.js';
+import type { RpcTracer } from './core/tracer.js';
 
 const SCHEME = 'rpc-inspector';
 const PANEL_URL = `${SCHEME}://panel`;

@@ -11,12 +11,12 @@
  * 事件形状由 events.ts 单一构造（D18），这里只负责「来源 + 上报」。
  */
 
-import { RPC, type RpcResponse, type StreamFrame } from '../protocol.js';
-import { INSPECTOR_UPLOAD } from './channels.js';
-import { frameEvent, requestEvent, responseEvent, streamIdOf, type TraceOrigin } from './events.js';
-import { StreamTraceMap } from './stream-map.js';
-import type { RpcTraceEvent } from './types.js';
-import type { IpcRendererLike } from '../preload/transport.js';
+import { RPC, type RpcResponse, type StreamFrame } from '../../protocol.js';
+import { INSPECTOR_UPLOAD } from '../core/channels.js';
+import { frameEvent, requestEvent, responseEvent, streamIdOf, type TraceOrigin } from '../core/events.js';
+import { StreamTraceMap } from '../core/stream-map.js';
+import type { RpcTraceEvent } from '../core/types.js';
+import type { IpcRendererLike } from '../../preload/transport.js';
 
 export interface PreloadInspector {
   onInvokeStart(info: {

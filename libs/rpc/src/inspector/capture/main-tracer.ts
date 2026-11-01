@@ -5,7 +5,7 @@
  * 共用这一个环形缓冲（spec F13）。
  */
 
-import { RpcTracer } from './tracer.js';
+import { RpcTracer } from '../core/tracer.js';
 
 let tracer: RpcTracer | null = null;
 

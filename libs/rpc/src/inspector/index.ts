@@ -5,12 +5,12 @@
  * 未来纯 Node 消费者复用（D1 / D7）。
  */
 
-export { RpcTracer, type RpcTraceListener } from './tracer.js';
-export { truncate } from './truncate.js';
-export { sanitizeTraceEvent } from './sanitize.js';
-export { createTraceId } from './trace-id.js';
-export { StreamTraceMap, type StreamTraceInfo } from './stream-map.js';
-export { INSPECTOR_UPLOAD, INSPECTOR_EVENT, INSPECTOR_CONTROL } from './channels.js';
+export { RpcTracer, type RpcTraceListener } from './core/tracer.js';
+export { truncate } from './core/truncate.js';
+export { sanitizeTraceEvent } from './core/sanitize.js';
+export { createTraceId } from './core/trace-id.js';
+export { StreamTraceMap, type StreamTraceInfo } from './core/stream-map.js';
+export { INSPECTOR_UPLOAD, INSPECTOR_EVENT, INSPECTOR_CONTROL } from './core/channels.js';
 export type {
   RpcTraceEvent,
   RpcTraceSide,
@@ -22,4 +22,4 @@ export type {
   RpcResponseEvent,
   RpcStreamNextEvent,
   RpcStreamEndEvent,
-} from './types.js';
+} from './core/types.js';

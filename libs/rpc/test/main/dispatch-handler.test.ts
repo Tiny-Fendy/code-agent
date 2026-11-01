@@ -14,8 +14,8 @@ import { RPC, type RpcResponse } from '../../src/protocol';
 import { createDispatchHandler } from '../../src/main/dispatch-handler';
 import type { StreamEmitter } from '../../src/main/Router';
 import type { DispatchInspector } from '../../src/main/dispatch-handler';
-import { createTraceEmitter } from '../../src/inspector/trace-emitter';
-import type { RpcTraceEvent } from '../../src/inspector/types';
+import { createTraceEmitter } from '../../src/inspector/capture/emitter';
+import type { RpcTraceEvent } from '../../src/inspector/core/types';
 
 /** 假 router：记录 dispatch 入参并捕获 emitter */
 function makeRouterStub(respond?: () => RpcResponse<unknown>) {

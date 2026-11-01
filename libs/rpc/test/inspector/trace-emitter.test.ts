@@ -7,9 +7,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RPC, type StreamFrame } from '../../src/protocol';
-import { createTraceEmitter, type TraceTarget } from '../../src/inspector/trace-emitter';
-import { frameEvent, type TraceOrigin } from '../../src/inspector/events';
-import type { RpcTraceEvent } from '../../src/inspector/types';
+import { createTraceEmitter, type TraceTarget } from '../../src/inspector/capture/emitter';
+import { frameEvent, type TraceOrigin } from '../../src/inspector/core/events';
+import type { RpcTraceEvent } from '../../src/inspector/core/types';
 
 const target: TraceTarget = { traceId: 't1', service: 'chat', method: 'send' };
 const origin: TraceOrigin = { ...target, side: 'main', webContentsId: 3 };

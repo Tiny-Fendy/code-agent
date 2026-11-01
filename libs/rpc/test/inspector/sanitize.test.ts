@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeTraceEvent } from '../../src/inspector/sanitize';
+import { sanitizeTraceEvent } from '../../src/inspector/core/sanitize';
 
 /** 合法基础事件：各用例按需覆盖字段 */
 function raw(overrides: Record<string, unknown> = {}): Record<string, unknown> {

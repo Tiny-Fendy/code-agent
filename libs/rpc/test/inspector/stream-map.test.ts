@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { StreamTraceMap, type StreamTraceInfo } from '../../src/inspector/stream-map';
+import { StreamTraceMap, type StreamTraceInfo } from '../../src/inspector/core/stream-map';
 
 const info = (traceId: string): StreamTraceInfo => ({
   traceId,

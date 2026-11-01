@@ -11,7 +11,7 @@
  * 返回类型与 `types.ts` 的判别联合一一对应：每个构造器只产出自己那一支。
  */
 
-import type { RpcResponse, StreamFrame } from '../protocol.js';
+import type { RpcResponse, StreamFrame } from '../../protocol.js';
 import { truncate } from './truncate.js';
 import type {
   RpcRequestEvent,

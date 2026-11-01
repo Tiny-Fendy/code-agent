@@ -9,7 +9,7 @@
 import { ipcMain } from 'electron';
 import { RPC } from '../protocol.js';
 import { createDispatchHandler, type DispatchSurface } from './dispatch-handler.js';
-import { initMainInspector } from '../inspector/main-inspector.js';
+import { initMainInspector } from '../inspector/capture/main.js';
 
 export function bindIpc(router: DispatchSurface): void {
   const inspector = process.env.NODE_ENV !== 'production' ? initMainInspector() : null;

@@ -2,17 +2,17 @@
  * main 侧埋点聚合（import electron，仅 dev 守卫分支引用）
  *
  * - `ipcMain.on(INSPECTOR_UPLOAD)` 接收 preload 上报事件，标注来源窗口后写入 tracer
- * - `wrapEmitter` 包装 `sender.send`：每个流帧先 record 再原样发送（trace-emitter.ts）
+ * - `wrapEmitter` 包装 `sender.send`：每个流帧先 record 再原样发送（emitter.ts）
  * - 模块级幂等：重复 initMainInspector() 返回同一实例，不重复注册监听
  */
 
 import { ipcMain } from 'electron';
-import type { DispatchInspector, InvokeSenderLike } from '../main/dispatch-handler.js';
-import { INSPECTOR_UPLOAD } from './channels.js';
-import { createTraceEmitter } from './trace-emitter.js';
+import type { DispatchInspector, InvokeSenderLike } from '../../main/dispatch-handler.js';
+import { INSPECTOR_UPLOAD } from '../core/channels.js';
+import { createTraceEmitter } from './emitter.js';
 import { getMainTracer } from './main-tracer.js';
-import { sanitizeTraceEvent } from './sanitize.js';
-import type { RpcTracer } from './tracer.js';
+import { sanitizeTraceEvent } from '../core/sanitize.js';
+import type { RpcTracer } from '../core/tracer.js';
 
 export interface MainInspector extends DispatchInspector {
   tracer: RpcTracer;
