@@ -2,7 +2,7 @@
 
 > 范围：Phase 2 — 在 `libs/rpc` 内落地 v3 方案：协议层 traceId 信封 + preload/main 双侧埋点
 > + main 进程聚合 + 独立窗口零框架面板。
-> 决策依据见 [design.md](./design.md) D1–D17，需求见 [spec.md](./spec.md) F1–F28。
+> 决策依据见 [design.md](./design.md) D1–D19，需求见 [spec.md](./spec.md) F1–F28（含增补 F8a / F17b）。
 
 ## 开发顺序
 
@@ -10,7 +10,7 @@
 
 ```
 Task 1 协议信封 + traceId ──┬──→ Task 3 preload 埋点+上传 ──┐
-                            └──→ Task 4 main 埋点+聚合 ─────┤──→ Task 5 面板窗口+接入 ──→ Task 6 面板 UI ──→ Task 7 剥离验证+文档
+                            └──→ Task 4 main 埋点+聚合 ─────┤──→ Task 5 面板窗口+接入 ──→ Task 6 面板 UI ──→ Task 7 剥离验证+文档 ──→ Task 8 事件模型收口+安全边界
 Task 2 inspector 纯逻辑 ────┴───────────────────────────────┘
 ```
 
@@ -192,12 +192,39 @@ Task 2 inspector 纯逻辑 ────┴────────────�
 
 ---
 
+## Task 8: 事件模型收口与安全边界（面板迭代期重构）
+
+**优先级**：P1  **对应决策**：D18 / D19
+
+**任务内容**：
+
+- [x] `src/inspector/events.ts`：事件模型唯一写入点——`TraceOrigin` + `requestEvent` / `responseEvent` /
+  `frameEvent` + `streamIdOf`；phase→字段映射、截断、错误子集、终局三态推导只此一份
+- [x] preload / main 两侧退化为「来源 + 去向」适配器：`createPreloadInspector` 只上报、
+  `createTraceEmitter` 只保留「先 record 再 send」的顺序语义
+- [x] `types.ts`：`RpcTraceEvent` 改为按 `phase` 的判别联合（`RpcRequestEvent` / `RpcResponseEvent` /
+  `RpcStreamNextEvent` / `RpcStreamEndEvent` + `RpcTraceBase`），分支类型随 `@code-agent/rpc/inspector` 导出
+- [x] main 侧 response 以 `withPayload: false` 构造（面板以 renderer 副本为准，F16）
+- [x] `src/inspector/sanitize.ts` + `initMainInspector` 接入：上报事件跨信任边界后逐字段重建（F8a）
+- [x] 面板渲染安全：`esc` 转义 + `rpcStatusClass` 白名单 + 窗口选项转义（F17b）
+- [x] 单测：`sanitize` 全分支、`frameEvent` / `responseEvent` 形状、两侧埋点断言按新契约更新
+- [x] 文档：F9 换判别联合定义、D18 补判别联合与 `side` / `phase` 不用 `enum` 的理由、D19 记录双层防御
+
+**验收标准**：
+
+- rpc `typecheck` / `test` / `build` 全绿，面板行为零回退（两侧事件形状不变）
+- 事件字段或终局语义变化时，改动点收敛在 `events.ts` / `types.ts` / `sanitize.ts` 三处，
+  不再需要逐侧修改
+
+---
+
 ## 依赖关系
 
 ```
 Task 1 (协议信封+traceId) ──→ Task 3 (preload 埋点+上传) ──┐
                               Task 4 (main 埋点+聚合) ─────┤──→ Task 5 (面板窗口+接入) ──→ Task 6 (面板 UI) ──→ Task 7 (验证+文档)
 Task 2 (纯逻辑模块) ──────────┴────────────────────────────┘
+Task 8（事件模型收口+安全边界）：依赖 Task 3 / 4 的事件产生路径与 Task 6 的面板渲染实现
 ```
 
 - Task 1、Task 2 可并行（Task 1 仅需 trace-id.ts，可由 Task 2 先行落地）

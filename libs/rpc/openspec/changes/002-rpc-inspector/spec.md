@@ -54,6 +54,9 @@ inspector 作为协议内置的可观测能力随包提供，消费方零 UI 代
   Router 内部与业务代码零改动；业务页面零注入
 - F8：preload 产生的事件就地截断后，经单向通道 `rpc:__inspector:upload`（`ipcRenderer.send`，fire-and-forget）
   上报 main；main 接收时以 `event.sender.id` 标注来源窗口
+- F8a：上报数据按**不可信输入**处理：main 在写入聚合器前按事件模型逐字段重建——
+  必填字段（traceId / side / service / method / timestamp）非法则整条丢弃，可选字段非法则忽略，
+  未声明字段一律不透传；`webContentsId` 由 main 强制覆盖为 `sender.id`
 
 ### 3.3 事件模型
 
@@ -104,6 +107,8 @@ inspector 作为协议内置的可观测能力随包提供，消费方零 UI 代
   同一事件两侧都记录时只展示一份（优先 renderer 侧），避免一次往返出现四行
 - F17a：payload 单独占一行、手风琴式默认收起（只显示切换标签，点击展开；请求 / 响应 / 帧同理）；
   纯对象按 2 空格缩进 JSON 渲染，简单类型原文，展开态限高滚动
+- F17b：渲染安全：所有进入 HTML 的业务字段必须转义；状态类名走白名单（未知值回落 `pending`），
+  不直接拼接上报值；面板 `sandbox` + `contextIsolation` + CSP 作纵深防御
 - F18：支持按 service / method / 状态 / 最小耗时 / 来源窗口（webContentsId）过滤
 - F19：支持清除（经控制通道清空 main tracer）、暂停捕获（面板本地行为）
 - F20：`__stream.cancel` 自身是一次普通 invoke、天然携带 trace；面板对 service 为 `__stream` 的行

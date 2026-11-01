@@ -27,6 +27,7 @@
 | --- | --- | --- |
 | `types.ts` | `RpcTraceEvent` 等类型 | 否 |
 | `events.ts` | 事件构造器（唯一写入点 + `TraceOrigin`，D18） | 否 |
+| `sanitize.ts` | 上报事件校验与重建（D19） | 否 |
 | `tracer.ts` | `RpcTracer` 环形缓冲 | 否 |
 | `truncate.ts` | payload 截断 | 否 |
 | `trace-id.ts` | `createTraceId()` | 否 |
@@ -37,7 +38,11 @@
 | `main-inspector.ts` | upload 通道监听 + 事件聚合 | 是 |
 | `main-panel.ts` | 面板窗口 + 自定义协议 + 推送/控制 | 是 |
 | `panel/html.ts` | 面板页面（内存字符串） | 否 |
+| `panel/view-model.ts` | 面板视图纯逻辑（内联 JS 源，D17） | 否 |
 | `panel/preload.cts` | 面板窗口的 CJS preload 桥 | 是 |
+
+> 目录结构（`core` / `capture` / `panel` 三层）的重组方案见
+> [004-inspector-module-layout](../004-inspector-module-layout/design.md)（规划中；实现后本节路径随之迁移）。
 
 **导出面**：
 
