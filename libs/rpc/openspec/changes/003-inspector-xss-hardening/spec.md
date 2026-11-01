@@ -1,8 +1,8 @@
 # Inspector 面板 XSS 加固 - 需求规格 (spec.md)
 
 > 所属系统：[RPC 通信机制包](../../systems/rpc.md)
-> 状态：**已实现（安全修复，2026-11-01）**。设计决策见
-> [002-rpc-inspector/design.md](../002-rpc-inspector/design.md) 的 D19「面板渲染与上报的安全边界」。
+> 状态：**已实现（安全修复，2026-11-01）**。
+> 设计决策见 [design.md](./design.md) D20–D22；任务拆解见 [tasks.md](./tasks.md)。
 
 ## 1. 背景
 
