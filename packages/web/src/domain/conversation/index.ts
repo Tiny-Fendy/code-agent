@@ -1,21 +1,31 @@
 /**
  * 对话领域模型导出
+ *
+ * 分层约定：本目录零外部依赖（不 import React / zustand / contracts），
+ * presentation 只读 Conversation 的快照，所有状态变更经 Conversation 的意图方法。
  */
 
+export { Conversation } from './Conversation';
+export type { ConversationInit } from './Conversation';
+export { Turn } from './Turn';
+export { Message } from './Message';
+export type { MessageRole } from './Message';
+export { Part, TextPart, ToolCallPart } from './parts';
+export type { ToolCallPartInit } from './parts';
 export type {
-  ConversationState,
-  SessionStatus,
-  ToolCallStatus,
-  UIMessage,
-  UIMessageError,
-  UIMessagePart,
-  UIToolCall,
-} from './message';
-export { emptyConversation } from './message';
-export {
-  applyAgentEvent,
-  finishTurn,
-  markRpcFailure,
-  resolveToolConfirm,
-  startTurn,
-} from './eventMerger';
+  ConversationSnapshot,
+  MessageSnapshot,
+  PartKind,
+  PartSnapshot,
+  TextPartSnapshot,
+  ToolCallPartSnapshot,
+  ToolCallSnapshot,
+} from './snapshot';
+export type {
+  ConversationStatus,
+  ToolCallState,
+  ToolOutcome,
+  TurnError,
+  TurnOutcome,
+} from './outcome';
+export { toTurnError } from './outcome';

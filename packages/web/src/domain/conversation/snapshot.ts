@@ -1,0 +1,49 @@
+/**
+ * 对外只读快照（presentation 的唯一数据来源）
+ *
+ * 快照是领域聚合导出的不可变投影：结构扁平、无方法、无内部引用，
+ * 组件只读快照、只调应用服务，不触碰实体。
+ */
+
+import type { ConversationStatus, ToolCallState, ToolOutcome, TurnError } from './outcome';
+
+export type PartKind = 'text' | 'toolCall';
+
+export interface TextPartSnapshot {
+  kind: 'text';
+  text: string;
+}
+
+export interface ToolCallSnapshot {
+  id: string;
+  name: string;
+  /** 归并后的参数文本：delta 增量拼接，start / confirm 事件以完整对象覆盖 */
+  argumentsText: string;
+  status: ToolCallState;
+  result?: ToolOutcome;
+}
+
+export interface ToolCallPartSnapshot {
+  kind: 'toolCall';
+  toolCall: ToolCallSnapshot;
+}
+
+export type PartSnapshot = TextPartSnapshot | ToolCallPartSnapshot;
+
+export interface MessageSnapshot {
+  id: string;
+  role: 'user' | 'assistant';
+  parts: PartSnapshot[];
+  /** 是否仍在流式输出中 */
+  streaming: boolean;
+  error?: TurnError;
+}
+
+export interface ConversationSnapshot {
+  /** 全部消息，按 turn 顺序展开（user 在前，其后为该轮各条 assistant） */
+  messages: MessageSnapshot[];
+  /** 当前挂起的工具确认 id（仅活动轮次内有效） */
+  pendingConfirmId: string | null;
+  /** 会话阶段：idle / streaming / awaitingConfirm */
+  status: ConversationStatus;
+}

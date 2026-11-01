@@ -1,0 +1,65 @@
+/**
+ * 领域结果与状态词汇
+ *
+ * web 自有语义，不与传输协议（contracts）对齐：
+ * - TurnOutcome 比 SendResult 多 rpcFailed、少 completed/finished 区分
+ * - ToolCallState 是 web 的展示状态机，上游没有对应概念
+ * - ToolOutcome 是 ToolResult 的领域投影
+ *
+ * 本文件为叶子节点：不 import 仓内任何其他领域文件。
+ */
+
+/** 工具调用卡片的状态机 */
+export type ToolCallState =
+  | 'running' // 已开始执行
+  | 'awaitingConfirm' // 等待用户确认（高危工具）
+  | 'success' // 执行成功
+  | 'failed' // 执行失败
+  | 'denied'; // 用户拒绝执行
+
+/** 工具执行结果（领域投影，只保留渲染需要的三项） */
+export interface ToolOutcome {
+  success: boolean;
+  content: string;
+  error?: string;
+}
+
+/** 一轮对话的终局 */
+export type TurnOutcome =
+  | { kind: 'done' }
+  | { kind: 'llmFailed'; message: string }
+  | { kind: 'maxSteps' }
+  | { kind: 'aborted' }
+  | { kind: 'rpcFailed'; message: string };
+
+/**
+ * 会话当前所处的阶段（由聚合派生，不单独存储）
+ *
+ * - idle：无在途轮次（可发新消息 / 可重试）
+ * - streaming：轮次进行中
+ * - awaitingConfirm：轮次进行中且停在工具确认上
+ */
+export type ConversationStatus = 'idle' | 'streaming' | 'awaitingConfirm';
+
+/** 消息级错误（由终局派生，done 无错误） */
+export interface TurnError {
+  kind: 'llmFailed' | 'maxSteps' | 'rpcFailed' | 'aborted';
+  /** 人类可读原因（aborted 无） */
+  message?: string;
+}
+
+/** 终局 → 消息级错误；正常完成返回 null */
+export function toTurnError(outcome: TurnOutcome): TurnError | null {
+  switch (outcome.kind) {
+    case 'done':
+      return null;
+    case 'llmFailed':
+      return { kind: 'llmFailed', message: outcome.message };
+    case 'rpcFailed':
+      return { kind: 'rpcFailed', message: outcome.message };
+    case 'maxSteps':
+      return { kind: 'maxSteps' };
+    case 'aborted':
+      return { kind: 'aborted' };
+  }
+}

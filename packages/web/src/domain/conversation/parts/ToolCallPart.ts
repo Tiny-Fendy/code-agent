@@ -1,0 +1,96 @@
+/**
+ * 工具调用片段（值对象 + 状态机）
+ *
+ * 工具卡片的生命周期全部封在本类内，聚合不再关心 status 转移细节：
+ *
+ *   (delta) ──▶ running ──(start)──▶ running
+ *                  │
+ *                  ├──(confirm)──▶ awaitingConfirm ──(resolve true)──▶ running
+ *                  │                        └───────(resolve false)──▶ denied
+ *                  ├──(result ok)──▶ success
+ *                  └──(result fail)─▶ failed
+ *
+ * 不变量：
+ * - denied 是用户决策的终态，迟到的 result 不得覆盖
+ * - 只有 awaitingConfirm 能被 resolveConfirm 决议，其余状态决议无效
+ */
+
+import { Part } from './Part';
+import type { PartSnapshot, ToolCallPartSnapshot, ToolCallSnapshot } from '../snapshot';
+import type { ToolCallState, ToolOutcome } from '../outcome';
+
+export interface ToolCallPartInit {
+  id: string;
+  name: string;
+  argumentsText?: string;
+  status?: ToolCallState;
+}
+
+export class ToolCallPart extends Part {
+  readonly kind = 'toolCall' as const;
+  readonly id: string;
+
+  name: string;
+  argumentsText: string;
+  status: ToolCallState;
+  result?: ToolOutcome;
+
+  constructor(init: ToolCallPartInit) {
+    super();
+    this.id = init.id;
+    this.name = init.name;
+    this.argumentsText = init.argumentsText ?? '';
+    this.status = init.status ?? 'running';
+  }
+
+  get isAwaitingConfirm(): boolean {
+    return this.status === 'awaitingConfirm';
+  }
+
+  /** tool_call_delta：参数增量拼接 */
+  appendArguments(delta: string): void {
+    this.argumentsText += delta;
+  }
+
+  /**
+   * tool_call_start / tool_call_confirm 携带完整参数对象，视为权威数据：
+   * 名称与参数文本整体覆盖，而不是拼接。
+   */
+  open(name: string, argumentsText: string): void {
+    this.name = name;
+    this.argumentsText = argumentsText;
+    this.status = 'running';
+  }
+
+  /** tool_call_confirm：落卡片并挂起等待用户决议 */
+  awaitConfirm(name: string, argumentsText: string): void {
+    this.name = name;
+    this.argumentsText = argumentsText;
+    this.status = 'awaitingConfirm';
+  }
+
+  /** tool_call_result：按执行结果收口；denied 不被迟到结果覆盖 */
+  complete(result: ToolOutcome): void {
+    if (this.status === 'denied') return;
+    this.result = result;
+    this.status = result.success ? 'success' : 'failed';
+  }
+
+  /** 用户决议：仅对挂起中的卡片生效；放行回到 running，拒绝即终态 */
+  resolveConfirm(ok: boolean): void {
+    if (this.status !== 'awaitingConfirm') return;
+    this.status = ok ? 'running' : 'denied';
+  }
+
+  toSnapshot(): PartSnapshot {
+    const toolCall: ToolCallSnapshot = {
+      id: this.id,
+      name: this.name,
+      argumentsText: this.argumentsText,
+      status: this.status,
+      ...(this.result ? { result: { ...this.result } } : {}),
+    };
+    const snap: ToolCallPartSnapshot = { kind: 'toolCall', toolCall };
+    return snap;
+  }
+}
