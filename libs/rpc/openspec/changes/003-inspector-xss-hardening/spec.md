@@ -32,7 +32,8 @@
 - F2：状态类名不得直接使用原始值，统一经 `rpcStatusClass` 白名单
   （`ok` / `error` / `completed` / `failed` / `aborted` / `stream` / `pending`），未知值回落 `pending`
 - F3：窗口下拉选项的 `value` 与文本同样经 `esc`
-- F4：白名单与转义属纯逻辑（`panel/view-model.ts` 的内联 JS），可脱离 DOM 单测
+- F4：HTML 构建与转义属纯逻辑（`panel/view-model.ts` 的 `rpcRender*` 系列），
+  DOM 读写留在面板脚本，可脱离 DOM 单测
 
 ### 3.2 入口侧（不可信上报校验）
 
@@ -59,3 +60,26 @@
 - `service` / `method` / `payload` 含 `<img onerror=…>` 等文本时，面板按纯文本展示
 - 合法事件（request / response / stream-next / stream-end）经校验后字段与构造侧一致
 - 全包 `pnpm test`、`pnpm typecheck`、`pnpm build` 通过，既有 inspector 行为零回退
+
+## 6. 测试覆盖（回填，2026-11-01）
+
+为让渲染输出可断言，HTML 构建从面板 DOM 脚本抽为 `panel/view-model.ts` 的纯函数
+（`rpcEscapeHtml` / `rpcRenderCallRow` / `rpcRenderDetailRow` / `rpcRenderPayloadRow` /
+`rpcRenderWindowOptionsHtml`），DOM 读写仍留在 `panel/html.ts`。
+
+| 用例所在 | 覆盖需求 | 断言要点 |
+| --- | --- | --- |
+| `test/inspector/sanitize.test.ts` | F5–F10 | 非对象/缺字段/非法枚举整条丢弃；可选字段非法仅忽略；未声明字段不透传；`stream-end` 的 `ok` 由终局推导；`webContentsId` 仅数字保留 |
+| `view-model.test.ts`「rpcStatusClass」 | F2 | 七种已知状态原样返回；`x" onmouseover=…` 回落 `pending` |
+| `view-model.test.ts`「rpcEscapeHtml」 | F1 | `& < > "` 全部转义 |
+| `view-model.test.ts`「调用行 / 详情行伪造 endStatus」 | F1、F2 | 输出仅含 `class="status pending"`，不含裸 `onmouseover="` |
+| `view-model.test.ts`「调用名含标签」 | F1 | `service` 中的 `<img …>` 只以 `&lt;img …` 出现 |
+| `view-model.test.ts`「payload 行」 | F1 | 默认收起不渲染内容；展开后 `<script>` 仅以转义文本出现 |
+| `view-model.test.ts`「payload 切换 key / 窗口选项」 | F1、F3 | `traceId`、窗口 id 进入属性前已转义 |
+| `view-model.test.ts`「端到端」 | F5–F11 | 伪造上报返回 `null`；合法上报渲染后无标签注入 |
+| `view-model.test.ts`「面板内联脚本可解析」 | — | 抽取重构后内联脚本无语法错误 |
+
+验证结果：`pnpm test` 92 项全通过（新增 9 例），`pnpm typecheck`、`pnpm build` 通过。
+
+**未覆盖**：未引入 DOM 解析器（如 jsdom），不做「浏览器解析后是否仍存在事件处理器属性」的断言；
+真实窗口的手风琴/筛选交互仍依赖 Electron 手工验收。

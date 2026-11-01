@@ -518,6 +518,21 @@ export const INSPECTOR_CONTROL = 'rpc:__inspector:control'; // 面板 → main s
 才出现差异，是真实信号；展示层按 F16 去重（优先 renderer）。这与上面的「构造重复」是两件事：
 前者是同一事实被实现两次，后者是不同事实被分别记录。
 
+**判别联合（`phase` 为判别式）**：`RpcTraceEvent` 由四支构成——`RpcRequestEvent` / `RpcResponseEvent` /
+`RpcStreamNextEvent` / `RpcStreamEndEvent`，每支只含该阶段真实拥有的字段：
+
+- 非法组合在编译期消失（`request` 不会带 `endStatus`，`response` 必带 `ok`）
+- `events.ts` 各构造器返回类型与支一一对应，消费侧 `switch (ev.phase)` 可穷尽
+- 代价：测试构造事件需补齐该支必填字段；面板内联 JS 无类型，运行时行为不变
+
+**`side` / `phase` 用字符串字面量，不用 `enum`**（这是会到处使用的类型，故明确记录）：
+
+- 事件要跨进程结构化克隆，值本身即语义，日志 / DevTools / IPC 抓包可直接读
+- 面板是自包含内联脚本（F15），无法 import → `enum` 会迫使面板再写一份字面量，约束力归零
+- `enum` 引入运行时对象，与 `"sideEffects": false` 的摇树目标冲突；`const enum` 又受
+  `isolatedModules` / 跨包 `.d.ts` 限制
+- 需要运行时遍历取值（如白名单校验）时用 `as const` 数组 + 守卫函数，不引入 `enum`
+
 ## D19. 面板渲染与上报的安全边界
 
 **问题**：面板以字符串拼接 + `innerHTML` 渲染（零框架，D7）。事件字段来自 IPC 上报，
@@ -530,6 +545,8 @@ export const INSPECTOR_CONTROL = 'rpc:__inspector:control'; // 面板 → main s
 - 渲染侧：所有进入 HTML 的业务数据经 `esc`（转义 `& < > "`）；状态类名不可直接使用原始值，
   统一走 `rpcStatusClass` 白名单（`ok / error / completed / failed / aborted / stream / pending`），
   未知值回落 `pending`；窗口下拉选项的 id 同样转义。
+- 可验证性：HTML 构建（`rpcRenderCallRow` / `rpcRenderDetailRow` / `rpcRenderPayloadRow` 等）
+  抽为 `panel/view-model.ts` 的纯字符串函数，DOM 读写留在面板脚本，渲染输出可在 Node 下直接断言。
 - 入口侧：`initMainInspector` 的 `INSPECTOR_UPLOAD` 监听在写入聚合器前调用
   `sanitizeTraceEvent` 逐字段重建：必填字段（traceId / side / service / method / timestamp）非法
   整条丢弃，可选字段（duration / error / streamId / payload）非法仅忽略，未声明字段一律不透传；

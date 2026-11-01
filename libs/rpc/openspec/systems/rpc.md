@@ -309,7 +309,8 @@ renderer client ──transport.invoke──► preload（隔离世界）
 **安全边界**
 
 - 渲染侧：进入 HTML 的字段一律 `esc`；状态类名走 `rpcStatusClass` 白名单（未知值回落 `pending`），
-  窗口选项 id 亦转义——避免 `class` 属性注入导致的 DOM XSS
+  窗口选项 id 亦转义——避免 `class` 属性注入导致的 DOM XSS；HTML 构建为 `view-model` 纯函数，
+  渲染输出可直接单测
 - 入口侧：`INSPECTOR_UPLOAD` 到达 main 后经 `sanitizeTraceEvent` 逐字段重建（必填非法丢整条、
   可选非法忽略、未声明字段不透传），`webContentsId` 强制覆盖为 `sender.id`
 - 面板窗口 `sandbox: true` + `contextIsolation: true`，CSP `default-src 'none'`，无 Node 能力
