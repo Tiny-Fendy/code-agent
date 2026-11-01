@@ -211,7 +211,8 @@ export class RpcTracer {
 
 **`truncate(value)`**（`truncate.ts`）：
 - `ArrayBuffer` / `TypedArray` / `Buffer` → `[TypedArray len=N]`（不 stringify）
-- 否则 `JSON.stringify(value)`：≤2048 原样；超长 → 前 2048 + `…[truncated]`
+- 否则 `JSON.stringify(value)`：序列化长度 ≤2048 时经 `JSON.parse` 往返再返回——
+  保留结构让面板能按对象格式化（还保证是纯数据、可结构化克隆）；超长 → 前 2048 + `…[truncated]`
 - stringify 抛错（循环引用等）→ `String(value).slice(0, 256)`
 
 **`createTraceId()`**（`trace-id.ts`）：`globalThis.crypto.randomUUID()`。
@@ -233,6 +234,7 @@ main: openInspectorPanel()                    ← ready 后任意时机（菜单
         ▼ 创建 BrowserWindow
           webPreferences: { preload: <包根>/dist/inspector/panel/preload.cjs,
                             contextIsolation: true, sandbox: true }
+        │ 面板是 dev 专属工具：创建后默认 openDevTools({ mode: 'detach' })（独立窗口，不挤压面板）
         ▼ loadURL('rpc-inspector://panel')
 protocol.handle → new Response(PANEL_HTML, { content-type: text/html })   ← 内存字符串，非 fs
         ▼
@@ -247,29 +249,44 @@ main：tracer.subscribe(event => 向订阅者集合 send('rpc:__inspector:event'
 
 ### D5.2 视图结构
 
+主表一行 = 一次完整调用（请求 + 响应 + 流帧都收进详情），类比 DevTools Network 的请求列表：
+默认只看到一行，展开后才是这次往返的请求参数与响应数据。
+
 ```
-┌────────────────────────────────────────────────────────┐
-│ [过滤栏] service__ method__ 状态__ 耗时≥__ 窗口__ [清除] [暂停]│
-├────┬──────┬─────┬──────────────────┬──────┬────┬───────┤
-│时间│ 侧   │方向 │ service.method   │ 状态 │耗时│payload│
-├────┼──────┼─────┼──────────────────┼──────┼────┼───────┤
-│ t1 │ R    │ →   │ config.get       │ ok   │ 12 │ {...} │
-│ t1'│ M    │ ←   │ config.get       │ ok   │ 8  │       │
-│ t2 │ R    │ →   │ chat.send        │stream│ 3  │       │
-│    │      │     │  ├ next          │      │    │ {...} │
-│    │      │     │  └ end           │compl.│ 200│       │
-│ t3 │ R    │ →   │ ⛔ __stream.cancel│ ok  │ 1  │ {streamId} │
-└────┴──────┴─────┴──────────────────┴──────┴────┴───────┘
+┌──────────────────────┬──────────┬────────────────────┬──────────┬────────────┐
+│ 调用                 │ 时间     │ 发送方 → 接收方    │ 状态     │ 耗时       │
+├──────────────────────┼──────────┼────────────────────┼──────────┼────────────┤
+│ chat.send            │ 10:01:02 │ Renderer ⇄ Main    │ ok       │ 14.2 ms    │ ▸
+│ chat.stream 帧 3     │ 10:01:09 │ Renderer ⇄ Main    │ completed│ 300 ms     │ ▾
+│   └─ 嵌套表格：时间 │ 阶段 │ 发送方 → 接收方 │ 状态 │ 耗时
+│       10:01:09 │ 请求 │ Renderer → Main  │       │          │
+│       ▸ payload   ← 请求参数，默认收起，点击展开完整 JSON
+│       10:01:09 │ 响应 │ Main → Renderer  │ ok    │ 3 ms     │
+│       ▸ payload   ← 响应数据
+│       10:01:09 │ 帧   │ Main → Renderer  │ stream│          │
+│       ▸ payload
+│       10:01:09 │ 帧   │ Main → Renderer  │ stream│          │
+│       ▸ payload
+│       10:01:09 │ 帧   │ Main → Renderer  │ completed│       │
+│       ▸ payload
+│ ⛔ __stream.cancel   │ 10:01:12 │ Renderer ⇄ Main    │ ok       │ 1 ms       │ ▸
+└──────────────────────┴──────────┴────────────────────┴──────────┴────────────┘
 ```
 
-- 侧列颜色区分：R（renderer）蓝，M（main）绿
-- 流式帧缩进在 invoke 行下，end 帧高亮
-- `__stream.cancel` 行显式标注「取消调用」+ 目标 streamId（F20）
-- 耗时列：response 显示 `duration`；流的总耗时 = end 帧 timestamp − invoke request timestamp
+- 调用列在最左：`service.method`；流式调用附「流式帧 N」标记；`__stream.cancel` 标注「取消调用」（F20）
+- 主行流向固定为 `Renderer ⇄ Main`（一次往返），详情里再按 `phase` 细分：
+  `request` 是 `Renderer → Main`，响应与帧都是 `Main → Renderer`；名称写全
+- 去重：同一次往返两侧各记一份 request / response / 帧，详情只展示一份（优先 renderer 侧，缺失退回 main 侧），
+  避免一次往返摊成四行事件
+- 调用级状态：流终局 > 有帧未终局 > 响应 ok / error > 进行中；耗时：流取总耗时，Unary 取响应侧 `duration`
+- payload 单开一行：手风琴式，默认收起只显示切换标签，点击展开完整内容
+  （纯对象按 2 空格缩进 JSON、简单类型原文、`max-height` 内滚动）
+- 耗时列内容左对齐
 
 ### D5.3 渲染策略
 
-- 增量渲染：`Map<traceId, RowGroup>` 维护分组，新事件局部更新对应行，不全量重绘
+- 增量渲染：`Map<traceId, RowGroup>` 维护分组，新事件局部更新对应行，不全量重绘；
+  展开态（调用详情展开 / payload 展开）记在独立 `Set` 里，重绘后按 key 恢复
 - **暂停 = 面板本地停止渲染；恢复 = 重新 `subscribe` 拉快照重建**。
   无本地缓冲队列——main tracer 的环形缓冲就是事实源，恢复时快照即最新全貌；
   因此 main 对同一面板的重复 subscribe 必须重发快照（订阅只登记一次，退订仍只发生在窗口销毁时）

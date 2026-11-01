@@ -67,7 +67,7 @@ inspector 作为协议内置的可观测能力随包提供，消费方零 UI 代
     service: string;
     method: string;
     webContentsId?: number;   // main 聚合时标注的来源窗口
-    payload?: unknown;        // 截断后保留
+    payload?: unknown;        // request=args、response=data（失败为 error）、stream-next=帧值；截断后保留结构
     timestamp: number;        // Date.now()，跨侧可全局排序
     duration?: number;        // response 事件：该侧高精度处理耗时（ms）
     ok?: boolean;
@@ -77,8 +77,8 @@ inspector 作为协议内置的可观测能力随包提供，消费方零 UI 代
   ```
 - F10：payload 截断策略统一，且在**事件产生侧**就地执行（preload 截断后再 upload，控制 IPC 载荷）：
   二进制（ArrayBuffer / TypedArray / Buffer）显示 `[TypedArray len=N]`；
-  其余 `JSON.stringify` 后 ≤2048 字符原样，超长截断为前 2048 + `…[truncated]`；
-  stringify 失败（循环引用）退化为 `String(value).slice(0, 256)`
+  其余 `JSON.stringify` 后 ≤2048 字符经 JSON 往返保留结构（面板按对象格式化，且仍可结构化克隆），
+  超长截断为前 2048 + `…[truncated]`；stringify 失败（循环引用）退化为 `String(value).slice(0, 256)`
 
 ### 3.4 事件聚合与存储
 
@@ -92,8 +92,13 @@ inspector 作为协议内置的可观测能力随包提供，消费方零 UI 代
 
 - F15：面板为独立 `BrowserWindow`，页面内容来自**内存 HTML 字符串**（inline CSS + vanilla JS），
   经自定义协议 `rpc-inspector://panel` 由 `protocol.handle` 服务；零外部资源、零 UI 框架
-- F16：面板展示时间线表格：时间 / 侧（R/M）/ 方向 / service.method / 状态 / 耗时 / payload（可折叠）
-- F17：流式调用的帧以树形缩进展示在 invoke 行下
+- F16：面板主表一行 = 一次完整调用（类比 DevTools Network 的请求列表）：
+  调用名（最左）/ 时间 / `Renderer ⇄ Main` / 调用级状态 / 耗时 / 展开箭头；点击整行展开详情
+- F17：详情为嵌套表格，依次列出「请求 / 响应」（流式调用再追加各帧），
+  列为：时间 / 阶段 / 发送方 → 接收方 / 状态 / 耗时；
+  同一事件两侧都记录时只展示一份（优先 renderer 侧），避免一次往返出现四行
+- F17a：payload 单独占一行、手风琴式默认收起（只显示切换标签，点击展开；请求 / 响应 / 帧同理）；
+  纯对象按 2 空格缩进 JSON 渲染，简单类型原文，展开态限高滚动
 - F18：支持按 service / method / 状态 / 最小耗时 / 来源窗口（webContentsId）过滤
 - F19：支持清除（经控制通道清空 main tracer）、暂停捕获（面板本地行为）
 - F20：`__stream.cancel` 自身是一次普通 invoke、天然携带 trace；面板对 service 为 `__stream` 的行

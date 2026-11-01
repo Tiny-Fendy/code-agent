@@ -48,7 +48,7 @@ Task 2 inspector 纯逻辑 ────┴────────────�
 
 - [x] `src/inspector/types.ts`：`RpcTraceEvent` / `RpcTraceSide` / `RpcTracePhase`（含 `webContentsId?`）
 - [x] `src/inspector/tracer.ts`：`RpcTracer`（环形 1000 / subscribe / getEvents / clear）
-- [x] `src/inspector/truncate.ts`：二进制占位 / ≤2048 原样 / 超长截断 / 循环引用退化 `String().slice(0,256)`
+- [x] `src/inspector/truncate.ts`：二进制占位 / ≤2048 经 JSON 往返保留结构 / 超长截断 / 循环引用退化 `String().slice(0,256)`
 - [x] `src/inspector/trace-id.ts`：`createTraceId()`（`globalThis.crypto.randomUUID()`）
 - [x] `src/inspector/stream-map.ts`：`streamId → {traceId,service,method}`（FIFO 500，end 清理）
 - [x] `src/inspector/channels.ts`：`INSPECTOR_UPLOAD` / `INSPECTOR_EVENT` / `INSPECTOR_CONTROL`
@@ -151,8 +151,10 @@ Task 2 inspector 纯逻辑 ────┴────────────�
 
 **任务内容**：
 
-- [x] 时间线表格：时间 / 侧（R 蓝 / M 绿）/ 方向 / service.method / 状态 / 耗时 / payload（可折叠）
-- [x] 流式帧按 traceId 分组、树形缩进在 invoke 行下，end 帧高亮并显示 `endStatus`
+- [x] 主表一行 = 一次完整调用：调用（最左）/ 时间 / 发送方 ⇄ 接收方 / 调用级状态 / 耗时，点击整行展开
+- [x] 详情为嵌套表格：请求 / 响应（流式追加各帧），两侧重复事件去重（优先 renderer 侧）
+- [x] payload 单独一行、手风琴式默认收起，点击展开：对象按 2 空格缩进 JSON，简单类型原文
+- [x] 响应事件携带 `payload`（返回值 / error），供详情展示响应数据
 - [x] 过滤栏：service / method / 状态 / 最小耗时 / 来源窗口（webContentsId，从已见事件收集选项）
 - [x] 清除按钮（control clear）、暂停/恢复（本地停渲，恢复时重新 subscribe 拉快照，D5.3）
 - [x] `__stream.cancel` 行显式标注「取消调用」+ 目标 streamId（F20）

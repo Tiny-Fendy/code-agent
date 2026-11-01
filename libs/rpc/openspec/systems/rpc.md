@@ -286,14 +286,19 @@ renderer client ──transport.invoke──► preload（隔离世界）
 | --- | --- |
 | `side` / `phase` | `renderer` \| `main` × `request` / `response` / `stream-next` / `stream-end`；一次 Unary 即 R→M→M→R 四条事件 |
 | `duration` | 各侧各自的高精度耗时（ms），只做同侧比较，不跨侧相加 |
-| `payload` | 产生侧就地 `truncate`：二进制占位（`[Binary len=N]` / `[TypedArray len=N]`）、≤2048 原样、超长截断、不可序列化退化 256 字符 |
+| `payload` | request = 参数、response = 返回值（失败为 error）、stream-next = 帧值；产生侧就地 `truncate`：二进制占位（`[Binary len=N]` / `[TypedArray len=N]`）、≤2048 经 JSON 往返保留结构（面板按对象渲染）、超长截断、不可序列化退化 256 字符 |
 | `webContentsId` | preload 不知道自己的窗口 id，由 main 接收上报时补写 |
 | `endStatus` | 流终局三态 `completed` / `failed` / `aborted` |
 
 **面板能力（`src/inspector/panel/`）**
 
-- 时间线表格：时间 / 侧（R 蓝、M 绿）/ 方向 / `service.method` / 状态 / 耗时 / 可折叠 payload
-- 流帧按 `traceId` 分组缩进在 invoke 行下，end 帧显示 `endStatus`；`__stream.cancel` 标注「取消调用」与目标 streamId
+- 主表一行 = 一次完整调用：**调用**（最左）/ 时间 / `Renderer ⇄ Main` / 调用级状态 / 耗时；
+  默认收起，点击整行展开详情
+- 详情为嵌套表格，依次列出「请求 / 响应」（流式再追加各帧）：时间 / 阶段 / 发送方 → 接收方 / 状态 / 耗时；
+  同一次往返两侧都记录的同一事件只展示一份（优先 renderer 侧），不会摊成四行
+- payload 单独占一行、手风琴式默认收起，点击展开（`max-height` 内滚动）：
+  纯对象按 2 空格缩进 JSON 渲染，简单类型原文（请求参数与响应数据都收在同一次调用的详情里）
+- `__stream.cancel` 标注「取消调用」，目标 streamId 在 payload 行可见；流 end 帧显示 `endStatus`
 - 过滤栏：service / method / 状态 / 最小耗时 / 来源窗口（窗口选项从已见事件收集）
 - 暂停 = 面板本地停止渲染；恢复 = 重新 `subscribe` 拉快照重建（main 环形缓冲即事实源，无本地队列）；
   main 侧对重复 subscribe 只重发快照、不重复登记订阅
