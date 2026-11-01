@@ -152,7 +152,7 @@ test('埋点：request / response 事件形状与 duration', async () => {
   assert.equal(request!.service, 'config');
   assert.equal(request!.method, 'get');
   assert.equal(request!.webContentsId, 11);
-  assert.equal(request!.payload, '["theme"]');
+  assert.deepEqual(request!.payload, ['theme']);
 
   assert.equal(response!.phase, 'response');
   assert.equal(response!.ok, true);

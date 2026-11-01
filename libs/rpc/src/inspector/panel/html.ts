@@ -3,6 +3,9 @@
  *
  * 经 `protocol.handle('rpc-inspector')` 直接服务，不走 fs 资产管道（D13）。
  * 视图纯逻辑来自 view-model.ts 的 `VIEW_MODEL_JS`（单源，可单测；D17）。
+ *
+ * 表格结构：一行 = 一次完整往返（类比 DevTools Network 的一条请求）；
+ * 展开后为嵌套表格，依次列出「请求 / 响应 / 流帧」，payload 再各自折叠（对象按 JSON 缩进）。
  */
 
 import { VIEW_MODEL_JS } from './view-model.js';
@@ -13,11 +16,11 @@ const PANEL_CSS = `
 html, body { height: 100%; margin: 0; }
 body {
   font: 12px/1.5 -apple-system, "SF Mono", Menlo, Consolas, monospace;
-  background: #0f1115; color: #d7dae0; display: flex; flex-direction: column;
+  background: #0a0e14; color: #d7dae0; display: flex; flex-direction: column;
 }
 .bar {
   display: flex; gap: 8px; align-items: center; padding: 8px 10px;
-  background: #161a22; border-bottom: 1px solid #232936; flex-wrap: wrap;
+  background: #11161f; border-bottom: 1px solid #232936; flex-wrap: wrap;
 }
 .bar input, .bar select, .bar button {
   background: #0f1115; color: #d7dae0; border: 1px solid #2c3444;
@@ -33,33 +36,76 @@ main { flex: 1; overflow: auto; padding: 0 0 24px; }
 table { width: 100%; border-collapse: collapse; }
 thead th {
   position: sticky; top: 0; z-index: 1; text-align: left; font-weight: 600;
-  color: #8b96a8; background: #131722; border-bottom: 1px solid #232936;
+  color: #8b96a8; background: #0e131b; border-bottom: 1px solid #1e2533;
   padding: 6px 8px; white-space: nowrap;
 }
 tbody tr { border-bottom: 1px solid #1a1f2a; }
-tbody tr:hover { background: #171d28; }
 td { padding: 4px 8px; vertical-align: top; }
 td.t { color: #7b869a; white-space: nowrap; }
-td.dir { color: #7b869a; text-align: center; }
-td.dur { color: #9aa6ba; white-space: nowrap; text-align: right; }
-.side { display: inline-block; width: 16px; text-align: center; border-radius: 3px; font-weight: 700; }
-.side.renderer { color: #4d9bff; }
-.side.main { color: #35c98a; }
+td.dur { color: #9aa6ba; white-space: nowrap; }
+td.name { color: #e6ebf5; }
+td.flow { white-space: nowrap; }
+.party.renderer { color: #4d9bff; font-weight: 600; }
+.party.main { color: #35c98a; font-weight: 600; }
+.arrow { color: #5c6676; padding: 0 4px; }
+.tag {
+  font-size: 10px; padding: 0 4px; border-radius: 3px; margin-left: 6px;
+  background: #1a2740; color: #6ea8ff; font-weight: 400;
+}
+.chev { width: 18px; color: #6b7789; text-align: center; cursor: pointer; }
+
+/* 一次调用一行 + 展开的嵌套表格 */
+tbody tr.call-row { background: #1b2433; cursor: pointer; }
+tbody tr.call-row:hover { background: #232f42; }
+/* 展开区域：偏蓝的深色面板 + 左侧引导边，与外层调用行拉开层次 */
+tr.detail-row > td {
+  padding: 8px 12px 10px 20px;
+  background: #212d41;
+  border-top: 1px solid #2f3f59;
+  border-bottom: 1px solid #2f3f59;
+  border-left: 2px solid #3a5684;
+  box-shadow: inset 0 1px 0 rgba(150, 190, 255, .07);
+}
+table.events { border-collapse: collapse; }
+table.events thead th {
+  position: static; background: #1a2434; font-weight: 500; font-size: 11px;
+  color: #8b99b0; padding: 3px 8px; border-bottom: 1px solid #31415a;
+}
+table.events td.phase { color: #9dabc2; white-space: nowrap; }
+table.events td { padding: 2px 8px; }
+table.events tr.ev { border-bottom: none; }
+table.events tr.ev:hover { background: #29374f; }
+
+/* payload：手风琴。标题是胶囊按钮，内容是深色卡片，二者视觉分层 */
+tr.prow { border-bottom: none; }
+tr.prow > td { padding: 1px 8px 4px; }
+.ptoggle {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 1px 8px; border-radius: 999px;
+  border: 1px solid #3a4e6c; background: #2a3950;
+  color: #9fb2cc; font-size: 11px; line-height: 15px;
+  letter-spacing: 0.2px; cursor: pointer; user-select: none;
+  transition: color .12s, border-color .12s, background .12s;
+}
+.ptoggle:hover { color: #b6d0f2; border-color: #4a668c; background: #31425c; }
+.ptoggle[data-open="true"] {
+  color: #c8e0ff; border-color: #4f7fc0; background: #2d5285;
+  box-shadow: 0 0 0 1px rgba(120, 170, 255, .18);
+}
+pre.pfull {
+  margin: 6px 0 2px; padding: 9px 12px; max-height: 260px; overflow: auto;
+  white-space: pre-wrap; word-break: break-all;
+  background: #16202e; border: 1px solid #31445e;
+  border-left: 3px solid #5b96e8; border-radius: 5px;
+  color: #cfd9e6; font-size: 11.5px; line-height: 1.55;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+}
+
 .status { display: inline-block; padding: 0 6px; border-radius: 8px; background: #222a38; color: #9aa6ba; }
 .status.ok, .status.completed { background: #123526; color: #4fd39a; }
 .status.error, .status.failed { background: #3a1620; color: #ff6b8b; }
 .status.aborted { background: #3a2a12; color: #ffb454; }
 .status.stream, .status.pending { background: #1a2740; color: #6ea8ff; }
-.sub td.name { padding-left: 26px; color: #b7c2d4; }
-td.name .indent { display: inline-block; width: 12px; color: #4a566a; }
-tr.sub td.t, tr.sub td.dir { color: #576275; }
-tr.end td.name { color: #e6ebf5; }
-code.fold {
-  display: inline-block; max-width: 340px; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; vertical-align: top; cursor: pointer; color: #9fd0ff;
-  background: #131a26; padding: 0 4px; border-radius: 3px;
-}
-code.fold.open { white-space: pre-wrap; word-break: break-all; max-width: 720px; }
 .empty { padding: 48px 16px; text-align: center; color: #5c6676; }
 .hidden { display: none; }
 `;
@@ -81,6 +127,7 @@ const PANEL_APP_JS = `
 
   var state = {
     groups: new Map(), tbodies: new Map(), dirty: new Set(),
+    expanded: new Set(), openPayload: new Set(),
     filters: { service: '', method: '', status: 'all', minDuration: 0, windowId: null },
     windows: new Set(), totalEvents: 0, paused: false, scheduled: false
   };
@@ -100,47 +147,101 @@ const PANEL_APP_JS = `
     };
   }
 
-  function renderOneRow(ev, totalDuration) {
-    var isStream = rpcIsStreamPhase(ev);
-    var status = rpcStatusOf(ev);
-    var duration = '';
-    if (typeof ev.duration === 'number') duration = ev.duration.toFixed(1) + ' ms';
-    else if (ev.phase === 'stream-end' && totalDuration !== null) duration = totalDuration + ' ms';
-    var payload = ev.payload === undefined || ev.payload === null ? '' : String(ev.payload);
-    var cls = (isStream ? 'sub' : '') +
-      (status === 'error' || status === 'failed' ? ' bad' : '') +
-      (ev.phase === 'stream-end' ? ' end' : '');
-    return '<tr class="' + cls.trim() + '">' +
+  function fmtDuration(ms) {
+    return typeof ms === 'number' ? ms.toFixed(1) + ' ms' : '';
+  }
+
+  function evKey(traceId, ev) {
+    return traceId + '|' + ev.timestamp + '|' + ev.phase + '|' + ev.side;
+  }
+
+  function party(name) {
+    return '<span class="party ' + name.toLowerCase() + '">' + name + '</span>';
+  }
+
+  function flowHtml(from, to, arrow) {
+    return party(from) + '<span class="arrow">' + arrow + '</span>' + party(to);
+  }
+
+  /** 发送方 → 接收方单元格（进程全名 + 配色） */
+  function transferHtml(ev) {
+    var parts = rpcTransferOf(ev).split(' \\u2192 ');
+    return flowHtml(parts[0], parts[1], '\\u2192');
+  }
+
+  /** payload 独立一行：手风琴，默认收起（只显示切换标签），点击展开完整 JSON / 原文 */
+  function renderPayloadRow(traceId, ev, colspan) {
+    if (!rpcHasPayload(ev.payload)) return '';
+    var key = evKey(traceId, ev);
+    var open = state.openPayload.has(key);
+    var body = open
+      ? '<pre class="pfull">' + esc(rpcFormatPayload(ev.payload)) + '</pre>'
+      : '';
+    return '<tr class="prow"><td colspan="' + colspan + '">' +
+      '<span class="ptoggle" data-key="' + esc(key) + '" data-open="' +
+      (open ? 'true' : 'false') + '">' +
+      (open ? '\\u25be' : '\\u25b8') + ' payload</span>' + body +
+      '</td></tr>';
+  }
+
+  /** 详情行（嵌套表格里）：请求 / 响应 / 帧，各带 payload 手风琴 */
+  function renderDetailRow(traceId, label, ev) {
+    var status = ev.phase === 'request' ? '' :
+      '<span class="status ' + rpcStatusOf(ev) + '">' + esc(rpcStatusOf(ev)) + '</span>';
+    return '<tr class="ev">' +
       '<td class="t">' + rpcFormatTime(ev.timestamp) + '</td>' +
-      '<td><span class="side ' + ev.side + '">' + (ev.side === 'renderer' ? 'R' : 'M') + '</span></td>' +
-      '<td class="dir">' + (ev.phase === 'request' ? '\\u2192' : '\\u2190') + '</td>' +
-      '<td class="name">' + (isStream ? '<span class="indent">\\u2514</span>' : '') +
-        esc(rpcDisplayName(ev)) + '</td>' +
+      '<td class="phase">' + label + '</td>' +
+      '<td class="flow">' + transferHtml(ev) + '</td>' +
+      '<td>' + status + '</td>' +
+      '<td class="dur">' + fmtDuration(ev.duration) + '</td>' +
+      '</tr>' + renderPayloadRow(traceId, ev, 5);
+  }
+
+  /** 调用详情：一次往返的请求与响应，流式再追加帧；默认收起 */
+  function renderCallDetail(traceId, group, open) {
+    var rows = '';
+    var req = rpcEventOf(group, 'request');
+    if (req) rows += renderDetailRow(traceId, '请求', req);
+    var resp = rpcEventOf(group, 'response');
+    if (resp) rows += renderDetailRow(traceId, '响应', resp);
+    var frames = rpcFramesOf(group);
+    for (var i = 0; i < frames.length; i++) {
+      rows += renderDetailRow(traceId, '帧', frames[i]);
+    }
+    return '<tr class="detail-row' + (open ? '' : ' hidden') + '"><td colspan="6">' +
+      '<table class="events"><thead><tr>' +
+      '<th>时间</th><th>阶段</th><th>发送方 → 接收方</th><th>状态</th><th>耗时</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>' +
+      '</td></tr>';
+  }
+
+  /** 主表一行 = 一次完整往返（请求 + 响应 + 流帧都收进详情） */
+  function renderCallRow(traceId, group) {
+    var open = state.expanded.has(traceId);
+    var frames = rpcFramesOf(group);
+    var status = rpcCallStatus(group);
+    return '<tr class="call-row">' +
+      '<td class="name">' + esc(rpcDisplayName(group.events[0])) +
+        (frames.length ? '<span class="tag">流式帧 ' + frames.length + '</span>' : '') + '</td>' +
+      '<td class="t">' + rpcFormatTime(rpcStartedAt(group)) + '</td>' +
+      '<td class="flow">' + flowHtml('Renderer', 'Main', '\\u21c4') + '</td>' +
       '<td><span class="status ' + status + '">' + esc(status) + '</span></td>' +
-      '<td class="dur">' + duration + '</td>' +
-      '<td class="payload">' + (payload ? '<code class="fold">' + esc(payload) + '</code>' : '') + '</td>' +
-      '</tr>';
+      '<td class="dur">' + fmtDuration(rpcCallDuration(group)) + '</td>' +
+      '<td class="chev">' + (open ? '\\u25be' : '\\u25b8') + '</td>' +
+      '</tr>' + renderCallDetail(traceId, group, open);
   }
 
   function renderGroup(traceId) {
     var group = state.groups.get(traceId);
     var existing = state.tbodies.get(traceId);
-    var visible = group ? group.events.filter(function (ev) {
-      return rpcMatchesFilter(ev, state.filters);
-    }) : [];
-
-    if (!visible.length) {
+    if (!group || !rpcMatchesCall(group, state.filters)) {
       if (existing) { existing.remove(); state.tbodies.delete(traceId); }
       return;
     }
 
-    var totalDuration = rpcTotalDuration(group);
-    var rows = '';
-    for (var i = 0; i < visible.length; i++) rows += renderOneRow(visible[i], totalDuration);
-
     var tbody = document.createElement('tbody');
     tbody.setAttribute('data-trace-id', traceId);
-    tbody.innerHTML = rows;
+    tbody.innerHTML = renderCallRow(traceId, group);
     if (existing) existing.replaceWith(tbody); else table.appendChild(tbody);
     state.tbodies.set(traceId, tbody);
   }
@@ -211,6 +312,8 @@ const PANEL_APP_JS = `
     state.tbodies.clear();
     state.dirty.clear();
     state.windows.clear();
+    state.expanded.clear();
+    state.openPayload.clear();
     state.totalEvents = 0;
     table.querySelectorAll('tbody').forEach(function (t) { t.remove(); });
     renderWindowOptions();
@@ -256,9 +359,27 @@ const PANEL_APP_JS = `
 
   table.addEventListener('click', function (e) {
     var target = e.target;
-    if (target && target.classList && target.classList.contains('fold')) {
-      target.classList.toggle('open');
+    if (!target || !target.closest) return;
+
+    var toggle = target.closest('.ptoggle');
+    if (toggle) {
+      var key = toggle.getAttribute('data-key');
+      if (state.openPayload.has(key)) state.openPayload.delete(key);
+      else state.openPayload.add(key);
+      // payload 行可能在嵌套表格里，向上找带 traceId 的外层 tbody
+      var host = toggle.closest('tbody[data-trace-id]');
+      if (host) renderGroup(host.getAttribute('data-trace-id'));
+      return;
     }
+
+    var row = target.closest('tr.call-row');
+    if (!row) return;
+    var tbody = row.closest('tbody[data-trace-id]');
+    if (!tbody) return;
+    var traceId = tbody.getAttribute('data-trace-id');
+    if (state.expanded.has(traceId)) state.expanded.delete(traceId);
+    else state.expanded.add(traceId);
+    renderGroup(traceId);
   });
 
   btnPause.addEventListener('click', function () { setPaused(!state.paused); });
@@ -303,8 +424,8 @@ export const PANEL_HTML = `<!doctype html>
   <table id="events-table">
     <thead>
       <tr>
-        <th>时间</th><th>侧</th><th>方向</th><th>service.method</th>
-        <th>状态</th><th>耗时</th><th>payload</th>
+        <th>调用</th><th>时间</th><th>发送方 → 接收方</th>
+        <th>状态</th><th>耗时</th><th></th>
       </tr>
     </thead>
   </table>

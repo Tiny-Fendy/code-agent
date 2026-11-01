@@ -28,15 +28,89 @@ function rpcIsStreamPhase(ev) {
   return ev.phase === 'stream-next' || ev.phase === 'stream-end';
 }
 
-function rpcMatchesFilter(ev, filter) {
-  if (filter.service && ev.service.indexOf(filter.service) === -1) return false;
-  if (filter.method && ev.method.indexOf(filter.method) === -1) return false;
-  if (filter.status && filter.status !== 'all' && rpcStatusOf(ev) !== filter.status) return false;
-  if (filter.minDuration) {
-    if (typeof ev.duration !== 'number' || ev.duration < filter.minDuration) return false;
+/** 该事件所描述的数据流向：request 是 Renderer→Main，其余（响应 / 帧）是 Main→Renderer */
+function rpcTransferOf(ev) {
+  return ev.phase === 'request' ? 'Renderer \\u2192 Main' : 'Main \\u2192 Renderer';
+}
+
+/**
+ * 组内指定阶段的事件：优先 renderer 侧，缺失时退回 main 侧。
+ * 一次往返两侧各记一份 request / response，面板只展示一份（F16）。
+ */
+function rpcEventOf(group, phase) {
+  var fallback = null;
+  for (var i = 0; i < group.events.length; i++) {
+    var ev = group.events[i];
+    if (ev.phase !== phase) continue;
+    if (ev.side === 'renderer') return ev;
+    if (!fallback) fallback = ev;
   }
-  if (filter.windowId !== null && filter.windowId !== undefined && ev.webContentsId !== filter.windowId) {
-    return false;
+  return fallback;
+}
+
+/** 流帧：优先 renderer 侧，缺失时退回 main 侧（同样是两侧各记一份的去重规则） */
+function rpcFramesOf(group) {
+  var mine = [];
+  var other = [];
+  for (var i = 0; i < group.events.length; i++) {
+    var ev = group.events[i];
+    if (!rpcIsStreamPhase(ev)) continue;
+    (ev.side === 'renderer' ? mine : other).push(ev);
+  }
+  return mine.length ? mine : other;
+}
+
+/** 调用起始时间：组内最早事件的时间戳 */
+function rpcStartedAt(group) {
+  var first = null;
+  for (var i = 0; i < group.events.length; i++) {
+    var ts = group.events[i].timestamp;
+    if (first === null || ts < first) first = ts;
+  }
+  return first;
+}
+
+/** 调用级状态：流终局 > 有帧未终局 > 响应 ok / error > 进行中（D5.2） */
+function rpcCallStatus(group) {
+  var frames = rpcFramesOf(group);
+  var end = null;
+  for (var i = 0; i < frames.length; i++) {
+    if (frames[i].phase === 'stream-end') end = frames[i];
+  }
+  if (end) return end.endStatus || 'end';
+  if (frames.length) return 'stream';
+  var resp = rpcEventOf(group, 'response');
+  if (resp) return resp.ok === false ? 'error' : 'ok';
+  return 'pending';
+}
+
+/** 调用总耗时：流取总耗时，Unary 取响应侧 duration（D5.2） */
+function rpcCallDuration(group) {
+  var frames = rpcFramesOf(group);
+  for (var i = 0; i < frames.length; i++) {
+    if (frames[i].phase === 'stream-end') return rpcTotalDuration(group);
+  }
+  var resp = rpcEventOf(group, 'response');
+  return resp && typeof resp.duration === 'number' ? resp.duration : null;
+}
+
+/** 一次调用是否命中过滤器：服务 / 方法 / 调用级状态 / 调用级耗时 / 来源窗口 */
+function rpcMatchesCall(group, filter) {
+  if (!group || !group.events.length) return false;
+  var head = group.events[0];
+  if (filter.service && head.service.indexOf(filter.service) === -1) return false;
+  if (filter.method && head.method.indexOf(filter.method) === -1) return false;
+  if (filter.status && filter.status !== 'all' && rpcCallStatus(group) !== filter.status) return false;
+  if (filter.minDuration) {
+    var duration = rpcCallDuration(group);
+    if (typeof duration !== 'number' || duration < filter.minDuration) return false;
+  }
+  if (filter.windowId !== null && filter.windowId !== undefined) {
+    var hit = false;
+    for (var i = 0; i < group.events.length; i++) {
+      if (group.events[i].webContentsId === filter.windowId) { hit = true; break; }
+    }
+    if (!hit) return false;
   }
   return true;
 }
@@ -53,19 +127,41 @@ function rpcGroupEvents(events) {
   return Array.from(groups.values());
 }
 
-/** 流的总耗时：end 帧 timestamp − 组内首个事件 timestamp（D5.2） */
+/** 流的总耗时：末个 end 帧 timestamp − 组内最早事件 timestamp（D5.2） */
 function rpcTotalDuration(group) {
   var end = null;
+  var first = null;
   for (var i = 0; i < group.events.length; i++) {
-    if (group.events[i].phase === 'stream-end') end = group.events[i];
+    var ev = group.events[i];
+    if (ev.phase === 'stream-end') end = ev;
+    if (first === null || ev.timestamp < first) first = ev.timestamp;
   }
-  if (!end || group.events.length === 0) return null;
-  return end.timestamp - group.events[0].timestamp;
+  if (!end || first === null) return null;
+  return end.timestamp - first;
 }
 
 /** 该事件所属调用的展示名；取消调用显式标注（F20） */
 function rpcDisplayName(ev) {
   if (ev.service === '__stream' && ev.method === 'cancel') return '\\u26d4 __stream.cancel（取消调用）';
   return ev.service + '.' + ev.method;
+}
+
+/** payload 渲染：纯对象按 2 空格缩进 JSON，简单类型原文 */
+function rpcFormatPayload(value) {
+  if (value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object' && value !== null) {
+    try {
+      return JSON.stringify(value, null, 2);
+    } catch (e) {
+      return String(value);
+    }
+  }
+  return String(value);
+}
+
+/** payload 是否有内容可展示 */
+function rpcHasPayload(value) {
+  return value !== undefined && value !== null && rpcFormatPayload(value) !== '';
 }
 `;

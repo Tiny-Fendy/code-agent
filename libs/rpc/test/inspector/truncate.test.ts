@@ -1,7 +1,7 @@
 /**
  * truncate 单元测试（Task 2，spec F10）
  *
- * 覆盖：二进制占位 / ≤2048 原样 / 超长截断 / 循环引用退化 / 不可序列化值
+ * 覆盖：二进制占位 / ≤2048 保留结构 / 超长截断 / 循环引用退化 / 不可序列化值
  */
 
 import { test } from 'node:test';
@@ -17,10 +17,11 @@ test('TypedArray / Buffer 显示 [TypedArray len=N]', () => {
   assert.equal(truncate(Buffer.from('abc')), '[TypedArray len=3]');
 });
 
-test('普通对象 JSON 序列化，≤2048 原样保留', () => {
-  assert.equal(truncate({ a: 1, b: ['x'] }), '{"a":1,"b":["x"]}');
-  assert.equal(truncate('hi'), '"hi"');
-  assert.equal(truncate(null), 'null');
+test('普通对象 / 简单类型经 JSON 往返后保留原结构', () => {
+  assert.deepEqual(truncate({ a: 1, b: ['x'] }), { a: 1, b: ['x'] });
+  assert.equal(truncate('hi'), 'hi');
+  assert.equal(truncate(42), 42);
+  assert.equal(truncate(null), null);
 });
 
 test('超长文本截断为序列化文本前 2048 + …[truncated]', () => {

@@ -82,7 +82,7 @@ test('invoke 产生 request + response 两条 upload 事件', async () => {
   assert.equal(request!.side, 'renderer');
   assert.equal(request!.service, 'config');
   assert.equal(request!.method, 'get');
-  assert.equal(request!.payload, '["theme"]');
+  assert.deepEqual(request!.payload, ['theme']);
   assert.match(request!.traceId as string, /^[0-9a-f-]{36}$/);
   assert.equal(typeof request!.timestamp, 'number');
 
@@ -91,6 +91,8 @@ test('invoke 产生 request + response 两条 upload 事件', async () => {
   assert.equal(response!.ok, true);
   assert.equal(typeof response!.duration, 'number');
   assert.ok((response!.duration as number) >= 0);
+  // 响应数据随事件上报：面板把「请求参数 + 响应数据」收进同一次调用的详情
+  assert.deepEqual(response!.payload, { theme: 'dark' });
 });
 
 test('失败响应带 error 且 ok=false', async () => {
@@ -123,7 +125,7 @@ test('流式：tap 帧事件回填 traceId，end 帧后映射清理', async () =
   assert.equal(next.streamId, 's1');
   assert.equal(next.service, 'chat');
   assert.equal(next.method, 'send');
-  assert.equal(next.payload, '{"type":"delta","data":"a"}');
+  assert.deepEqual(next.payload, { type: 'delta', data: 'a' });
 
   ipc.emitStream({ streamId: 's1', kind: 'end', value: { status: 'completed' } });
   const end = ipc.uploads()[3]!;

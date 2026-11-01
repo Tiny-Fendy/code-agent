@@ -40,7 +40,7 @@ test('toFrameEvent：next 帧带 payload 与 streamId', () => {
   assert.equal(event.service, 'chat');
   assert.equal(event.method, 'send');
   assert.equal(event.webContentsId, 3);
-  assert.equal(event.payload, '{"type":"delta","data":"a"}');
+  assert.deepEqual(event.payload, { type: 'delta', data: 'a' });
 });
 
 test('toFrameEvent：end 帧三态', () => {

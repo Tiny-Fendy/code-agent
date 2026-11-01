@@ -128,6 +128,8 @@ export function createPreloadInspector(ipc: IpcRendererLike): PreloadInspector {
         timestamp: Date.now(),
         ...(start === undefined ? {} : { duration: performance.now() - start }),
         ok: res.ok,
+        // 响应数据（失败时为 error）：面板把「请求参数 + 响应数据」收进同一次调用的详情
+        payload: truncate(res.ok ? res.data : res.error),
         ...(res.ok ? {} : { error: { code: res.error.code, message: res.error.message } }),
         ...(streamId === undefined ? {} : { streamId }),
       } satisfies RpcTraceEvent);

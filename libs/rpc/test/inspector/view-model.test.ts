@@ -13,8 +13,16 @@ interface ViewModelApi {
   rpcFormatTime(ts: number): string;
   rpcStatusOf(ev: RpcTraceEvent): string;
   rpcIsStreamPhase(ev: RpcTraceEvent): boolean;
-  rpcMatchesFilter(
-    ev: RpcTraceEvent,
+  rpcEventOf(
+    group: { events: RpcTraceEvent[] },
+    phase: RpcTraceEvent['phase'],
+  ): RpcTraceEvent | null;
+  rpcFramesOf(group: { events: RpcTraceEvent[] }): RpcTraceEvent[];
+  rpcStartedAt(group: { events: RpcTraceEvent[] }): number | null;
+  rpcCallStatus(group: { events: RpcTraceEvent[] }): string;
+  rpcCallDuration(group: { events: RpcTraceEvent[] }): number | null;
+  rpcMatchesCall(
+    group: { events: RpcTraceEvent[] },
     filter: {
       service?: string;
       method?: string;
@@ -26,12 +34,17 @@ interface ViewModelApi {
   rpcGroupEvents(events: RpcTraceEvent[]): Array<{ traceId: string; events: RpcTraceEvent[] }>;
   rpcTotalDuration(group: { events: RpcTraceEvent[] }): number | null;
   rpcDisplayName(ev: RpcTraceEvent): string;
+  rpcTransferOf(ev: RpcTraceEvent): string;
+  rpcFormatPayload(value: unknown): string;
+  rpcHasPayload(value: unknown): boolean;
 }
 
 const vm = new Function(
   `${VIEW_MODEL_JS}
-   return { rpcFormatTime, rpcStatusOf, rpcIsStreamPhase, rpcMatchesFilter,
-            rpcGroupEvents, rpcTotalDuration, rpcDisplayName };`,
+   return { rpcFormatTime, rpcStatusOf, rpcIsStreamPhase, rpcEventOf, rpcFramesOf,
+            rpcStartedAt, rpcCallStatus, rpcCallDuration, rpcMatchesCall,
+            rpcGroupEvents, rpcTotalDuration, rpcDisplayName, rpcTransferOf,
+            rpcFormatPayload, rpcHasPayload };`,
 )() as ViewModelApi;
 
 function ev(overrides: Partial<RpcTraceEvent> = {}): RpcTraceEvent {
@@ -58,31 +71,94 @@ test('rpcStatusOf 覆盖全部阶段', () => {
   assert.equal(vm.rpcStatusOf(ev({ phase: 'stream-end', endStatus: 'aborted' })), 'aborted');
 });
 
-test('rpcMatchesFilter：service / method 子串匹配', () => {
-  assert.equal(vm.rpcMatchesFilter(ev(), {}), true);
-  assert.equal(vm.rpcMatchesFilter(ev(), { service: 'cha' }), true);
-  assert.equal(vm.rpcMatchesFilter(ev(), { service: 'cfg' }), false);
-  assert.equal(vm.rpcMatchesFilter(ev(), { method: 'sen' }), true);
-  assert.equal(vm.rpcMatchesFilter(ev(), { method: 'get' }), false);
+const unary = {
+  events: [
+    ev({ timestamp: 1000 }),
+    ev({ phase: 'response', ok: true, duration: 12.5, timestamp: 1100 }),
+  ],
+};
+
+test('rpcMatchesCall：service / method 子串匹配', () => {
+  assert.equal(vm.rpcMatchesCall(unary, {}), true);
+  assert.equal(vm.rpcMatchesCall(unary, { service: 'cha' }), true);
+  assert.equal(vm.rpcMatchesCall(unary, { service: 'cfg' }), false);
+  assert.equal(vm.rpcMatchesCall(unary, { method: 'sen' }), true);
+  assert.equal(vm.rpcMatchesCall(unary, { method: 'get' }), false);
 });
 
-test('rpcMatchesFilter：状态精确匹配（all 放行）', () => {
-  assert.equal(vm.rpcMatchesFilter(ev(), { status: 'all' }), true);
-  assert.equal(vm.rpcMatchesFilter(ev(), { status: 'pending' }), true);
-  assert.equal(vm.rpcMatchesFilter(ev(), { status: 'ok' }), false);
+test('rpcMatchesCall：按调用级状态匹配（all 放行）', () => {
+  assert.equal(vm.rpcMatchesCall(unary, { status: 'all' }), true);
+  assert.equal(vm.rpcMatchesCall(unary, { status: 'ok' }), true);
+  assert.equal(vm.rpcMatchesCall(unary, { status: 'error' }), false);
+  assert.equal(vm.rpcMatchesCall({ events: [ev()] }, { status: 'pending' }), true);
 });
 
-test('rpcMatchesFilter：最小耗时只对带 duration 的事件生效', () => {
-  const response = ev({ phase: 'response', ok: true, duration: 12.5 });
-  assert.equal(vm.rpcMatchesFilter(response, { minDuration: 10 }), true);
-  assert.equal(vm.rpcMatchesFilter(response, { minDuration: 20 }), false);
-  assert.equal(vm.rpcMatchesFilter(ev(), { minDuration: 1 }), false);
+test('rpcMatchesCall：最小耗时按调用级耗时判断', () => {
+  assert.equal(vm.rpcMatchesCall(unary, { minDuration: 10 }), true);
+  assert.equal(vm.rpcMatchesCall(unary, { minDuration: 20 }), false);
+  assert.equal(vm.rpcMatchesCall({ events: [ev()] }, { minDuration: 1 }), false);
 });
 
-test('rpcMatchesFilter：来源窗口过滤', () => {
-  assert.equal(vm.rpcMatchesFilter(ev({ webContentsId: 7 }), { windowId: 7 }), true);
-  assert.equal(vm.rpcMatchesFilter(ev({ webContentsId: 7 }), { windowId: 8 }), false);
-  assert.equal(vm.rpcMatchesFilter(ev(), { windowId: null }), true);
+test('rpcMatchesCall：来源窗口只要组内有该窗口事件即命中', () => {
+  const group = { events: [ev(), ev({ side: 'main', phase: 'request', webContentsId: 7 })] };
+  assert.equal(vm.rpcMatchesCall(group, { windowId: 7 }), true);
+  assert.equal(vm.rpcMatchesCall(group, { windowId: 8 }), false);
+  assert.equal(vm.rpcMatchesCall(group, { windowId: null }), true);
+});
+
+test('rpcEventOf：同阶段优先 renderer 侧，缺失退回 main 侧', () => {
+  const group = {
+    events: [
+      ev({ side: 'main', phase: 'request', timestamp: 1001 }),
+      ev({ side: 'renderer', phase: 'request', timestamp: 1000 }),
+    ],
+  };
+  assert.equal(vm.rpcEventOf(group, 'request')!.side, 'renderer');
+  assert.equal(vm.rpcEventOf({ events: [ev({ side: 'main' })] }, 'request')!.side, 'main');
+  assert.equal(vm.rpcEventOf({ events: [ev()] }, 'response'), null);
+});
+
+test('rpcFramesOf：帧去重（两侧都记录时只取 renderer 侧）', () => {
+  const group = {
+    events: [
+      ev({ timestamp: 1000 }),
+      ev({ side: 'main', phase: 'stream-next', timestamp: 1100 }),
+      ev({ side: 'renderer', phase: 'stream-next', timestamp: 1101 }),
+      ev({ side: 'renderer', phase: 'stream-end', endStatus: 'completed', timestamp: 1300 }),
+    ],
+  };
+  const frames = vm.rpcFramesOf(group);
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0]!.side, 'renderer');
+});
+
+test('rpcCallStatus / rpcCallDuration：Unary 取响应侧，流取 end 帧与总耗时', () => {
+  assert.equal(vm.rpcCallStatus(unary), 'ok');
+  assert.equal(vm.rpcCallDuration(unary), 12.5);
+
+  assert.equal(vm.rpcCallStatus({ events: [ev()] }), 'pending');
+  assert.equal(vm.rpcCallDuration({ events: [ev()] }), null);
+
+  const stream = {
+    events: [
+      ev({ timestamp: 1000 }),
+      ev({ phase: 'stream-next', timestamp: 1100 }),
+      ev({ phase: 'stream-end', endStatus: 'completed', timestamp: 1300 }),
+    ],
+  };
+  assert.equal(vm.rpcCallStatus(stream), 'completed');
+  assert.equal(vm.rpcCallDuration(stream), 300);
+
+  assert.equal(
+    vm.rpcCallStatus({ events: [ev({ timestamp: 1000 }), ev({ phase: 'stream-next', timestamp: 1100 })] }),
+    'stream',
+  );
+});
+
+test('rpcStartedAt：取组内最早事件时间戳', () => {
+  const group = { events: [ev({ timestamp: 1200 }), ev({ phase: 'response', timestamp: 1000 })] };
+  assert.equal(vm.rpcStartedAt(group), 1000);
+  assert.equal(vm.rpcStartedAt({ events: [] }), null);
 });
 
 test('rpcGroupEvents 按 timestamp 排序并按 traceId 分组', () => {
@@ -123,4 +199,29 @@ test('取消调用显式标注（F20）', () => {
 test('rpcFormatTime 输出 HH:mm:ss.mmm', () => {
   const ts = new Date(2026, 0, 2, 3, 4, 5, 6).getTime();
   assert.equal(vm.rpcFormatTime(ts), '03:04:05.006');
+});
+
+test('rpcTransferOf：request 为 Renderer → Main，其余为 Main → Renderer', () => {
+  assert.equal(vm.rpcTransferOf(ev({ phase: 'request' })), 'Renderer \u2192 Main');
+  assert.equal(vm.rpcTransferOf(ev({ phase: 'request', side: 'main' })), 'Renderer \u2192 Main');
+  assert.equal(vm.rpcTransferOf(ev({ phase: 'response', side: 'main' })), 'Main \u2192 Renderer');
+  assert.equal(vm.rpcTransferOf(ev({ phase: 'stream-next', side: 'main' })), 'Main \u2192 Renderer');
+  assert.equal(vm.rpcTransferOf(ev({ phase: 'stream-end', side: 'renderer' })), 'Main \u2192 Renderer');
+});
+
+test('rpcFormatPayload：对象按 2 空格缩进 JSON，简单类型原文', () => {
+  assert.equal(vm.rpcFormatPayload({ a: 1, b: ['x'] }), '{\n  "a": 1,\n  "b": [\n    "x"\n  ]\n}');
+  assert.equal(vm.rpcFormatPayload('hi'), 'hi');
+  assert.equal(vm.rpcFormatPayload(42), '42');
+  assert.equal(vm.rpcFormatPayload(true), 'true');
+  assert.equal(vm.rpcFormatPayload(null), 'null');
+  assert.equal(vm.rpcFormatPayload(undefined), '');
+});
+
+test('rpcHasPayload：undefined / null / 空串不展示', () => {
+  assert.equal(vm.rpcHasPayload(undefined), false);
+  assert.equal(vm.rpcHasPayload(null), false);
+  assert.equal(vm.rpcHasPayload(''), false);
+  assert.equal(vm.rpcHasPayload({ a: 1 }), true);
+  assert.equal(vm.rpcHasPayload(0), true);
 });
