@@ -1,0 +1,163 @@
+/**
+ * 会话应用服务：I/O 编排者
+ *
+ * 职责边界（与 Conversation 聚合根的分工）：
+ * - 本服务持有 I/O 资源（流句柄）、编排异步时序、把 RPC 结果翻译成领域调用
+ * - Conversation 只做同步状态变更与不变量校验，不认识 RPC
+ *
+ * 不变量：同一时刻至多一条在途流；状态变更一定发生在对应 I/O 之后
+ * （例如工具确认必须 rpc 成功后才回填领域，避免界面显示与主进程不一致）。
+ *
+ * 为什么流句柄放在服务里而不是模块级变量：服务是单例，句柄随会话生命周期管理，
+ * 且 ChatInput / MessageItem / ToolCallCard 都经同一服务停止流，天然共享。
+ */
+
+import type { AgentEvent } from '@code-agent/contracts';
+import { Conversation, type ConversationSnapshot } from '@/domain/conversation';
+import {
+  applyWireEvent,
+  endTurnFromWire,
+  type ChatStreamEnd,
+} from './intake/wireIntake';
+
+/**
+ * 一条会话流的最小消费面（端口）
+ *
+ * 只声明应用层用得到的能力，不依赖 RPC 库类型：
+ * 基础设施层的实现（RpcStreamHandle）结构上满足本接口即可注入。
+ */
+export interface ChatStreamPort {
+  on<T extends AgentEvent['type']>(
+    type: T,
+    cb: (data: Extract<AgentEvent, { type: T }>['data']) => void,
+  ): () => void;
+  onEnd(cb: (end: ChatStreamEnd) => void): () => void;
+  abort(): void;
+}
+
+/** 会话网关端口：由基础设施层实现（rpc 客户端），便于应用层无 mock 依赖地测试 */
+export interface ChatGateway {
+  send(text: string): ChatStreamPort;
+  confirmTool(toolCallId: string, ok: boolean): Promise<void>;
+}
+
+export class ChatSessionService {
+  private readonly conversation: Conversation;
+  private readonly gateway: ChatGateway;
+  /** 全局唯一在途流；为 null 表示当前没有进行中的轮次 */
+  private activeStream: ChatStreamPort | null = null;
+
+  constructor(gateway: ChatGateway, conversation: Conversation = new Conversation()) {
+    this.gateway = gateway;
+    this.conversation = conversation;
+  }
+
+  // ---- 只读面（presentation 的数据源）----
+
+  getSnapshot(): ConversationSnapshot {
+    return this.conversation.getSnapshot();
+  }
+
+  subscribe(listener: () => void): () => void {
+    return this.conversation.subscribe(listener);
+  }
+
+  // ---- 动作（供 presentation 调用）----
+
+  /** 发送一条消息；空白输入或在途时忽略 */
+  send = (text: string): void => {
+    const trimmed = text.trim();
+    if (!trimmed || this.activeStream) return;
+
+    this.conversation.beginTurn(trimmed);
+
+    let stream: ChatStreamPort;
+    try {
+      stream = this.gateway.send(trimmed);
+    } catch (err) {
+      // 同步建流失败（IPC 不可用等）：直接按 RPC 失败收口，界面可重试
+      this.conversation.endTurn({
+        kind: 'rpcFailed',
+        message: err instanceof Error ? err.message : '发送失败',
+      });
+      return;
+    }
+
+    this.activeStream = stream;
+    this.attach(stream);
+  };
+
+  /** 停止当前流：先取消（终局由 stream 的 onEnd 兜底），再本地收口保证界面即时复位 */
+  stop = (): void => {
+    const stream = this.activeStream;
+    if (!stream) return;
+    this.activeStream = null;
+    stream.abort();
+    this.conversation.endTurn({ kind: 'aborted' });
+  };
+
+  /**
+   * 决议挂起的工具确认
+   *
+   * 必须先等主进程确认成功再改领域状态：否则用户看到「已放行」但 agent 从未收到决议。
+   * rpc 失败时保持挂起，允许再次点击。
+   */
+  confirm = async (ok: boolean): Promise<void> => {
+    const toolCallId = this.conversation.pendingConfirmId;
+    if (!toolCallId) return;
+
+    try {
+      await this.gateway.confirmTool(toolCallId, ok);
+    } catch (err) {
+      console.error('confirmTool 失败', err);
+      return;
+    }
+    this.conversation.resolveConfirm(toolCallId, ok);
+  };
+
+  /** 重试：重发最后一轮的用户输入（仅在空闲时允许） */
+  retry = (): void => {
+    if (this.activeStream) return;
+    const text = this.conversation.retryTarget;
+    if (text) this.send(text);
+  };
+
+  /** 清空会话；在途流先取消，避免清空后仍有事件写入 */
+  clear = (): void => {
+    const stream = this.activeStream;
+    this.activeStream = null;
+    stream?.abort();
+    this.conversation.clear();
+  };
+
+  // ---- 内部 ----
+
+  /** 把 7 种过程事件与终局接到聚合上（逐类订阅，保留精确类型，无需断言） */
+  private attach(stream: ChatStreamPort): void {
+    const conv = this.conversation;
+    stream.on('text_delta', (data) => applyWireEvent(conv, { type: 'text_delta', data }));
+    stream.on('tool_call_delta', (data) =>
+      applyWireEvent(conv, { type: 'tool_call_delta', data }),
+    );
+    stream.on('tool_call_start', (data) =>
+      applyWireEvent(conv, { type: 'tool_call_start', data }),
+    );
+    stream.on('tool_call_confirm', (data) =>
+      applyWireEvent(conv, { type: 'tool_call_confirm', data }),
+    );
+    stream.on('tool_call_result', (data) =>
+      applyWireEvent(conv, { type: 'tool_call_result', data }),
+    );
+    stream.on('message_complete', (data) =>
+      applyWireEvent(conv, { type: 'message_complete', data }),
+    );
+    stream.on('context_compact', (data) =>
+      applyWireEvent(conv, { type: 'context_compact', data }),
+    );
+
+    stream.onEnd((end) => {
+      if (this.activeStream === stream) this.activeStream = null;
+      endTurnFromWire(conv, end);
+    });
+  }
+}

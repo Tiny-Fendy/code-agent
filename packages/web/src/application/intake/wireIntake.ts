@@ -1,0 +1,103 @@
+/**
+ * 传输层事件 → 对话领域意图的防腐层（ACL）
+ *
+ * 本文件是 web 中唯一 import `AgentEvent` / `SendResult` 的地方：
+ * 进程边界传来的是「过程协议」，领域只认自己的意图方法
+ * （appendText / openToolCall / awaitToolConfirm …），
+ * 因此所有字段名、缺失语义的差异都在这里一次性抹平。
+ *
+ * 约定：未识别的新事件类型安全忽略 —— 上游协议演进不应让界面崩溃。
+ */
+
+import type { AgentEvent, SendResult, ToolResult } from '@code-agent/contracts';
+import type { Conversation, ToolOutcome, TurnOutcome } from '@/domain/conversation';
+
+/** 流终局：与 RPC 协议的 StreamEnd 结构一致，但只保留 web 需要的字段 */
+export type ChatStreamEnd =
+  | { status: 'completed'; result: SendResult }
+  | { status: 'failed'; error: { code: string; message: string } }
+  | { status: 'aborted' };
+
+/** 工具结果 → 领域投影（ToolResult 与 ToolOutcome 结构相同，仍显式投影以隔离未来差异） */
+export function toToolOutcome(result: ToolResult): ToolOutcome {
+  return {
+    success: result.success,
+    content: result.content,
+    ...(result.error ? { error: result.error } : {}),
+  };
+}
+
+/** SendResult → 轮次终局（completed / finished 都算正常完成） */
+export function toTurnOutcome(result: SendResult): TurnOutcome {
+  switch (result.status) {
+    case 'llmFailed':
+      return { kind: 'llmFailed', message: result.message };
+    case 'maxSteps':
+      return { kind: 'maxSteps' };
+    case 'aborted':
+      return { kind: 'aborted' };
+    case 'completed':
+    case 'finished':
+      return { kind: 'done' };
+  }
+}
+
+/** 单个过程事件 → 聚合意图方法 */
+export function applyWireEvent(conv: Conversation, event: AgentEvent): void {
+  switch (event.type) {
+    case 'text_delta':
+      conv.appendText(event.data.delta);
+      break;
+
+    case 'tool_call_delta':
+      for (const tc of event.data.toolCalls) {
+        conv.appendToolCallArguments(tc.id, tc.name, tc.arguments);
+      }
+      break;
+
+    case 'tool_call_start':
+      // start 携带完整参数对象，是权威数据：交给 open 覆盖此前增量
+      conv.openToolCall(
+        event.data.toolCallId,
+        event.data.toolName,
+        JSON.stringify(event.data.arguments, null, 2),
+      );
+      break;
+
+    case 'tool_call_confirm':
+      conv.awaitToolConfirm(
+        event.data.toolCallId,
+        event.data.toolName,
+        JSON.stringify(event.data.arguments, null, 2),
+      );
+      break;
+
+    case 'tool_call_result':
+      conv.completeToolCall(event.data.toolCallId, toToolOutcome(event.data.result));
+      break;
+
+    case 'message_complete':
+      // 本步 LLM 响应收口，下个事件会新开一条助手消息
+      conv.closeMessage();
+      break;
+
+    case 'context_compact':
+      // 界面暂不展示压缩详情
+      break;
+  }
+}
+
+/** 流终局 → 轮次收口（含 RPC 层失败与中断） */
+export function endTurnFromWire(conv: Conversation, end: ChatStreamEnd): void {
+  switch (end.status) {
+    case 'completed':
+      conv.endTurn(toTurnOutcome(end.result));
+      break;
+    case 'failed':
+      conv.endTurn({ kind: 'rpcFailed', message: end.error.message });
+      break;
+    case 'aborted':
+      conv.endTurn({ kind: 'aborted' });
+      break;
+  }
+}
