@@ -7,6 +7,7 @@
 
 export { RpcTracer, type RpcTraceListener } from './tracer.js';
 export { truncate } from './truncate.js';
+export { sanitizeTraceEvent } from './sanitize.js';
 export { createTraceId } from './trace-id.js';
 export { StreamTraceMap, type StreamTraceInfo } from './stream-map.js';
 export { INSPECTOR_UPLOAD, INSPECTOR_EVENT, INSPECTOR_CONTROL } from './channels.js';

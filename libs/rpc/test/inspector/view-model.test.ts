@@ -12,6 +12,7 @@ import type { RpcTraceEvent } from '../../src/inspector/types';
 interface ViewModelApi {
   rpcFormatTime(ts: number): string;
   rpcStatusOf(ev: RpcTraceEvent): string;
+  rpcStatusClass(status: string): string;
   rpcIsStreamPhase(ev: RpcTraceEvent): boolean;
   rpcEventOf(
     group: { events: RpcTraceEvent[] },
@@ -41,7 +42,7 @@ interface ViewModelApi {
 
 const vm = new Function(
   `${VIEW_MODEL_JS}
-   return { rpcFormatTime, rpcStatusOf, rpcIsStreamPhase, rpcEventOf, rpcFramesOf,
+   return { rpcFormatTime, rpcStatusOf, rpcStatusClass, rpcIsStreamPhase, rpcEventOf, rpcFramesOf,
             rpcStartedAt, rpcCallStatus, rpcCallDuration, rpcMatchesCall,
             rpcGroupEvents, rpcTotalDuration, rpcDisplayName, rpcTransferOf,
             rpcFormatPayload, rpcHasPayload };`,
@@ -71,6 +72,15 @@ test('rpcStatusOf 覆盖全部阶段', () => {
     'completed',
   );
   assert.equal(vm.rpcStatusOf(ev({ phase: 'stream-end', endStatus: 'aborted' })), 'aborted');
+});
+
+test('rpcStatusClass：已知状态原样返回，未知值回落 pending（防 class 属性注入）', () => {
+  for (const s of ['ok', 'error', 'completed', 'failed', 'aborted', 'stream', 'pending']) {
+    assert.equal(vm.rpcStatusClass(s), s);
+  }
+  assert.equal(vm.rpcStatusClass('x" onmouseover="alert(1)'), 'pending');
+  assert.equal(vm.rpcStatusClass(''), 'pending');
+  assert.equal(vm.rpcStatusClass('end'), 'pending');
 });
 
 const unary = {

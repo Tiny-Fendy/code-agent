@@ -186,8 +186,9 @@ const PANEL_APP_JS = `
 
   /** 详情行（嵌套表格里）：请求 / 响应 / 帧，各带 payload 手风琴 */
   function renderDetailRow(traceId, label, ev) {
+    var st = rpcStatusOf(ev);
     var status = ev.phase === 'request' ? '' :
-      '<span class="status ' + rpcStatusOf(ev) + '">' + esc(rpcStatusOf(ev)) + '</span>';
+      '<span class="status ' + rpcStatusClass(st) + '">' + esc(st) + '</span>';
     return '<tr class="ev">' +
       '<td class="t">' + rpcFormatTime(ev.timestamp) + '</td>' +
       '<td class="phase">' + label + '</td>' +
@@ -225,7 +226,7 @@ const PANEL_APP_JS = `
         (frames.length ? '<span class="tag">流式帧 ' + frames.length + '</span>' : '') + '</td>' +
       '<td class="t">' + rpcFormatTime(rpcStartedAt(group)) + '</td>' +
       '<td class="flow">' + flowHtml('Renderer', 'Main', '\\u21c4') + '</td>' +
-      '<td><span class="status ' + status + '">' + esc(status) + '</span></td>' +
+      '<td><span class="status ' + rpcStatusClass(status) + '">' + esc(status) + '</span></td>' +
       '<td class="dur">' + fmtDuration(rpcCallDuration(group)) + '</td>' +
       '<td class="chev">' + (open ? '\\u25be' : '\\u25b8') + '</td>' +
       '</tr>' + renderCallDetail(traceId, group, open);
@@ -267,7 +268,7 @@ const PANEL_APP_JS = `
     var current = fWindow.value;
     var html = '<option value="">全部窗口</option>';
     Array.from(state.windows).sort(function (a, b) { return a - b; }).forEach(function (id) {
-      html += '<option value="' + id + '">窗口 ' + id + '</option>';
+      html += '<option value="' + esc(id) + '">窗口 ' + esc(id) + '</option>';
     });
     fWindow.innerHTML = html;
     fWindow.value = state.windows.has(Number(current)) ? current : '';

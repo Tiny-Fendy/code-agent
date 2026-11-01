@@ -11,8 +11,8 @@ import type { DispatchInspector, InvokeSenderLike } from '../main/dispatch-handl
 import { INSPECTOR_UPLOAD } from './channels.js';
 import { createTraceEmitter } from './trace-emitter.js';
 import { getMainTracer } from './main-tracer.js';
+import { sanitizeTraceEvent } from './sanitize.js';
 import type { RpcTracer } from './tracer.js';
-import type { RpcTraceEvent } from './types.js';
 
 export interface MainInspector extends DispatchInspector {
   tracer: RpcTracer;
@@ -26,9 +26,12 @@ export function initMainInspector(): MainInspector {
 
   const tracer = getMainTracer();
 
-  ipcMain.on(INSPECTOR_UPLOAD, (event, payload: RpcTraceEvent) => {
-    // preload 不知道自己的窗口 id，由 main 在接收处补写（F8）
-    tracer.record({ ...payload, webContentsId: event.sender.id });
+  ipcMain.on(INSPECTOR_UPLOAD, (event, payload: unknown) => {
+    // 上报属跨信任边界数据：先按事件模型重建，非法形状直接丢弃（D19）
+    const traceEvent = sanitizeTraceEvent(payload);
+    if (!traceEvent) return;
+    // preload 不知道自己的窗口 id，由 main 在接收处补写（F8），且覆盖上报值
+    tracer.record({ ...traceEvent, webContentsId: event.sender.id });
   });
 
   singleton = {

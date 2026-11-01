@@ -24,6 +24,25 @@ function rpcStatusOf(ev) {
   return 'pending';
 }
 
+/**
+ * 状态对应的 CSS 类名：白名单收敛，未知值回落 pending。
+ * 状态值来自上报事件（运行期无类型约束），会拼进 class 属性，不能原样使用。
+ */
+function rpcStatusClass(status) {
+  switch (status) {
+    case 'ok':
+    case 'error':
+    case 'completed':
+    case 'failed':
+    case 'aborted':
+    case 'stream':
+    case 'pending':
+      return status;
+    default:
+      return 'pending';
+  }
+}
+
 function rpcIsStreamPhase(ev) {
   return ev.phase === 'stream-next' || ev.phase === 'stream-end';
 }
