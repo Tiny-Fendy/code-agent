@@ -26,6 +26,7 @@
 | 模块 | 内容 | import electron |
 | --- | --- | --- |
 | `types.ts` | `RpcTraceEvent` 等类型 | 否 |
+| `events.ts` | 事件构造器（唯一写入点 + `TraceOrigin`，D18） | 否 |
 | `tracer.ts` | `RpcTracer` 环形缓冲 | 否 |
 | `truncate.ts` | payload 截断 | 否 |
 | `trace-id.ts` | `createTraceId()` | 否 |
@@ -495,3 +496,25 @@ export const INSPECTOR_CONTROL = 'rpc:__inspector:control'; // 面板 → main s
 - main 埋点：`createDispatchHandler` 注入假 router / inspector / 时钟，
   断言事件形状、duration、traceId 回带；`initMainInspector` 的 ipcMain 注册属薄壳，手工验证
 - 面板：分组 / 过滤等可抽纯函数的部分单测；DOM 渲染手工验证
+
+## D18. 事件构造器单一写入点（`events.ts`）
+
+**问题**：`types.ts` 只有类型，没有唯一构造实现。preload 与 main 各自拼装 `RpcTraceEvent`，
+同一套推导规则存在两份：帧的 `next / end` 分支、`endStatus → ok / error`、payload 截断时机、
+`{ __stream }` 提取。新增字段或终局语义变化必须同步两处，是漂移风险。
+
+**方案**：`inspector/events.ts` 作为事件模型的唯一写入点。
+
+- `TraceOrigin`：`{ traceId, side, service, method, webContentsId? }`——两侧唯一的差异是「来源」
+- `requestEvent` / `responseEvent` / `frameEvent`：phase → 字段映射、截断、错误子集、终局三态推导只此一份
+- `streamIdOf(res)`：替代两侧各自实现的 `extractStreamId`
+- 两侧退化为适配器：preload 提供来源 + `ipc.send` 去向；main 提供来源 + `tracer.record` 去向，
+  `createTraceEmitter` 只保留「先 record 再 send」的顺序语义
+
+**保留的不对称（不是重复）**：main 侧 response 传 `withPayload: false`——面板以 renderer 副本为准
+（F16），main 侧只作「已响应」的事实，避免同一份响应数据在环形缓冲里存两次。
+
+**帧事件仍两侧各记一份**：main 记录「已发出」，renderer 记录「已收到」，两者在窗口销毁 / 帧丢弃时
+才出现差异，是真实信号；展示层按 F16 去重（优先 renderer）。这与上面的「构造重复」是两件事：
+前者是同一事实被实现两次，后者是不同事实被分别记录。
+

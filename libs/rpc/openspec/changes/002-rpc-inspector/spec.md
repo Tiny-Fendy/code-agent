@@ -57,24 +57,29 @@ inspector 作为协议内置的可观测能力随包提供，消费方零 UI 代
 
 ### 3.3 事件模型
 
-- F9：统一事件结构 `RpcTraceEvent`：
+- F9：统一事件结构 `RpcTraceEvent`（按 `phase` 判别联合，每支只含该阶段真实字段）：
   ```typescript
-  interface RpcTraceEvent {
+  interface RpcTraceBase {
     traceId: string;
-    streamId?: string;
     side: 'renderer' | 'main';
-    phase: 'request' | 'response' | 'stream-next' | 'stream-end';
     service: string;
     method: string;
     webContentsId?: number;   // main 聚合时标注的来源窗口
-    payload?: unknown;        // request=args、response=data（失败为 error）、stream-next=帧值；截断后保留结构
     timestamp: number;        // Date.now()，跨侧可全局排序
-    duration?: number;        // response 事件：该侧高精度处理耗时（ms）
-    ok?: boolean;
-    error?: { code: string; message: string };
-    endStatus?: 'completed' | 'failed' | 'aborted';
   }
+  type RpcTraceEvent =
+    | (RpcTraceBase & { phase: 'request'; payload: unknown })   // args，截断后保留结构
+    | (RpcTraceBase & { phase: 'response'; ok: boolean;
+                        payload?: unknown;                      // data（失败为 error）；main 侧不存
+                        duration?: number;                      // 该侧高精度处理耗时（ms）
+                        error?: { code: string; message: string };
+                        streamId?: string })                    // 流式调用的流句柄
+    | (RpcTraceBase & { phase: 'stream-next'; streamId: string; payload: unknown })
+    | (RpcTraceBase & { phase: 'stream-end'; streamId: string;
+                        endStatus: 'completed' | 'failed' | 'aborted';
+                        ok: boolean; error?: { code: string; message: string } });
   ```
+  判别式用字符串字面量而非 `enum`（跨进程序列化 + 面板内联 JS 无运行时导入，见 design D18）
 - F10：payload 截断策略统一，且在**事件产生侧**就地执行（preload 截断后再 upload，控制 IPC 载荷）：
   二进制（ArrayBuffer / TypedArray / Buffer）显示 `[TypedArray len=N]`；
   其余 `JSON.stringify` 后 ≤2048 字符经 JSON 往返保留结构（面板按对象格式化，且仍可结构化克隆），
