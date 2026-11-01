@@ -15,27 +15,36 @@
 
 | 文档 | 说明 |
 | --- | --- |
-| [PRD 需求文档](./docs/prd.html) | 产品需求、功能范围、竞品分析 |
-| [技术方案](./docs/tech-design.html) | 架构设计、包结构、技术选型 |
+| [PRD 需求文档](./docs/phase1/prd.html) | 第一期产品需求、功能范围、竞品分析 |
+| [技术方案](./docs/phase1/tech-design.html) | 第一期架构设计、包结构、技术选型 |
+| [第二期规划](./docs/phase2-outline.md) | 第二期地基任务 A–E 的目标、范围与推进顺序 |
 
 ## 项目结构
 
-Monorepo（pnpm workspace），共 4 个业务包（`packages/`）+ 通用基础库（`libs/`）：
+Monorepo（pnpm workspace）：4 个业务包（`packages/`）+ 2 个通用基础库（`libs/`）。
 
 ```
 packages/
-├── contracts/           # 共享契约与 DTO（所有包共用）
+├── contracts/           # 共享契约与类型（所有业务包共用）
 ├── agent-core/          # ⭐ Agent 核心引擎（ReAct / 工具 / 上下文 / LLM）
-├── electron-main/       # Electron 主进程 + preload 入口（窗口 / IPC / 本地服务）
-└── web/                 # React 前端（渲染进程）
+├── electron-main/       # Electron 主进程 + preload 入口（窗口 / 启动编排 / 本地服务）
+└── web/                 # React 前端（渲染进程 UI）
+
+libs/
+├── rpc/                 # RPC 通信机制包（protocol / main / preload / renderer / mock / inspector）
+└── fetch-sse-client/    # 通用 SSE 流式请求库（三层超时 / 取消 / 重连 / 错误分类）
 ```
 
 **依赖关系**（箭头表示依赖方向）：
 
 ```
-web → rpc / contracts
-electron-main → agent-core → contracts
+web ──────────────→ contracts, rpc
+electron-main ────→ contracts, rpc, agent-core
+agent-core ───────→ contracts, fetch-sse-client
 ```
+
+`@code-agent/rpc` 只把 `electron` 声明为**可选 peerDependency**（仅 `main` / `preload` / `inspector` 子路径需要），
+`protocol` / `renderer` / `mock` 三个子路径保持零平台依赖。
 
 ## 快速开始
 
@@ -57,8 +66,12 @@ pnpm dev
 ```
 
 该命令会：
-1. 先构建 shared 和 agent-core 包
-2. 启动 electron-vite dev（同时启动渲染层 Vite dev server + Electron 主进程）
+
+1. 按依赖顺序构建基础包：`rpc` → `contracts` → `fetch-sse-client` → `agent-core`
+2. 启动 electron-vite dev（渲染层 Vite dev server + Electron 主进程）
+
+> 开发态默认由 `CODE_AGENT_MOCK_SCRIPT=dev/mock-script.json` 驱动 Mock LLM（electron-main 的 dev 脚本），
+> 不消耗真实 token。
 
 ### 构建
 
@@ -72,24 +85,41 @@ pnpm build
 pnpm typecheck
 ```
 
+### 测试
+
+根目录没有统一测试脚本，按包运行：
+
+```bash
+pnpm --filter @code-agent/agent-core test
+pnpm --filter @code-agent/electron-main test
+pnpm --filter @code-agent/web test
+pnpm --filter fetch-sse-client test
+pnpm --filter @code-agent/rpc test
+```
+
 ## 开发路线
 
-- [x] 阶段 0：需求分析 + 技术方案
-- [x] 阶段 1：工程搭建（Monorepo 骨架 + Hello World）
-- [ ] 阶段 2：对话基础（流式 API 调用 + 聊天 UI）
-- [ ] 阶段 3：Agent 引擎（ReAct 循环 + 工具系统）
-- [ ] 阶段 4：文件系统工具
-- [ ] 阶段 5：终端工具
-- [ ] 阶段 6：上下文管理 + 设置面板
+- [x] 第一期：基础能力落地
+  - 工程搭建（Monorepo + 构建链）
+  - 对话链路（SSE 流式输出 + 聊天 UI + 停止 / 重试 / 工具确认）
+  - Agent 引擎与工具系统（ReAct 循环、9 个内置工具、TypeBox 参数校验）
+  - 上下文管理（Token 预算与摘要压缩）
+  - RPC 通信机制（单通道 dispatch + 类型化客户端 + mock）
+  - RPC 可观测性（Inspector：协议层 traceId + 独立面板窗口）
+- [ ] 第二期：地基完善（规划见 [docs/phase2-outline.md](./docs/phase2-outline.md)）
+  - [x] E RPC Inspector —— 已在 `libs/rpc` 落地
+  - [ ] A 持久化基础设施（存储抽象 / 原子写 / 迁移链 / 数据分区）
+  - [ ] B Agent 引擎健壮性（AbortController 全链路 / LLM 错误分类与重试 / 会话状态机）
+  - [ ] C 工具元数据与安全模型（readOnly / destructive / requiresConfirmation / 模式白名单）
+  - [ ] D 权限引擎（规则 DSL / deny > ask > allow / 持久化）
 
 ## 各包文档
 
-每个包目录下有独立的 `Agent.md`，包含该包的职责、核心模块、开发注意事项。
-目录约定：`packages/` 为业务应用包，`libs/` 为通用基础库（可独立发布，维护周期与业务解耦）。
+每个业务包目录下有独立的 `Agent.md`；`libs/` 下的通用库以 `openspec/systems/` 的方案文档为主。
 
 - [`@code-agent/contracts`](./packages/contracts/Agent.md)
-- [`@code-agent/rpc`](./libs/rpc/) — RPC 通信机制包（protocol / main / preload / renderer / mock）
-- [`fetch-sse-client`](./libs/fetch-sse-client/README.md) — 通用 SSE 流式请求库（三层超时 / 取消封装 / 错误分类）
+- [`@code-agent/rpc`](./libs/rpc/) — 方案见 [systems/rpc.md](./libs/rpc/openspec/systems/rpc.md)
+- [`fetch-sse-client`](./libs/fetch-sse-client/README.md) — 方案见 [systems/fetch-sse-client.md](./libs/fetch-sse-client/openspec/systems/fetch-sse-client.md)
 - [`@code-agent/agent-core`](./packages/agent-core/Agent.md) ⭐ 核心学习包
 - [`@code-agent/electron-main`](./packages/electron-main/Agent.md)（含 preload 入口）
 - [`@code-agent/web`](./packages/web/Agent.md)
@@ -102,15 +132,17 @@ pnpm typecheck
 4. **渐进式开发**：每个阶段有明确的可运行产出，不追求一步到位
 5. **禁止中间层 re-export**：除了包入口文件（`index.ts`）做统一对外导出外，包内部模块之间**不做 re-export**，该从哪里引用就从哪里直接引用，避免不必要的间接层
 6. **积极创建单元测试用例**：不止要开发功能，还要构建起完善的代码质量防护体系
-   - 测试框架统一使用 **Vitest**，测试文件就近放在 `test/` 目录（如 `packages/agent-core/test/`）
+   - 业务包（`packages/`）统一使用 **Vitest**，测试放 `test/` 目录；`web` 采用与源码同目录的 `*.test.ts`
+   - `libs/rpc` 使用 **node:test**（`tsx --test`），保持机制包的零测试框架依赖；`fetch-sse-client` 使用 Vitest
    - 用例严格按**功能设计**（需求/规格）编写，不对着已有代码反推——防止测试随代码同错、形同虚设的假通过
    - 断言必须验证真实行为，杜绝"调用不报错就算过"的假断言
    - 场景覆盖要完善：正常路径、边界条件、异常路径缺一不可
 7. **积极编写注释**：注释不嫌多，切忌只写代码、不写注释。注释颗粒度要细致——不仅要写清"做什么"（功能说明），关键的设计点和改动处还必须写清"为什么"（设计思路与改动原因），让后续阅读者能快速理解代码背后的意图与来龙去脉
+8. **基础库不绑 UI 框架**：`libs/` 下的包（如 `@code-agent/rpc`）不得引入 React / Vue 等 UI 依赖，保证可被任意宿主复用
 
 ## 文档管理规范
 
-每个子包通过 `openspec/` 管理设计文档，按生命周期分两类：
+每个包通过 `openspec/` 管理设计文档，按生命周期分两类：
 
 | 目录 | 定位 | 生命周期 |
 | --- | --- | --- |
@@ -122,6 +154,7 @@ pnpm typecheck
 1. **核心子系统持续记录**：`systems/` 下只收核心子系统（不求大而全），每个子系统一个文档；内容面向方案设计——讲清"解决什么问题、怎么设计、为什么这样设计"，不贴代码细节；设计定稿或方案演进时及时更新，保证文档反映最新设计
 2. **单次需求不追更**：`changes/` 下的文档服务于单次开发，完成后不随后续代码演进更新，避免与 `systems/` 职责混淆
 3. **changes 目录命名规范**：目录格式为 `NNN-需求内容`（如 `001-file-tools`），序号按各自 `changes/` 目录内的创建顺序递增（001、002、003…），内部文件按逻辑顺序排列。序号用于直观体现需求的开发顺序，方便回溯
+4. **systems 索引**：每个包的 `systems/README.md` 是该包系统文档的索引，新增子系统文档时同步更新索引
 
 ## 版本管理原则
 
