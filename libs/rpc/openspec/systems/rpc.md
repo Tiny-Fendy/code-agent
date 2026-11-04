@@ -53,6 +53,17 @@ Phase 2 已落地 RPC Inspector（协议层 traceId + 双侧埋点 + main 聚合
 泛化约束（本包必须持续满足）：通道名以常量导出、`StreamEvent` 不含业务字段、`RPC_*` 保留码通用、
 Router 不 import electron、全包无任何业务概念。
 
+**产物形态与发布状态**（见 [005-release-readiness](../changes/005-release-readiness/design.md)）：
+
+- 双格式：ESM 在 `dist/`，CJS 在 `dist/cjs/`（带 `{"type":"commonjs"}` 标记），
+  `exports` 每子路径同时提供 `types` / `import` / `require` / `default`；类型声明单份
+- 构建为两遍 `tsc`（不引入打包器）：保持模块图一一对应，`getMainTracer()` 的单例
+  不会因入口被打包复制
+- 对外文档：`README.md`（英）/ `README.zh-CN.md` / `CHANGELOG.md` / `LICENSE`（MIT）；
+  `files` 只含 `dist` + 文档
+- 最小示例：`examples/electron-basic`（workspace 私有包，演示 unary / stream / Inspector）
+- 发布前待办（不在仓库内自动完成）：换中性包名、移除 `private`、确认版本与 tag
+
 ## 4. 寻址与传输
 
 - **单通道 dispatch**：所有请求走固定通道 `rpc:invoke`，方法定位靠载荷 `{ service, method, args }`。新增服务/方法不新增通道，preload 零改动。

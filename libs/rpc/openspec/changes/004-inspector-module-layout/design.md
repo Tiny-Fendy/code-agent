@@ -50,7 +50,7 @@ src/inspector/
   panel/              # 展示层：只消费事件，不产生事件
     index.ts          # 装配：registerInspectorSchemePrivileges / openInspectorPanel（原 main-panel.ts）
     protocol.ts       # scheme 常量 + privileges + protocol.handle + 面板 preload 定位
-    window.ts         # 窗口创建 / 聚焦 / 默认 DevTools
+    window.ts         # 窗口创建 / 聚焦
     publisher.ts      # 订阅表 + 快照 + 广播 + control 通道
     preload.cts       # 路径不变（产物仍为 dist/inspector/panel/preload.cjs）
     page/
@@ -192,7 +192,7 @@ tracer / truncate / view-model）、`test/main/dispatch-handler`、`test/preload
 
 - `typecheck` / `test` / `build` 全绿，既有单测数量不减少、断言不放宽
 - Electron 实测面板：协议加载、一行一次调用、详情请求/响应、payload 手风琴、流式帧、过滤、
-  暂停恢复、清除、默认 DevTools 全部与重构前一致
+  暂停恢复、清除全部与重构前一致（DevTools 自动打开已改为按需手动唤起）
 - 依赖自查：`core/` 无 electron import、无 `capture` / `panel` import；`panel/page/render.ts` 无 DOM 访问
 - 生产剥离口径不回退：消费方生产产物 grep 无 inspector 残留（沿用 002 Task 7 清单）
 
@@ -228,8 +228,8 @@ tracer / truncate / view-model）、`test/main/dispatch-handler`、`test/preload
 
 **Electron 实测覆盖**（`rpc-inspector://panel` 真实窗口）：协议加载、一行一次调用、
 状态 / 耗时 / 帧数展示、统计条、空态、三层配色（`#0a0e14` / `#1b2433` / `#212d41`）、
-行展开、payload 手风琴（默认收起）、过滤器、暂停 / 恢复、清除、默认打开 DevTools——
-全部与重构前一致。
+行展开、payload 手风琴（默认收起）、过滤器、暂停 / 恢复、清除——全部与重构前一致；
+面板 DevTools 不再自动打开（2026-11-04 按需关闭），需要时手动唤起。
 
 **已知偏差**：`tsc` 不清理输出目录，`dist/inspector/` 可能残留旧路径产物文件；
 属构建产物卫生问题，不影响源码与发布产物，本次未处理。

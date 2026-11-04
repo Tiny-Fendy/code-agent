@@ -247,7 +247,7 @@ main: openInspectorPanel()                    ← ready 后任意时机（菜单
         ▼ 创建 BrowserWindow
           webPreferences: { preload: <包根>/dist/inspector/panel/preload.cjs,
                             contextIsolation: true, sandbox: true }
-        │ 面板是 dev 专属工具：创建后默认 openDevTools({ mode: 'detach' })（独立窗口，不挤压面板）
+        │ （不自动打开 DevTools；需要时手动唤起）
         ▼ loadURL('rpc-inspector://panel')
 protocol.handle → new Response(PANEL_HTML, { content-type: text/html })   ← 内存字符串，非 fs
         ▼

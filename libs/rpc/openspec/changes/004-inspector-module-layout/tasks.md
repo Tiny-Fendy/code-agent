@@ -70,7 +70,7 @@ Task 1 core 目录 ──→ Task 2 capture 目录 ──→ Task 3 panel 窗口
 - [x] `git mv` `main-panel.ts` → `panel/index.ts`，按职责拆出：
   - [x] `panel/protocol.ts`：`SCHEME` / privileges 注册 / `protocol.handle` / 面板 preload 定位
     （保持 `dist/inspector/panel/preload.cjs` 解析逻辑与 `default` 条件说明）
-  - [x] `panel/window.ts`：窗口创建 / 幂等聚焦 / 默认 `openDevTools`
+  - [x] `panel/window.ts`：窗口创建 / 幂等聚焦
   - [x] `panel/publisher.ts`：订阅表 + 快照 + 广播 + control 通道（`subscribe` / `clear`）
   - [x] `panel/index.ts`：仅装配（dev 守卫 + 调用上述三者），导出面不变
 - [x] 三份注册标志与订阅表的归属按 design 3.3 落实，`window.ts` / `protocol.ts` 不碰事件
@@ -104,8 +104,8 @@ Task 1 core 目录 ──→ Task 2 capture 目录 ──→ Task 3 panel 窗口
 **验收标准**：
 
 - `typecheck` / `test` / `build` 全绿
-- Electron 实测：一行一次调用、详情请求/响应、payload 手风琴、流式帧、过滤、暂停/清除、默认 DevTools
-  与重构前完全一致（含配色分层）
+- Electron 实测：一行一次调用、详情请求/响应、payload 手风琴、流式帧、过滤、暂停/清除
+  与重构前完全一致（含配色分层；DevTools 改为不自动打开）
 - `grep -r "document\." src/inspector/panel/page/render.ts` 为空
 
 ---

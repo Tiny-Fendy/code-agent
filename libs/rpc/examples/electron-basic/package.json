@@ -1,0 +1,23 @@
+{
+  "name": "@code-agent/rpc-example-electron-basic",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Minimal Electron app using @code-agent/rpc (unary + streaming + Inspector)",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@code-agent/rpc": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "electron": "^45.1.0",
+    "electron-vite": "^6.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5"
+  }
+}

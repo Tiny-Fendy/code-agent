@@ -239,4 +239,5 @@ Task 8（事件模型收口+安全边界）：依赖 Task 3 / 4 的事件产生�
 - 面板持久化日志、导出
 - 远程调试、多机器聚合
 - DevTools 扩展、页内浮层（v1/v2 已否决，见 design 方案演进记录）
-- 开源发布的文档材料（README / 英文文档等，待包功能稳定后另行准备）
+- 开源发布的文档材料（README / 英文文档等）——已由
+  [005-release-readiness](../005-release-readiness/spec.md) 完成

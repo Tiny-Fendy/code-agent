@@ -146,7 +146,10 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
   protocol / main / preload / renderer / mock 五个 subpath），`packages/shared` → `packages/contracts`
   （`@code-agent/contracts`）更名同批完成；行为零变化，Router 测试随包迁移。
   初版落地于 `packages/` 平级，后与 fetch-sse-client 一并归入 `libs/`（通用基础库目录，与业务包维护解耦）。
-- **Phase 2（规划）**：rpc 包独立构建（双格式 + dts）、最小示例工程、版本与 CHANGELOG，具备发 npm 条件。
+- **Phase 2 ✅ 已完成**：rpc 包独立构建（ESM + CJS 双格式 + 单份 dts）、最小示例工程
+  （`libs/rpc/examples/electron-basic`）、版本与 CHANGELOG、README 英文/中文与发布元数据
+  （包名中性化与去 `private` 留待实际发布前执行），见
+  [005-release-readiness](../../../libs/rpc/openspec/changes/005-release-readiness/spec.md)。
 - **chat-session ✅ 已完成**：会话保持（Agent 复用 / 重建条件 / 忙锁）+ 工具确认门控桥接
   （onConfirm ↔ confirmTool）+ 取消收口，见 [changes/003-chat-session/](../changes/003-chat-session/spec.md)。
 
