@@ -31,7 +31,5 @@ export function ensurePanelWindow(): void {
   panelWindow.on('closed', () => {
     panelWindow = null;
   });
-  // 面板是 dev 专属工具：默认打开 DevTools（独立窗口，不挤压面板）
-  panelWindow.webContents.openDevTools({ mode: 'detach' });
   void panelWindow.loadURL(PANEL_URL);
 }

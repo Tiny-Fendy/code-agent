@@ -4,41 +4,76 @@
   "private": true,
   "type": "module",
   "description": "RPC 通信机制包：协议 / 主进程 Router / preload 哑管道 / 渲染端客户端 / mock 框架，零业务概念",
+  "license": "MIT",
   "sideEffects": false,
+  "keywords": [
+    "electron",
+    "ipc",
+    "rpc",
+    "streaming",
+    "preload",
+    "typescript",
+    "inspector"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tiny-Fendy/code-agent.git",
+    "directory": "libs/rpc"
+  },
+  "homepage": "https://github.com/Tiny-Fendy/code-agent/tree/main/libs/rpc#readme",
+  "bugs": {
+    "url": "https://github.com/Tiny-Fendy/code-agent/issues"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "exports": {
     "./protocol": {
       "types": "./dist/protocol.d.ts",
       "import": "./dist/protocol.js",
+      "require": "./dist/cjs/protocol.js",
       "default": "./dist/protocol.js"
     },
     "./main": {
       "types": "./dist/main/index.d.ts",
       "import": "./dist/main/index.js",
+      "require": "./dist/cjs/main/index.js",
       "default": "./dist/main/index.js"
     },
     "./preload": {
       "types": "./dist/preload/index.d.ts",
       "import": "./dist/preload/index.js",
+      "require": "./dist/cjs/preload/index.js",
       "default": "./dist/preload/index.js"
     },
     "./renderer": {
       "types": "./dist/renderer/index.d.ts",
       "import": "./dist/renderer/index.js",
+      "require": "./dist/cjs/renderer/index.js",
       "default": "./dist/renderer/index.js"
     },
     "./mock": {
       "types": "./dist/mock/index.d.ts",
       "import": "./dist/mock/index.js",
+      "require": "./dist/cjs/mock/index.js",
       "default": "./dist/mock/index.js"
     },
     "./inspector": {
       "types": "./dist/inspector/index.d.ts",
       "import": "./dist/inspector/index.js",
+      "require": "./dist/cjs/inspector/index.js",
       "default": "./dist/inspector/index.js"
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node scripts/write-cjs-marker.mjs",
     "dev": "tsc -p tsconfig.json --watch",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test test/**/*.test.ts"

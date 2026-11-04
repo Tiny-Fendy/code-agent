@@ -4,12 +4,12 @@
  * 加载链路（D5.1 / D13 / D15）：
  * - registerInspectorSchemePrivileges：app ready 之前注册 rpc-inspector 为 privileged
  * - ensureProtocolHandler：一次性注册 protocol.handle，从内存 HTML 字符串服务 `rpc-inspector://panel`
- * - resolvePanelPreload：定位面板 preload 产物（D5.4）
+ * - resolvePanelPreload：定位面板 preload 产物（D24）
  */
 
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
-import { protocol } from 'electron';
+import { basename, dirname, join } from 'node:path';
+import { app, protocol } from 'electron';
 import { PANEL_HTML } from './page/html.js';
 
 export const PANEL_SCHEME = 'rpc-inspector';
@@ -25,12 +25,22 @@ export function registerInspectorSchemePrivileges(): void {
   ]);
 }
 
-/** 定位面板 preload：经包自引用解析 main 入口，再上溯包根拼 dist 路径（D5.4） */
+/**
+ * 定位面板 preload：从消费应用根解析 main 入口，再上溯到 dist 根拼 preload 路径（D24）
+ *
+ * 不用 import.meta.url —— 该写法在 CJS 产物中不可编译；以 app.getAppPath() 为基准，
+ * ESM（dist/main）与 CJS（dist/cjs/main）两种布局都能收敛到各自的 dist 根。
+ */
 export function resolvePanelPreload(): string {
-  const requireFromHere = createRequire(import.meta.url);
-  const mainEntry = requireFromHere.resolve('@code-agent/rpc/main');
-  const packageRoot = resolve(dirname(mainEntry), '..', '..');
-  return join(packageRoot, 'dist', 'inspector', 'panel', 'preload.cjs');
+  const requireFromApp = createRequire(join(app.getAppPath(), 'package.json'));
+  const mainEntry = requireFromApp.resolve('@code-agent/rpc/main');
+  let dir = dirname(mainEntry);
+  while (basename(dir) !== 'dist') {
+    const parent = dirname(dir);
+    if (parent === dir) throw new Error(`无法从 ${mainEntry} 定位 dist 目录`);
+    dir = parent;
+  }
+  return join(dir, 'inspector', 'panel', 'preload.cjs');
 }
 
 /** protocol.handle 一次性注册：仅服务 panel 路径，其余 404（F21） */
