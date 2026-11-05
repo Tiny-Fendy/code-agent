@@ -15,6 +15,7 @@
 
 ## 当前收录
 
+- [会话（Session 内核：状态机、身份、宿主端口、持久化）](./session.md)
 - [Agent 引擎（ReAct 循环）](./agent-engine.md)
 - [上下文管理（ContextManager）](./context-management.md)
 - [工具系统（ToolManager、工具生命周期）](./tool-system.md)

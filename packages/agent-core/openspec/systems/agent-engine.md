@@ -14,7 +14,7 @@ Agent 是整个引擎的编排中枢，实现 ReAct（Reasoning + Acting）循�
 | ReAct 循环编排（思考/行动/观察） | Agent | 步数上限控制、终止判定 |
 | 事件流推送 | Agent | 流式增量 + 生命周期事件 |
 | 工具执行调度 | Agent（调）/ ToolManager（执） | Agent 只依赖 Tool 抽象，不认识具体工具 |
-| 高危工具确认 | Agent（编排）/ 宿主（决策） | 确认回调注入，Agent 不关心 UI |
+| 高危工具确认 | Agent（编排）/ 宿主（决策） | 确认端口必填且 fail closed：缺失或异常一律按拒绝处理，Agent 不关心 UI |
 | 上下文压缩编排 | Agent | 摘要区交给 LLM 压缩并应用（数据操作在 ContextManager） |
 | 消息存储 / token 估算 | ContextManager | 纯数据结构，见上下文管理文档 |
 | LLM 通信 | OpenAICompatibleProvider | OpenAI 兼容流式协议 |
@@ -41,7 +41,7 @@ LLM 失败：return { status: 'llmFailed', message }
 | 事件 | 时机 |
 |------|------|
 | text_delta / tool_call_delta | LLM 流式增量透传 |
-| tool_call_confirm | 高危工具执行前（仅注入确认回调时） |
+| tool_call_confirm | 高危工具执行前（确认端口必填，缺失即拒绝） |
 | tool_call_start / tool_call_result | 工具执行前后 |
 | message_complete | 一轮 LLM 响应完成（含 step 序号） |
 | context_compact | 上下文压缩应用成功（before/after token） |

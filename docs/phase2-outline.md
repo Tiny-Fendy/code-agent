@@ -18,7 +18,7 @@
 | 会话 | ChatSession 保持（配置/路径快照重建、脏检测）、busy 锁、confirm 桥接 |
 | RPC | 契约驱动、单通道 dispatch、三态流终局、serviceName 显式注册 |
 | UI | 聊天气泡、工具调用卡片、确认卡片、流式渲染、设置面板、文件树 |
-| 质量 | Vitest 全包覆盖（agent-core 226 / electron-main 11 / web 34 / rpc 22 / sse 90） |
+| 质量 | agent-core 241 / electron-main 69 / web 68 / sse 110 全通过；rpc 走 node:test |
 
 ## 3. 对标差距（Claude Code / OpenCode）
 
@@ -33,18 +33,22 @@
 | LSP 诊断回流 | — | ✅ | ❌ | 第三期 |
 | MCP 客户端 | ✅ | ✅ | ❌ | 第三期 |
 | 错误分类与重试 | 内建 | 内建 | ⚠️ 全部 llmFailed | 引擎健壮性 |
-| Abort 信号链 | 内建 | 内建 | ⚠️ 只置标志不打断网络 | 引擎健壮性 |
+| Abort 信号链 | 内建 | 内建 | ✅ 已全链路打通 | — |
+| 会话内核（Session 定义） | 内建 | 内建 | ❌ 三层各自为政 | 核心概念缺失 |
 
 ## 4. 方向决策
 
-第二期主线 = **四大地基任务（A→B→C→D）+ 一条并行可观测性任务（E）+ 测试基建穿插**。
+第二期主线 = **会话内核（S）→ 四大地基任务（A→B→C→D）**；E 已完成。
 功能层只在地基就绪后落地对应部分，不提前写。
 
 ```
+S. 会话内核（Session，agent-core）
+   └─→ 解锁：持久化 schema、统一状态机、确认绑定、多宿主前提
+
 A. 持久化基础设施
    └─→ 解锁：会话持久化 / 权限规则 / TodoWrite / UI 偏好
 
-B. Agent 引擎健壮性
+B. Agent 引擎健壮性（状态机、abort 已分别并入 S / 已完成）
    └─→ 解锁：流式交互可靠性、长任务稳定性、多会话前提
 
 C. 工具元数据与安全模型
@@ -53,19 +57,34 @@ C. 工具元数据与安全模型
 D. 权限引擎（规则模型）
    └─→ 解锁：权限规则 UI（allow once / always / deny）
 
-E. RPC Inspector（可观测性，归属 libs/rpc）
-   └─→ 解锁：全链路 IPC 时延拆解、流式帧可视化、协议回归的抓手
-        加速 A/B/C/D 的调试；协议稳定即可启动，不依赖其他地基
+E. RPC Inspector（可观测性，归属 libs/rpc）—— 已完成
+   └─→ 已交付：全链路时延拆解、流式帧可视化、协议回归抓手
 ```
 
-测试基建（e2e 全链路、LLM mock server）穿插在 A/B/C/D 中，不单独占阶段。
-E 与 A/B/C/D 并行，且越早越好——它本身就是调试其余任务的工具。
+测试基建（e2e 全链路、LLM mock server）穿插在 S/A/B/C/D 中，不单独占阶段。
+S 必须先于 A：持久化 schema 依赖 Session/Turn 的字段结构。
 
 ---
 
 ## 5. 地基任务卡
 
 > 每个任务的详细规格后续在对应包的 `openspec/changes/NNN-xxx/` 中产出，此处只定边界与验收。
+
+### S. 会话内核（Session）
+
+**包**：`packages/agent-core` + `packages/contracts`（宿主接入在 electron-main）
+
+**目标**：把"会话"从三处隐式实现提升为跨宿主的一等概念。Session 拥有状态机、Turn 编排、身份与持久化端口；Agent 保持无会话，宿主只提供能力。设计见 [session.md](../packages/agent-core/openspec/systems/session.md)。
+
+**范围**：
+- contracts：`SessionId` / `TurnId` / `SessionStatus` / `SessionEvent`
+- agent-core `session/`：Session 内核（状态机 + Turn 编排 + 事件盖戳）、`SessionPorts` / `SessionStore`、错误类型
+- 1:1 持有 Agent；Agent 增加 `initialMessages`（恢复）、`onMessage`（轮次记账）、`onSummary`（摘要持久化）
+- 确认端口必填且 **fail closed**（修掉现有"确认回调缺失即放行"）
+- scope（workspace + configSnapshot）创建时固定
+- electron `ChatSession` → `SessionHost`，本期用内存 store（真实存储留给 A）
+
+**验收**：非法状态转移抛错；abort 后 Session 回 `idle` 可继续；重启重放（最后摘要 + 其后轮次）恢复上下文；确认端口缺失时高危工具被拒绝；既有测试零回退。
 
 ### A. 持久化基础设施
 
@@ -79,24 +98,23 @@ E 与 A/B/C/D 并行，且越早越好——它本身就是调试其余任务的
 - 数据分区规划：
   - `config.json` —— 应用配置（现有，迁入新抽象）
   - `permissions.json` —— 权限规则（D 阶段用）
-  - `sessions/<sessionId>.jsonl` —— 会话流水（第二期功能用）
+  - `sessions/<sessionId>/` —— 会话目录（`meta.json` + `turns/` + `summaries/`，结构由 S 定义）
+- 实现 `SessionStore` 的 JSON 适配器（依赖 S 的端口契约）
 - `ConfigServiceImpl` 重构到新抽象之上（行为不变）
 
 **验收**：模拟断电写入（进程崩溃）不丢已确认数据；损坏文件自动从 .bak 恢复；migration 链有单测覆盖。
 
-### B. Agent 引擎健壮性
+### B. Agent 引擎健壮性（剩余）
 
 **包**：`packages/agent-core`
 
-**目标**：修掉已知的 P1/P2 缺陷，把"流式 + 取消 + 重试"做成可靠能力。
+**目标**：修掉剩余的长任务稳定性问题。abort 信号链已完成；Session 状态机已并入 S。
 
 **范围**：
-- **AbortController 全链路**：Agent 持有 abort signal → 透传 OpenAICompatibleProvider → SSEClient（已支持 signal）。修掉第一期遗留的 busy 残余窗口（abort 后需等下一个 chunk 才释放锁）
 - **LLM 错误分类与重试**：429 / 5xx / 网络错误可重试（指数退避 + 次数上限），4xx 业务错误直接失败；错误事件携带 `retryable` 语义
-- **Session 生命周期显式状态机**：`idle / running / awaiting_confirm / aborting` 合法转移表，替代现在 busy 布尔 + confirm 表的散状管理
 - **工具结果大小统一管控**：截断策略收口（目前分散在 ContextManager 与工具自身）
 
-**验收**：abort 后 busy 立即释放（<100ms）；429 自动重试且 UI 可见重试过程；状态机非法转移抛错。
+**验收**：429 自动重试且 UI 可见重试过程；超过重试上限归入明确终局；超大工具结果按统一阈值截断且不破坏消息结构。
 
 ### C. 工具元数据与安全模型
 
@@ -127,29 +145,26 @@ E 与 A/B/C/D 并行，且越早越好——它本身就是调试其余任务的
 
 **验收**：规则命中后不再弹确认；deny 规则直接返回拒绝结果；规则写入后可持久化并在重启后生效。
 
-### E. RPC Inspector（可观测性）
+### E. RPC Inspector（可观测性）—— 已完成
 
 **包**：`libs/rpc`（让 RPC 成为"通信 + 协议 + 调试"的完整方案）
 
-**目标**：把第一期"print 调试"升级为结构化全链路可观测。所有 IPC 调用在协议层自动埋点，零业务侵入，开发期一键打开面板查看。
+**状态**：已交付（`13202de` 拆分 core/capture/panel、`fbe64f0` ESM+CJS 构建、`5f23a27` 发布文档与最小示例）。
+
+**目标**：把"print 调试"升级为结构化全链路可观测。所有 IPC 调用在协议层自动埋点，零业务侵入，开发期一键打开面板。
 
 **核心决策**：
 - **归属 RPC 包**：协议是单源事实，调试必须与协议同包演进；消费方零配置即用
-- **零 UI 框架依赖**：面板是自包含 `viewer.html`（vanilla JS + shadow DOM），不向 RPC 包引入 React/Vue。消费方若想换皮，可直接订阅同一事件源自己画
-- **生产零开销**：全部埋点走 `process.env.NODE_ENV !== 'production'` 守卫，构建时 dead-code 消除
+- **零 UI 框架依赖**：面板是自包含视图（vanilla JS），不向 RPC 包引入 React/Vue；消费方若想换皮，可订阅同一事件源自己画
+- **生产零开销**：埋点与面板走 dev 守卫，构建时 dead-code 消除
 
 **范围**：
-- **协议层关联 ID**：`RpcRequest` / `RpcResponse` 增加 `traceId`（preload 生成，main 回带）；流式帧仍用 `streamId`，由 invoke 响应建立 `traceId ↔ streamId` 映射
-- **三侧埋点（仅协议入口）**：
-  - preload `invoke` / `onStream`：renderer 侧出入口
-  - main `bindIpc` dispatch + `StreamEmitter.send`：main 侧出入口，含 handler 耗时
-  - main → renderer 转发：main 侧事件经 dev 通道 `rpc:__inspector` 推到 renderer 聚合
-- **事件模型**：`RpcTraceEvent { traceId, streamId?, side: renderer|main, phase: request|response|stream-next|stream-end, service, method, payload?, timestamp, duration?, ok?, error?, endStatus? }`
-- **内存事件环**：固定容量（默认 1000 条），订阅推送 + 快照查询
-- **面板**：时间线表格（时间 / 侧 / 方向 / service.method / 状态 / 耗时 / payload 折叠），流式帧树形缩进，按 service/method/状态/耗时过滤，清除
-- **加载方式**：main 注册自定义协议 `rpc-inspector://` 提供 `viewer.html`；renderer `installInspectorPanel()` 注入浮动按钮 + iframe 浮层；iframe 与父窗口通过 `postMessage` 交换事件
+- **协议层关联 ID**：`traceId` 贯穿 invoke 请求/响应；流式用 `streamId`，由 invoke 响应建立映射
+- **双侧埋点**：preload 隔离世界（invoke / onStream）+ main（dispatch / StreamEmitter）
+- **事件聚合**：main 进程唯一聚合点，按 `webContentsId` 区分窗口
+- **面板**：独立 `BrowserWindow` 加载 `rpc-inspector://viewer`（`registerSchemesAsPrivileged` + `protocol.handle`），时间线表格 + 流式帧树形 + 过滤
 
-**验收**：dev 模式下任一 invoke 与流式调用均能在面板中看到 renderer/main 两侧时间戳与耗时拆解；生产构建产物 grep 无 `RpcTraceEvent` / `rpc:__inspector` 残留；RPC 包 `package.json` 无 React/Vue 依赖。
+**验收**：任一 invoke 与流式调用可在面板看到 preload/main 两侧时间戳与耗时拆解；生产构建 grep 无 inspector 符号残留；RPC 包 `package.json` 无 React/Vue 依赖。
 
 ---
 
@@ -157,7 +172,7 @@ E 与 A/B/C/D 并行，且越早越好——它本身就是调试其余任务的
 
 | 项 | 归属 | 说明 |
 |----|------|------|
-| e2e 全链路用例 | `packages/electron-main` | mock transport 跑 RPC → ChatSession → Agent 串通，覆盖 send / confirm / abort / busy |
+| e2e 全链路用例 | `packages/electron-main` | mock transport 跑 RPC → SessionHost → Session → Agent 串通，覆盖 send / confirm / abort / busy |
 | LLM mock HTTP server | `packages/agent-core/test` | 真实 HTTP 层 mock（当前只注入 fetchImpl），验证协议兼容性 |
 | 存储层故障注入 | electron-main A 任务 | 模拟崩溃 / 损坏 / 并发写 |
 
@@ -167,7 +182,7 @@ E 与 A/B/C/D 并行，且越早越好——它本身就是调试其余任务的
 
 | 功能 | 依赖地基 | 包 |
 |------|---------|----|
-| 会话持久化 + 历史列表 | A | electron-main + web |
+| 会话持久化 + 历史列表 | S + A | electron-main + web |
 | 权限规则 UI（"总是允许"落规则、规则管理页） | A + D | electron-main + web |
 | Plan / Build 双模式 | C | agent-core + web + contracts |
 | TodoWrite 任务清单 | A | agent-core + web |
@@ -183,6 +198,6 @@ Subagent / Task 工具、MCP 客户端、LSP 诊断回流、Slash commands、Hoo
 ## 9. 推进方式
 
 1. 每个地基任务先在其归属包的 `openspec/changes/` 下产出 **spec + design + tasks**（编号续各包现状）
-2. 设计评审通过后再写代码
+2. 设计评审通过后再写代码；执行顺序 **S → A → B → C → D**（E 已完成）
 3. 单任务完成后立即同步对应 `openspec/systems/` 持久化设计文档
 4. 全程 Vitest，测试按功能设计编写，不对着代码反推

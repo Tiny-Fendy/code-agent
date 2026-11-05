@@ -1,0 +1,187 @@
+# 会话（Session）
+
+> 本文档定义 `@code-agent/agent-core` 的会话内核：Session 是整个 Agent 体系的**跨宿主基础单元**。
+> Agent 引擎本身的编排细节见 [agent-engine.md](./agent-engine.md)，上下文存储见 [context-management.md](./context-management.md)。
+
+## 1. 定位
+
+> **Session 是一段上下文连续、scope 固定、可持久化恢复的对话单元。**
+> 它由若干 **Turn** 组成，一个 Turn 是一次完整往返：用户输入 → Agent 执行 → 终局 `SendResult`。
+
+三个容易混淆的词，本文档统一如下：
+
+| 概念 | 含义 | 归属 |
+|------|------|------|
+| **Session** | 逻辑会话，跨宿主唯一身份，含多次往返 | agent-core 内核 |
+| **Turn** | 一次完整往返（一问一答直到终局） | Session 内部 |
+| **Conversation** | Session 在 UI 侧的投影视图 | web |
+
+Session 不是"一次对话窗口"，也不是"一个 Agent 实例"——它是**状态的权威容器**，Agent 只是它内部 1:1 持有的执行器。
+
+## 2. 分层归属
+
+| 层 | 角色 | 持有状态 | 依赖 |
+|----|------|---------|------|
+| contracts | `SessionId` / `TurnId` / `SessionStatus` 等类型 | 否 | 无 |
+| agent-core | **Session 内核**：状态机、Turn 编排、上下文归档 | 内存态 | 仅注入端口 |
+| electron-main | `SessionHost`：创建/加载、RPC 映射、确认桥接、存储适配 | 进程运行态 | agent-core、rpc |
+| web | `ConversationView`：Session 的投影 | 否（镜像） | RPC |
+
+内核**不依赖** Electron、RPC、React、文件系统。这是支持"多种宿主形态"（桌面、CLI、无头服务）的前提。
+
+### 多宿主不等于多客户端
+
+产品上的"多终端"指**同一内核适配多种宿主形态**，而不是多个客户端同时附着同一会话。因此本期：
+
+- 不设计订阅者注册表、事件广播、attach/detach、断线补齐；
+- 内核在任一时刻只有一个宿主、其每轮事件流只有一个消费者；
+- 一个宿主可以并行运行多个 Session（未来多会话时），但单个 Session 严格串行。
+
+## 3. 核心模型
+
+```text
+Session (1)
+├─ id / status / scope / createdAt
+├─ Turn (N)
+│   ├─ turnId / input / startedAt / endedAt
+│   ├─ messages[]        ← user / assistant / tool，含 parts
+│   └─ outcome           ← 沿用 SendResult 终局分类
+├─ ContextState          ← ContextManager 持有的消息与摘要
+└─ Agent (1)             ← 生命周期随 Session，不跨 Session 复用
+```
+
+### 3.1 Agent 不感知 Session
+
+Agent 保持无会话概念，不引入 ID、状态机、持久化。Session 在事件出口处**盖戳** `sessionId + turnId`，再交给宿主。
+
+好处：
+
+- Agent 的既有契约与测试零改动；
+- 会话维度集中在一处，不会散落到 ReAct 循环里；
+- 换宿主时只需换 `SessionHost`，内核与 Agent 原样复用。
+
+### 3.2 scope 创建时固定
+
+`scope = { workspace, configSnapshot }`，创建后不可变。
+
+- 配置（模型、温度等）或工作区变更**不作用于进行中的 Session**；
+- 变更只对之后创建的新 Session 生效；
+- 语义收益：Session 内上下文始终一致，"同一会话前后跑在不同模型/目录"的歧义被消除。
+
+## 4. 状态机与并发
+
+```text
+idle ──startTurn──► running ──需确认──► awaiting_confirm
+ ▲                    │                      │
+ └──── 终局 ◄─────────┴──── 决议返回 ◄───────┘
+
+abort  : running / awaiting_confirm → aborting → idle
+close(): 任意非 closed 状态 → closed（终态，幂等）
+```
+
+规则：
+
+- 非 `idle` 状态下调用 `startTurn` 抛 `SessionBusyError`；**忙锁从宿主移入内核**。
+- `abort` 只终止**当前 Turn**，Session 回到 `idle` 可继续；Agent 负责回填中断的 tool call，保证历史合法。
+- 失败是 **Turn 级**，Session 不进入 `failed`；只有历史损坏等不可恢复情况才 `close`。
+- `closed` 后只读：可加载展示历史，不可继续 `appendTurn`；需要续聊时新建 Session（可携带摘要作为上文）。
+
+## 5. 身份体系
+
+| ID | 生成方 | 用途 |
+|----|--------|------|
+| `sessionId` | 内核 `IdFactory`（默认 UUID） | 唯一身份、存储目录、日志与面板过滤 |
+| `turnId` | 内核，每轮一个 | 轮次定位、确认决议绑定 |
+| `messageId` | 既有消息层 | 消息级快照与 UI 复用 |
+| `toolCallId` | LLM 返回 | 工具调用关联 |
+| `traceId` / `streamId` | RPC 层 | 调用级链路追踪，**不进入 Session 模型** |
+
+`IdFactory` 可注入，便于测试固定 ID 或与外部系统（如导入）对齐。
+
+## 6. 宿主端口契约
+
+内核通过端口获得全部外部能力：
+
+```ts
+interface SessionPorts {
+  store: SessionStore;                                     // 必填
+  confirm: (req: ToolConfirmRequest) => Promise<boolean>;  // 必填
+  askUser?: (req: UserInputRequest) => Promise<UserInputResponse>;
+  logger: Logger;
+  clock: Clock;          // 可注入，便于测试与回放
+  ids: IdFactory;
+}
+
+interface SessionStore {
+  create(meta: SessionMeta): Promise<void>;
+  appendTurnHeader(sessionId: string, turn: TurnHeader): Promise<void>;
+  finalizeTurn(sessionId: string, turn: TurnRecord): Promise<void>;
+  appendSummary(sessionId: string, summary: SummaryRecord): Promise<void>;
+  load(sessionId: string): Promise<LoadedSession>;
+  list(): Promise<SessionMeta[]>;
+}
+```
+
+各宿主的能力映射：
+
+| 能力 | Electron | CLI（预留） | 无头服务（预留） |
+|------|----------|------------|-----------------|
+| 确认 | 确认卡片 | 终端交互 | 策略引擎，无策略即拒绝 |
+| ask_user | 弹窗 / 输入 | 标准输入 | 无则返回"不可用" |
+| 存储 | `userData` 目录 | `~/.code-agent` | 文件 / DB |
+| 事件消费 | RPC 流 → UI | stdout 渲染 | SSE / JSON 行 |
+| 取消 | 按钮 / 快捷键 | Ctrl+C | 接口 cancel |
+
+## 7. 持久化与恢复
+
+**恢复方式：流水 + 摘要重放。** 内核不持久化内部状态结构，只持久化 Turn 流水与压缩摘要；重启时重放，由 ContextManager 重建上下文档。
+
+```text
+<userData>/sessions/<sessionId>/
+  meta.json                     # schemaVersion / id / scope / status / createdAt / updatedAt
+  turns/0001-<turnId>.json      # 每轮一个文件
+  summaries/0001-<turnId>.json  # 压缩摘要，按 afterTurnId 排序
+```
+
+- **每 Turn 一文件**而非单条 jsonl 追加：复用"临时文件 + rename"的原子写，避免半行损坏。
+- **写前记录（write-ahead）**：Turn 开始先写 header，终局后补全；恢复时发现"已开始未终局"的 Turn，标记为 `interrupted`，Session 置 `idle`。
+- `meta.json` 带 `schemaVersion`，由持久化层负责迁移。
+
+## 8. 安全约束
+
+- **确认必须 fail closed**：`confirm` 端口是必填能力；运行时缺失或异常一律按拒绝处理，绝不"缺失即放行"。
+- **确认决议绑定会话**：键为 `sessionId:turnId:toolCallId`。仅用 `toolCallId` 会在多会话/多宿主下串权。
+- **scope 不可变**：避免会话中途被切换到另一工作区或模型，缩小"上下文与权限错配"的风险面。
+- **会话数据敏感**：落盘的 Turn 流水可能含文件内容与命令输出，读取与导出按敏感数据处理，日志截断脱敏。
+
+## 9. 与现有实现的差距
+
+| 位置 | 现状 | 目标 |
+|------|------|------|
+| `Agent.ts` | 无会话概念；确认回调缺失时**跳过确认直接执行** | 保持无会话；确认改为端口必填 + 缺失即拒绝 |
+| `ChatSession.ts` | `busy` 布尔、`dirty` 重建 Agent、确认键只有 `toolCallId` | 改名 `SessionHost`；状态与忙锁交给 Session；确认键加会话维度 |
+| `ChatServiceImpl.ts` | 持有单例 Agent | 持有 SessionHost，对外暴露 `sessionId` |
+| `contracts` | 无会话类型 | 增加 `SessionId` / `TurnId` / `SessionStatus` |
+| RPC `chat` | 无会话维度 | 新增 `chat.getSession`（或 `send` 首帧携带 `sessionId`） |
+| `Conversation.ts`（web） | `id` 恒为 `'default'` | 绑定后端下发的 `sessionId`，用 `turnId` 对账 |
+
+## 10. 决策记录
+
+| # | 决策 | 结论 |
+|---|------|------|
+| 1 | Session 权威归属 | agent-core 内核；contracts 只放类型 |
+| 2 | Session ↔ Agent | 1:1 持有，生命周期随 Session |
+| 3 | 多终端语义 | 多种宿主形态；本期仅 Electron，契约预留 |
+| 4 | scope 是否可变 | 创建时固定 |
+| 5 | 持久化职责 | 端口注入，内核零 IO |
+| 6 | 恢复方式 | 流水 + 摘要重放 |
+| 7 | 配置变更对当前会话 | 不生效，仅影响新会话 |
+| 8 | close 后语义 | 只读历史，不可续写 |
+
+## 11. 非目标（本期不做）
+
+- 多会话并发与切换 UI
+- CLI / 无头服务宿主实现
+- 多客户端同时附着、事件广播、断线补齐
+- 会话分支（fork）、重放历史新建会话
+- 跨设备同步、会话导出与分享
