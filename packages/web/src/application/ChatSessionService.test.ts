@@ -56,13 +56,23 @@ function createHarness() {
     return stream as unknown as ChatStreamPort;
   });
   const confirmTool = vi.fn(async (_toolCallId: string, _ok: boolean) => {});
+  const getSession = vi.fn(async () => ({
+    sessionId: 'web-session-1',
+    status: 'idle' as const,
+    scope: { workspace: '/tmp/project', configSnapshot: {} },
+  }));
 
-  const gateway: ChatGateway = { send, confirmTool };
+  const gateway: ChatGateway = { send, confirmTool, getSession };
   const service = new ChatSessionService(gateway);
-  return { service, streams, send, confirmTool };
+  return { service, streams, send, confirmTool, getSession };
 }
 
 describe('ChatSessionService', () => {
+  it('启动时读取主进程会话信息（用于绑定 Conversation.id）', () => {
+    const { getSession } = createHarness();
+    expect(getSession).toHaveBeenCalledTimes(1);
+  });
+
   it('send 建立轮次并把流事件写入聚合', () => {
     const { service, streams, send } = createHarness();
     service.send('你好');

@@ -13,6 +13,7 @@ const gateway: ChatGateway = {
   // TS 无法证明两个泛型方法签名等价（Extract 在泛型参数下退化为联合），故在此断言一次。
   send: (text) => rpc.chat.send(text) as unknown as ChatStreamPort,
   confirmTool: (toolCallId, ok) => rpc.chat.confirmTool(toolCallId, ok),
+  getSession: () => rpc.chat.getSession(),
 };
 
 export const chatSession = new ChatSessionService(gateway);

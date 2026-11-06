@@ -28,6 +28,21 @@ describe('Conversation', () => {
     expect(snap.status).toBe('streaming');
   });
 
+  it('首轮前可绑定真实 sessionId，轮次开始后拒绝变更', () => {
+    const conv = new Conversation();
+    const listener = vi.fn();
+    conv.subscribe(listener);
+
+    expect(conv.id).toBe('default');
+    conv.bindSessionId('s-real');
+    expect(conv.id).toBe('s-real');
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    conv.beginTurn('hi');
+    conv.bindSessionId('s-other');
+    expect(conv.id).toBe('s-real');
+  });
+
   it('空会话处于 idle，结束一轮后回到 idle', () => {
     const conv = new Conversation();
     expect(conv.getSnapshot()).toMatchObject({ status: 'idle', pendingConfirmId: null });

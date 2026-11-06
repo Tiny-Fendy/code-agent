@@ -12,7 +12,7 @@
  * 且 ChatInput / MessageItem / ToolCallCard 都经同一服务停止流，天然共享。
  */
 
-import type { AgentEvent } from '@code-agent/contracts';
+import type { AgentEvent, SessionInfo } from '@code-agent/contracts';
 import { Conversation, type ConversationSnapshot } from '@/domain/conversation';
 import {
   applyWireEvent,
@@ -39,6 +39,8 @@ export interface ChatStreamPort {
 export interface ChatGateway {
   send(text: string): ChatStreamPort;
   confirmTool(toolCallId: string, ok: boolean): Promise<void>;
+  /** 读取主进程会话信息（sessionId 用于绑定 Conversation.id） */
+  getSession(): Promise<SessionInfo>;
 }
 
 export class ChatSessionService {
@@ -50,6 +52,11 @@ export class ChatSessionService {
   constructor(gateway: ChatGateway, conversation: Conversation = new Conversation()) {
     this.gateway = gateway;
     this.conversation = conversation;
+    // 异步绑定真实 sessionId；失败只记录日志，会话仍可用占位 id
+    void gateway
+      .getSession()
+      .then((info) => this.conversation.bindSessionId(info.sessionId))
+      .catch((err: unknown) => console.error('getSession 失败', err));
   }
 
   // ---- 只读面（presentation 的数据源）----

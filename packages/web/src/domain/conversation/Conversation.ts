@@ -26,15 +26,32 @@ export interface ConversationInit {
 }
 
 export class Conversation {
-  readonly id: string;
+  private sessionId: string;
+
+  /** 真实会话 id（主进程 Session 的 sessionId；未绑定时为占位值） */
+  get id(): string {
+    return this.sessionId;
+  }
+
   private readonly turns: Turn[] = [];
   private readonly listeners = new Set<() => void>();
   /** 消息级快照缓存：touch 后失效 */
   private readonly messageSnapshots = new Map<string, MessageSnapshot>();
 
   constructor(init: ConversationInit = {}) {
-    this.id = init.id ?? 'default';
+    this.sessionId = init.id ?? 'default';
     if (init.initialTurns) this.turns.push(...init.initialTurns);
+  }
+
+  /**
+   * 绑定主进程返回的真实 sessionId
+   *
+   * 只允许在首轮开始前绑定：轮次开始后 id 参与消息缓存键，变更会破坏快照一致性。
+   */
+  bindSessionId(sessionId: string): void {
+    if (this.turns.length > 0 || this.sessionId === sessionId) return;
+    this.sessionId = sessionId;
+    this.emit();
   }
 
   // ---- 查询 ----

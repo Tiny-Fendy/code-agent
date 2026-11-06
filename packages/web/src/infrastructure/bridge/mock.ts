@@ -280,6 +280,18 @@ export function createMockTransport(): Transport {
           return { ok: true, data: { ok: true } };
         }
 
+        // ---- chat.getSession ----
+        if (service === 'chat' && method === 'getSession') {
+          return {
+            ok: true,
+            data: {
+              sessionId: 'mock-session-1',
+              status: 'idle',
+              scope: { workspace: DEMO_ROOT, configSnapshot: { model: 'mock' } },
+            },
+          };
+        }
+
         // ---- chat.confirmTool ----
         if (service === 'chat' && method === 'confirmTool') {
           const ok = args[1] as boolean;
