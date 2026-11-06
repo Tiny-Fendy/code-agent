@@ -85,12 +85,18 @@ export type ToolConfirmCallback = (toolCall: ToolCall) => Promise<boolean>;
 /**
  * Agent 构造选项（第三参 options 对象，避免位置参数持续膨胀）
  *
- * - onConfirm：高危工具确认回调，未注入时自动放行
+ * - onConfirm：高危工具确认回调。安全默认：未注入时一律拒绝，绝不自动放行。
  * - onAskUser：用户输入回调，未注入时 ask_user 降级为错误观察
  * - logger：开发者诊断日志器，未注入时各环节落到 NullLogger（库静默原则）
+ * - initialMessages：恢复用历史消息，在 system prompt 之后逐条注入
+ * - onMessage：消息追加观察者（用于会话轮次记账）
+ * - onSummary：上下文压缩完成观察者（用于摘要持久化）
  */
 export interface AgentOptions {
   onConfirm?: ToolConfirmCallback;
   onAskUser?: UserInputCallback;
   logger?: Logger;
+  initialMessages?: ChatMessage[];
+  onMessage?: (message: ChatMessage) => void;
+  onSummary?: (summary: string) => void;
 }

@@ -20,6 +20,9 @@ export * from './tools/index.js';
 // Agent 执行事件与终局结果
 export * from './agent-events/events.js';
 
+// 会话词汇（仅类型，行为在 agent-core）
+export * from './session/index.js';
+
 // 可序列化数据：配置 / 文件树
 export * from './app-config/config.js';
 export * from './file/node.js';

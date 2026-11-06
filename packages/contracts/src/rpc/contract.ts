@@ -12,6 +12,7 @@
 import type { AgentEvent, SendResult } from '../agent-events/events.js';
 import type { AppConfig, TestConnResult } from '../app-config/config.js';
 import type { FileNode } from '../file/node.js';
+import type { SessionInfo } from '../session/index.js';
 import type { RpcStream } from '@code-agent/rpc/protocol';
 
 // ---- 服务元定义 ----
@@ -53,6 +54,8 @@ export interface ChatService extends ServiceDef<'chat'> {
   send(message: string): RpcStream<AgentEvent, SendResult>;
   /** 回传工具确认结果 */
   confirmTool(toolCallId: string, ok: boolean): Promise<void>;
+  /** 读取当前会话信息（sessionId / 状态 / 固定作用域） */
+  getSession(): Promise<SessionInfo>;
 }
 
 export interface FileService extends ServiceDef<'file'> {
