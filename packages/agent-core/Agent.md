@@ -146,11 +146,12 @@ Agent 通过 AsyncGenerator 向外推送事件，事件类型定义在 `@code-ag
 
 `001-file-tools` · `002-context-compaction` · `003-finish-tool` · `004-mock-provider` ·
 `005-sse-client-integration` · `006-logging` · `007-ask-user-tool` · `008-web-fetch-tool` ·
-`009-tool-schema-typebox` · `010-abortable-gates`
+`009-tool-schema-typebox` · `010-abortable-gates` · `011-session-kernel`
 
 **systems/**：
 
 - [Agent 引擎](./openspec/systems/agent-engine.md)
+- [会话（Session 内核）](./openspec/systems/session.md)
 - [工具系统](./openspec/systems/tool-system.md)
 - [上下文管理](./openspec/systems/context-management.md)
 - [LLM 接入](./openspec/systems/llm-provider.md)

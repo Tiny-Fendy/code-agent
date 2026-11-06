@@ -154,16 +154,21 @@ interface SessionStore {
 - **scope 不可变**：避免会话中途被切换到另一工作区或模型，缩小"上下文与权限错配"的风险面。
 - **会话数据敏感**：落盘的 Turn 流水可能含文件内容与命令输出，读取与导出按敏感数据处理，日志截断脱敏。
 
-## 9. 与现有实现的差距
+## 9. 落地情况（原差距清单）
 
-| 位置 | 现状 | 目标 |
-|------|------|------|
-| `Agent.ts` | 无会话概念；确认回调缺失时**跳过确认直接执行** | 保持无会话；确认改为端口必填 + 缺失即拒绝 |
-| `ChatSession.ts` | `busy` 布尔、`dirty` 重建 Agent、确认键只有 `toolCallId` | 改名 `SessionHost`；状态与忙锁交给 Session；确认键加会话维度 |
-| `ChatServiceImpl.ts` | 持有单例 Agent | 持有 SessionHost，对外暴露 `sessionId` |
-| `contracts` | 无会话类型 | 增加 `SessionId` / `TurnId` / `SessionStatus` |
-| RPC `chat` | 无会话维度 | 新增 `chat.getSession`（或 `send` 首帧携带 `sessionId`） |
-| `Conversation.ts`（web） | `id` 恒为 `'default'` | 绑定后端下发的 `sessionId`，用 `turnId` 对账 |
+011-session-kernel 已按本文件落地（内核在 agent-core；契约、宿主、UI 分别在
+`contracts/001-session-types`、`electron-main/004-session-host`、`web/002-session-binding`）：
+
+| 位置 | 落地结果 |
+|------|------|
+| `Agent.ts` | 保持无会话；确认端口缺失即拒绝（fail closed）；新增 `initialMessages` / `onMessage` / `onSummary` 三钩子 |
+| `agent-core/session/` | 新增 `Session`（状态机 + Turn 编排 + 事件盖戳）、`SessionPorts` / `SessionStore`、错误类型与内存 store |
+| `SessionHost.ts`（electron-main） | 取代 `ChatSession`：scope 快照、确认桥接、取消收口；忙锁与终局完整性由内核保证 |
+| `ChatServiceImpl.ts` | 持有 `SessionHost`；新增 `chat.getSession`；忙锁 / 关闭映射为 `chat.BUSY` / `chat.CLOSED` |
+| `contracts` | 新增 `SessionId` / `TurnId` / `SessionStatus` / `SessionEvent` / `SessionScope` / `SessionInfo` |
+| `Conversation.ts`（web） | 启动时读取 `chat.getSession`，首轮前把 `id` 绑定真实 sessionId |
+
+尚未落地（后续任务）：真实磁盘存储（A）、多会话管理、`turnId` 级对账、web 端历史重放展示。
 
 ## 10. 决策记录
 

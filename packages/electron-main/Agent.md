@@ -8,7 +8,7 @@
 - 注册 IPC 处理器（实现收口在 `@code-agent/rpc/main` 的 `bindIpc`）
 - 提供 preload 入口（哑管道，实现收口在 `@code-agent/rpc/preload`）
 - 提供本地能力服务（文件系统、目录对话框等）
-- 管理对话会话（Agent 实例复用、工具确认门控、取消收口）
+- 管理对话会话（Session 宿主、工具确认门控、取消收口）
 - 配置持久化存储
 - 开发态接入 RPC Inspector 与 React DevTools
 
@@ -28,8 +28,8 @@ src/
 └── rpc/
     └── services/             # 服务实现（implements contracts 中的契约）
         ├── ConfigServiceImpl.ts  # 配置读写 / JSON 持久化 / 连接探活
-        ├── ChatServiceImpl.ts    # ChatService ↔ ChatSession 适配（流/取消/忙锁错误码）
-        ├── ChatSession.ts        # 会话保持 + 确认门控 + 终局清理（不依赖 Electron/RPC）
+        ├── ChatServiceImpl.ts    # ChatService ↔ SessionHost 适配（流/取消/业务码）
+        ├── SessionHost.ts        # 会话宿主：scope 快照 + 确认桥接 + 取消收口（不依赖 Electron/RPC）
         ├── FileServiceImpl.ts    # 目录对话框 / 文件树 / 读文件
         ├── WorkspaceState.ts     # 当前项目路径（服务间共享）
         └── index.ts              # registerServices：Composition Root
@@ -75,20 +75,20 @@ bootstrap()
 - 读取以 `DEFAULT_CONFIG` 为底做浅合并，缺字段自动补默认值
 - `testConnection()` 用 `GET {baseUrl}/models` 探活（5s 超时）
 
-### ChatServiceImpl / ChatSession
+### ChatServiceImpl / SessionHost
 
-`ChatServiceImpl` 只做 RPC 适配（见 `openspec/changes/003-chat-session`）：
+`ChatServiceImpl` 只做 RPC 适配（见 `openspec/changes/004-session-host`）：
 
-- `send()` 同步创建会话流，`createRpcStream(generator)` 包装事件流；`onAbort` → `session.abort()`
-- 忙锁异常翻译为带业务码的失败终局（`chat.BUSY`），避免被 Router 包成通用 `RPC_HANDLER_ERROR`
-- `confirmTool()` 把 UI 决议投递给会话
+- `send()` 取宿主会话流，`createRpcStream(generator)` 包装事件流；`onAbort` → `host.abort()`
+- 业务码翻译：忙锁 → `chat.BUSY`、已关闭 → `chat.CLOSED`，避免被 Router 包成通用 `RPC_HANDLER_ERROR`
+- `confirmTool()` 把 UI 决议投递给宿主；`getSession()` 暴露 `sessionId` / `status` / `scope`
 
-`ChatSession` 负责会话本体（不依赖 Electron / RPC，Agent 通过工厂注入，便于单测）：
+`SessionHost` 是 electron 侧的会话宿主，状态机与 Turn 编排在内核 `@code-agent/agent-core` 的 `Session`：
 
-- **会话保持**：按「配置快照 + 项目路径」复用 Agent，配置或项目变更时重建
-- **确认门控**：`onConfirm` 挂起为待决表，`confirm(id, ok)` first-wins 决议；取消 / 异常 / 终局时统一按拒绝收口
-- **忙锁**：同一时刻至多一条在途流，同步置位避免同 tick 重入
-- **完整性判定**：中断造成「assistant 声明了 tool_call 但没有 tool 结果」时标记 dirty，下次对话重建会话
+- **scope 快照**：创建时固定 `{ workspace, configSnapshot }`（不含 apiKey），配置或路径变更不重建，只影响下一个会话
+- **确认桥接**：内核确认端口挂起为待决表，键为 `sessionId:turnId:toolCallId`，first-wins 决议；取消 / 异常 / 终局统一按拒绝收口
+- **取消收口**：包装内核生成器，消费方强制 `return` 时驱动内核走中断收口，避免卡在 `aborting`
+- **会话复用**：会话惰性创建、失败可重试；忙锁与终局完整性由内核保证，宿主不再维护 busy / dirty
 - 未打开项目时工作目录退化为 `process.cwd()`
 
 ### FileServiceImpl
@@ -113,12 +113,12 @@ bootstrap()
 2. **Router 不依赖 Electron**：纯逻辑 + 注入 StreamEmitter，保证可单测（实现在 rpc 包）
 3. **错误走信封**：handler 异常包装成 `{ ok: false }` 返回，不向 IPC 层抛异常
 4. **主进程不阻塞**：耗时操作异步执行，避免阻塞事件循环
-5. **会话与适配分离**：ChatSession 只管状态与门控，RPC 映射留在 ChatServiceImpl
+5. **会话与适配分离**：会话状态机在内核 `Session`，SessionHost 只做宿主能力桥接，RPC 映射留在 ChatServiceImpl
 6. **文档分层**：`openspec/changes/` 放单次需求文档；`openspec/systems/` 放核心子系统的方案设计文档（RPC 服务端、窗口与生命周期管理）——规范见根 Agent.md
 
 ## 文档索引
 
-**changes/**：`001-rpc-communication` · `002-rpc-communication-v2` · `003-chat-session`
+**changes/**：`001-rpc-communication` · `002-rpc-communication-v2` · `003-chat-session` · `004-session-host`
 
 **systems/**：
 

@@ -38,11 +38,11 @@
 
 ## 4. 方向决策
 
-第二期主线 = **会话内核（S）→ 四大地基任务（A→B→C→D）**；E 已完成。
+第二期主线 = **会话内核（S）→ 四大地基任务（A→B→C→D）**；S 与 E 已完成。
 功能层只在地基就绪后落地对应部分，不提前写。
 
 ```
-S. 会话内核（Session，agent-core）
+S. 会话内核（Session，agent-core）—— 已完成
    └─→ 解锁：持久化 schema、统一状态机、确认绑定、多宿主前提
 
 A. 持久化基础设施
@@ -70,19 +70,20 @@ S 必须先于 A：持久化 schema 依赖 Session/Turn 的字段结构。
 
 > 每个任务的详细规格后续在对应包的 `openspec/changes/NNN-xxx/` 中产出，此处只定边界与验收。
 
-### S. 会话内核（Session）
+### S. 会话内核（Session）—— 已完成
 
 **包**：`packages/agent-core` + `packages/contracts`（宿主接入在 electron-main）
 
 **目标**：把"会话"从三处隐式实现提升为跨宿主的一等概念。Session 拥有状态机、Turn 编排、身份与持久化端口；Agent 保持无会话，宿主只提供能力。设计见 [session.md](../packages/agent-core/openspec/systems/session.md)。
 
 **范围**：
-- contracts：`SessionId` / `TurnId` / `SessionStatus` / `SessionEvent`
+- contracts：`SessionId` / `TurnId` / `SessionStatus` / `SessionEvent` / `SessionScope` / `SessionInfo`
 - agent-core `session/`：Session 内核（状态机 + Turn 编排 + 事件盖戳）、`SessionPorts` / `SessionStore`、错误类型
 - 1:1 持有 Agent；Agent 增加 `initialMessages`（恢复）、`onMessage`（轮次记账）、`onSummary`（摘要持久化）
 - 确认端口必填且 **fail closed**（修掉现有"确认回调缺失即放行"）
 - scope（workspace + configSnapshot）创建时固定
 - electron `ChatSession` → `SessionHost`，本期用内存 store（真实存储留给 A）
+- RPC 新增 `chat.getSession`；web `Conversation.id` 绑定真实 sessionId
 
 **验收**：非法状态转移抛错；abort 后 Session 回 `idle` 可继续；重启重放（最后摘要 + 其后轮次）恢复上下文；确认端口缺失时高危工具被拒绝；既有测试零回退。
 
@@ -140,7 +141,7 @@ S 必须先于 A：持久化 schema 依赖 Session/Turn 的字段结构。
 - 规则 DSL：`<tool>(<paramPattern>)` 形式（如 `edit_file(**)`、`run_command(git *)`）
 - 三级决策：`deny > ask > allow`，规则自上而下匹配
 - 规则持久化到 `permissions.json`（依赖 A）
-- 决策点接入 ChatSession 的 confirm 路由：先查规则引擎，命中 allow/deny 直接短路，否则才弹 UI 确认
+- 决策点接入 `SessionHost` 的 confirm 路由：先查规则引擎，命中 allow/deny 直接短路，否则才弹 UI 确认
 - "总是允许"在 UI 确认卡片上落规则（功能层入口，本阶段只做引擎与数据模型）
 
 **验收**：规则命中后不再弹确认；deny 规则直接返回拒绝结果；规则写入后可持久化并在重启后生效。

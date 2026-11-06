@@ -1,31 +1,17 @@
-# 会话内核（Session Kernel）- 任务拆解 (tasks.md)
+# 会话内核（Session Kernel） — 任务拆解 (tasks.md)
 
 > 需求见 [spec.md](./spec.md)，决策见 [design.md](./design.md)。
-> 执行顺序：T1 → T2 → T3 → T4 → T5 → T6 → T7，T4/T5 可并行准备但合并前需串行验证。
+> **范围**：只覆盖 `packages/agent-core`。原跨包任务已拆分：
+> contracts `001-session-types`、electron-main `004-session-host`、web `002-session-binding`。
+> 执行顺序：T1 → T2 → T3 → T4 → T5（T2/T3 可并行准备，合并前串行验证）。
 
-## T1. contracts：会话类型
-
-**文件**
-- 新增 `packages/contracts/src/session/index.ts`
-- 修改 `packages/contracts/src/index.ts`（导出）
-
-**内容**
-- `SessionId` / `TurnId`（字符串别名或 branded）
-- `SessionStatus`：`idle | running | awaiting_confirm | aborting | closed`
-- `SessionEvent = AgentEvent & { sessionId; turnId }`
-- `TurnOutcome`：与既有 `SendResult` 终局对齐
-
-**验收**
-- `pnpm -F @code-agent/contracts typecheck` 通过
-- 不引入运行时依赖，不 re-export RPC 协议类型
-
-## T2. agent-core：Agent 最小扩展与确认 fail closed
+## T1. Agent 最小扩展与确认 fail closed（原 T2）
 
 **文件**
 - 修改 `src/agent/types.ts`（`AgentOptions`）
 - 修改 `src/agent/Agent.ts`（注入 `initialMessages`、回调钩子、确认逻辑）
 - 修改 `src/context/ContextManager.ts`（`addMessage` 通知、`createSummaryMessage`）
-- 新增/修改 `test/agent/*`（确认语义、恢复注入、钩子）
+- 新增 `test/agent/AgentHooks.test.ts`
 
 **内容**
 - `initialMessages`：system 之后逐条注入
@@ -39,12 +25,12 @@
 - `initialMessages` 顺序正确（system 在最前）
 - 既有测试更新后全绿（受影响用例显式注入允许回调）
 
-## T3. agent-core：session 骨架
+## T2. session 骨架与内存 store（原 T3）
 
 **文件**
 - 新增 `src/session/types.ts`、`ports.ts`、`errors.ts`、`ids.ts`、`index.ts`
 - 新增 `src/session/stores/InMemorySessionStore.ts`
-- 新增 `test/session/in-memory-store.test.ts`
+- 新增 `test/session/in-memory-store.test.ts`、`test/session/harness.ts`
 
 **内容**
 - `SessionScope` / `SessionMeta` / `TurnHeader` / `TurnRecord` / `SummaryRecord` / `TurnResult`
@@ -58,7 +44,7 @@
 - `list` 按创建时间稳定排序
 - 单测覆盖空会话、只有 header 的会话
 
-## T4. agent-core：Session 状态机与 Turn 编排
+## T3. Session 状态机与 Turn 编排（原 T4）
 
 **文件**
 - 新增 `src/session/Session.ts`
@@ -77,11 +63,12 @@
 - 事件全部带 `sessionId` / `turnId`
 - 轮次记账只包含本轮新增消息
 - `close()` 幂等；关闭后不可再 startTurn
+- 消费方强制 `return` 时也能收口，不留 header-only 轮次
 
-## T5. agent-core：摘要与恢复
+## T4. 摘要与恢复（原 T5）
 
 **文件**
-- 修改 `src/session/Session.ts`（`onSummary` 落盘）
+- 修改 `src/session/Session.ts`（`onSummary` 落盘、`buildReplayMessages`）
 - 新增 `test/session/session.recovery.test.ts`
 
 **内容**
@@ -95,42 +82,22 @@
 - 存在未终局 Turn → 标记 `interrupted` 且不进入上下文
 - 无摘要时按全量流水恢复
 
-## T6. electron-main：SessionHost 接入与 RPC 暴露
+## T5. 文档同步与验证（原 T7）
 
 **文件**
-- 重命名/重构 `src/rpc/services/ChatSession.ts` → `SessionHost.ts`
-- 修改 `src/rpc/services/ChatServiceImpl.ts`、`services/index.ts`
-- 修改 `packages/contracts/src/rpc/*`（`chat.getSession`）
-- 修改 web `application/ChatSessionService.ts`、`domain/conversation/Conversation.ts`
-- 更新相关测试
-
-**内容**
-- `SessionHost` 持 `Session` + 端口（内存 store、确认桥、日志、时钟、ID）
-- 删除 `busy` / `dirty`；确认键改 `sessionId:turnId:toolCallId`
-- scope 取 configSnapshot + projectPath
-- `chat.getSession` 返回 `{ sessionId, status, scope }`
-- web 挂载时取 sessionId，`Conversation.id` 不再用 `'default'`
-
-**验收**
-- RPC `send` / `confirm` / `abort` 行为与现有端到端一致
-- busy 由内核拒绝，错误可被 UI 正确呈现
-- web 端 Conversation 使用后端 sessionId
-- electron-main 既有 69 个测试更新后全绿
-
-## T7. 文档同步与全量验证
-
-**文件**
-- `openspec/systems/session.md`（如有实现偏差回填）
+- `openspec/systems/session.md`（落地情况）
 - `openspec/systems/agent-engine.md`（Agent 新钩子）
-- `docs/phase2-outline.md`（S 状态）
+- 根 `docs/phase2-outline.md`（S 状态）
 
 **验收**
-- `pnpm typecheck`、`pnpm -r test` 全绿
+- `pnpm typecheck`、`pnpm -F @code-agent/agent-core test` 全绿
 - 文档与实现无矛盾
-- 生产构建无新增依赖
 
 ## 不在本次做
 
+- 会话类型与 RPC 契约（contracts `001-session-types`）
+- Electron 宿主接入（electron-main `004-session-host`）
+- web 侧会话绑定（web `002-session-binding`）
 - JSON 目录存储与迁移（A 任务）
 - 多会话管理 UI、历史列表
 - CLI / 无头宿主

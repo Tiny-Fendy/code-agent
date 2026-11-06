@@ -1,18 +1,24 @@
-# 会话内核（Session Kernel）- 需求规格 (spec.md)
+# 会话内核（Session Kernel） — 需求规格 (spec.md)
 
 > 所属系统：[session.md](../../systems/session.md)（概念定义）
-> 状态：**设计中（Phase 2 — S 任务）**
+> 状态：**已完成（Phase 2 — S 任务）**
 > 设计方案见 [design.md](./design.md)，任务拆解见 [tasks.md](./tasks.md)。
+>
+> **范围说明**：本变更只覆盖 `packages/agent-core`。原跨包任务已按子工程拆分：
+> 契约见 `contracts/openspec/changes/001-session-types`，
+> 宿主见 `electron-main/openspec/changes/004-session-host`，
+> UI 见 `web/openspec/changes/002-session-binding`。
 
 ## 1. 背景
 
-第一期会话概念散落三层，且没有任何一层叫 `Session`：
+第一期会话概念散落，agent-core 侧最核心的问题是：`Agent` 实例隐式承担会话，
+却没有身份、状态与恢复能力。
 
-- agent-core 的 `Agent` 实例隐式承担会话（无 ID、无状态枚举、无持久化）；
-- electron-main 的 `ChatSession` 用 `busy` 布尔 + `dirty` 重建管理运行态，确认键只有 `toolCallId`；
-- web 的 `Conversation.id` 恒为 `'default'`，无法与后端会话对齐。
+- `Agent.run()` 只是无状态编排，上下文全部堆在 `ContextManager` 里；
+- 宿主想在多轮之间恢复上下文，只能复用同一个 `Agent` 实例；
+- 中断后历史是否合法、能否继续，没有统一判定点。
 
-本变更把"会话"提升为 agent-core 的一等概念，并确立它与 Agent、宿主、持久化的边界。
+本变更在内核层把"会话"提升为一等概念，Agent 保持无会话。
 
 ## 2. 目标与非目标
 
@@ -22,14 +28,16 @@
 - Agent 保持无会话概念，仅通过最小扩展支持恢复与观察；
 - 通过端口契约让内核零 IO、零 UI、零平台依赖；
 - 修掉"确认回调缺失即放行"的安全缺陷；
-- 让 electron 与 RPC 能拿到真实 `sessionId`。
+- 提供内存 `SessionStore`，作为测试与宿主过渡实现。
 
 **非目标**
 
-- 多会话并发、会话切换 UI、历史列表（功能层，依赖 A）；
+- 契约类型定义与 RPC 暴露（`contracts/001-session-types`）；
+- Electron 宿主接入（`electron-main/004-session-host`）；
+- web 侧会话绑定（`web/002-session-binding`）；
+- 多会话并发、会话切换 UI、历史列表（依赖 A）；
 - CLI / 无头宿主实现（仅保留契约）；
-- 多客户端广播、断线补齐、会话 fork；
-- 真实磁盘存储（由 A 实现 `SessionStore` 适配器，本变更只提供内存实现）。
+- 真实磁盘存储（由 A 实现 `SessionStore` 适配器）。
 
 ## 3. 功能需求
 
@@ -45,7 +53,7 @@
 
 | ID | 需求 |
 |----|------|
-| F4 | `startTurn(input)` 返回异步事件流，终局为 `TurnResult`（含 `turnId` 与 `SendResult`） |
+| F4 | `startTurn(input)` 返回异步事件流，终局为 `TurnResult`（含 `turnId` 与终局结果） |
 | F5 | 每轮生成独立 `turnId`，由 `IdFactory` 产生 |
 | F6 | Turn 记录包含 `turnId / index / input / startedAt / endedAt / outcome / messages` |
 | F7 | 每条对外事件携带 `sessionId` 与 `turnId`，且不修改 `AgentEvent` 内部结构 |
@@ -79,36 +87,26 @@
 | F20 | 加载时发现"已开始未终局"的 Turn，标记为 `interrupted`，Session 置 `idle` |
 | F21 | 加载恢复顺序：system prompt → 最后一条摘要 → 其后所有 Turn 的消息 |
 
-### 3.6 宿主与协议
+### 3.6 安全与约束
 
 | ID | 需求 |
 |----|------|
-| F22 | electron `ChatSession` 重构为 `SessionHost`，忙锁由 Session 负责 |
-| F23 | 确认决议键为 `sessionId:turnId:toolCallId` |
-| F24 | RPC `chat` 能向 web 暴露当前 `sessionId`（新增 `chat.getSession` 或 `send` 首帧携带） |
-| F25 | contracts 导出 `SessionId / TurnId / SessionStatus / SessionEvent` |
-
-### 3.7 安全与约束
-
-| ID | 需求 |
-|----|------|
-| F26 | 会话流水属于敏感数据；日志中的消息与命令输出必须截断脱敏 |
-| F27 | 内核不得依赖 Electron / RPC / React / 文件系统 |
+| F22 | 会话流水属于敏感数据；日志中的消息与命令输出必须截断脱敏 |
+| F23 | 内核不得依赖 Electron / RPC / React / 文件系统 |
 
 ## 4. 非功能需求
 
-- N1：纯 TypeScript，不引入新的运行时依赖。
-- N2：新增逻辑单测覆盖状态机、Turn 编排、轮次记账、恢复、fail-closed。
-- N3：既有 241 个 agent-core 测试零回退。
+- N1：纯 TypeScript，不引入新的运行时依赖；
+- N2：新增逻辑单测覆盖状态机、Turn 编排、轮次记账、恢复、fail-closed；
+- N3：既有 agent-core 测试零回退。
 
 ## 5. 验收清单
 
-- [ ] 非法状态转移（busy / closed）抛对应错误
-- [ ] abort 后 Session 回到 `idle`，下一轮可正常执行
-- [ ] `close()` 幂等，之后 `startTurn` 抛 `SessionClosedError`
-- [ ] 确认端口缺失时，需要确认的工具返回拒绝而非执行
-- [ ] 内存 store 下：两轮对话 → 重建 Session → 历史与原来一致
-- [ ] 存在未终局 Turn 时，加载后该轮标记 `interrupted`
-- [ ] 事件流中每条事件都带正确的 `sessionId` / `turnId`
-- [ ] electron 侧 RPC 能读到 `sessionId`，web 端不再使用 `'default'`
-- [ ] `pnpm typecheck` 与全包测试通过
+- [x] 非法状态转移（busy / closed）抛对应错误
+- [x] abort 后 Session 回到 `idle`，下一轮可正常执行
+- [x] `close()` 幂等，之后 `startTurn` 抛 `SessionClosedError`
+- [x] 确认端口缺失时，需要确认的工具返回拒绝而非执行
+- [x] 内存 store 下：两轮对话 → 重建 Session → 历史与原来一致
+- [x] 存在未终局 Turn 时，加载后该轮标记 `interrupted`
+- [x] 事件流中每条事件都带正确的 `sessionId` / `turnId`
+- [x] `pnpm typecheck` 与本包测试通过

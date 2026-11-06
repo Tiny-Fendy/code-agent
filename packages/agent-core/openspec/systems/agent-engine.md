@@ -61,7 +61,7 @@ LLM 失败：return { status: 'llmFailed', message }
 - assistant 消息已落地：先用「任务已中断，工具未执行」补齐所有未回灌的 `tool_call`（同时 yield `tool_call_result`），保证消息对完整，同一会话可在中断后继续使用
 - LLM 流中断（无完整 assistant 消息）：不产生任何补齐
 
-**职责边界**：中断由外部发起（宿主调 `Agent.abort()`）。引擎只保证自身不挂起与历史合法；宿主负责清理自己的等待（确认弹窗、待决表、迟到决议），如 Electron 侧 `ChatSession` 的 `settleConfirms`。当前不存在 agent-core 主动发起的终止源，因此没有向外的中断通知通道；终局的 `SendResult` 即既有回传通道。
+**职责边界**：中断由外部发起（宿主调 `Agent.abort()`，或经会话内核 `Session.abort()`）。引擎只保证自身不挂起与历史合法；宿主负责清理自己的等待（确认弹窗、待决表、迟到决议），如 Electron 侧 `SessionHost` 的确认收口。当前不存在 agent-core 主动发起的终止源，因此没有向外的中断通知通道；终局的 `SendResult` 即既有回传通道。
 
 ### 3.4 工具确认流
 

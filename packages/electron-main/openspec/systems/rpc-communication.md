@@ -102,9 +102,10 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 
 ### 5.1 会话保持
 
-- `ChatServiceImpl` 持有 `ChatSession`，Agent 实例跨 `send()` 复用，上下文连续累积
-- 重建条件：API 配置快照变更 / 项目路径变更 / 上下文不完整（中断导致 tool_call 未闭环）
-- 重建即丢弃历史（引擎无改写历史 API），详见 [changes/003-chat-session](../changes/003-chat-session/design.md)
+- `ChatServiceImpl` 持有 `SessionHost`，内部是 agent-core 的 `Session`（1:1 持有 Agent），上下文跨 `send()` 连续累积
+- `scope`（workspace + configSnapshot）创建时固定：配置或项目路径变更不重建，只对下一个会话生效
+- 忙锁与终局完整性由内核保证，失败是 Turn 级、Session 不进入 failed
+- 内核设计见 [session.md](../../../agent-core/openspec/systems/session.md)，历史方案见 [changes/003-chat-session](../changes/003-chat-session/design.md)
 
 ### 5.2 工具确认门控
 
