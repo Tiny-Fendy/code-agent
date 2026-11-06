@@ -11,6 +11,7 @@ import type { RpcRouter } from '@code-agent/rpc/main';
 import { ChatServiceImpl } from './ChatServiceImpl';
 import { ConfigServiceImpl } from './ConfigServiceImpl';
 import { FileServiceImpl } from './FileServiceImpl';
+import { SessionHost } from './SessionHost';
 import { WorkspaceState } from './WorkspaceState';
 
 export async function registerServices(
@@ -21,11 +22,15 @@ export async function registerServices(
   const workspace = new WorkspaceState();
 
   const configService = new ConfigServiceImpl(userDataPath);
-  await configService.load(); // 预载缓存，供 ChatService 同步创建 Agent
+  await configService.load(); // 预载缓存，供会话创建时同步取配置快照
+
+  // 会话在启动时预热：send / getSession 因此可同步返回，忙锁由内核保证
+  const sessionHost = new SessionHost({ config: configService, project: workspace, logger });
+  await sessionHost.init();
 
   router.registerAll([
     configService,
-    new ChatServiceImpl(configService, workspace, logger),
+    new ChatServiceImpl(sessionHost),
     new FileServiceImpl(workspace),
   ]);
 }

@@ -1,65 +1,94 @@
 /**
  * ChatService 实现：会话 ↔ RPC 的适配层
  *
- * 会话保持与确认门控在 ChatSession 中实现（见 openspec/changes/003-chat-session），
- * 本层只负责：
- * - 创建 RPC 流并桥接取消：句柄 abort → session.abort()
- * - 把忙锁异常翻译为带业务码的失败终局（chat.BUSY）
- * - 把 confirmTool 决议投递给会话
+ * 会话内核与宿主适配在 SessionHost（见 openspec/systems/session.md），本层只负责：
+ * - 创建 RPC 流并桥接取消：句柄 abort → host.abort()
+ * - 把内核终局 TurnResult 翻译成契约 SendResult
+ * - 把忙锁 / 已关闭翻译为带业务码的失败终局（chat.BUSY / chat.CLOSED）
+ * - 把 confirmTool 决议投递给会话，暴露 getSession 会话信息
  */
 
-import { Agent } from '@code-agent/agent-core';
-import type { AgentEvent, ChatService, Logger, SendResult } from '@code-agent/contracts';
+import type {
+  AgentEvent,
+  ChatService,
+  SendResult,
+  SessionEvent,
+  SessionInfo,
+  TurnOutcome,
+} from '@code-agent/contracts';
 import type { RpcStream } from '@code-agent/rpc/protocol';
 import { createRpcStream } from '@code-agent/rpc/main';
-import { ChatSession, ChatSessionBusyError } from './ChatSession';
-import type { ConfigServiceImpl } from './ConfigServiceImpl';
-import type { WorkspaceState } from './WorkspaceState';
+import { SessionBusyError, SessionClosedError } from '@code-agent/agent-core';
+import type { TurnResult } from '@code-agent/agent-core';
+import type { SessionHost } from './SessionHost';
 
 /** 业务错误码（服务前缀命名，见 systems/rpc-communication.md §5） */
 const CHAT_ERROR_BUSY = 'chat.BUSY';
+const CHAT_ERROR_CLOSED = 'chat.CLOSED';
+
+/** 内核终局 → 契约终局（failed / interrupted 在 RPC 面归并到既有五态） */
+function toSendResult(outcome: TurnOutcome): SendResult {
+  switch (outcome.status) {
+    case 'failed':
+      return { status: 'llmFailed', message: outcome.message };
+    case 'interrupted':
+      return { status: 'aborted' };
+    default:
+      return outcome;
+  }
+}
 
 export class ChatServiceImpl implements ChatService {
   /** 服务注册名（契约 ServiceDef 显式声明，Router.registerAll 读取） */
   readonly serviceName = 'chat' as const;
 
-  private readonly session: ChatSession;
-
-  constructor(
-    config: ConfigServiceImpl,
-    workspace: WorkspaceState,
-    logger: Logger,
-  ) {
-    this.session = new ChatSession(
-      config,
-      workspace,
-      logger,
-      (agentConfig, projectPath, options) => new Agent(agentConfig, projectPath, options),
-    );
-  }
+  constructor(private readonly sessionHost: SessionHost) {}
 
   send(message: string): RpcStream<AgentEvent, SendResult> {
     let generator: AsyncGenerator<AgentEvent, SendResult>;
     try {
-      generator = this.session.start(message);
+      generator = this.bridge(this.sessionHost.send(message));
     } catch (err) {
-      // 忙锁用失败流承载业务码；直接 throw 会被 Router 包成 RPC_HANDLER_ERROR
-      if (err instanceof ChatSessionBusyError) {
-        const failed = createRpcStream<AgentEvent, SendResult>();
-        failed.error({ code: CHAT_ERROR_BUSY, message: err.message });
-        return failed;
+      // 忙锁 / 已关闭用失败流承载业务码；直接 throw 会被 Router 包成 RPC_HANDLER_ERROR
+      if (err instanceof SessionBusyError) {
+        return this.failedStream(CHAT_ERROR_BUSY, err.message);
+      }
+      if (err instanceof SessionClosedError) {
+        return this.failedStream(CHAT_ERROR_CLOSED, err.message);
       }
       throw err;
     }
 
     // 形态 B：拉模式包装，生成器 return 的 SendResult 即流终局结果
     const stream = createRpcStream(generator);
-    // 取消链路：先解除确认等待，再让引擎在检查点停止
-    stream.onAbort(() => this.session.abort());
+    // 取消链路：先解除确认等待，再让内核在检查点停止
+    stream.onAbort(() => this.sessionHost.abort());
     return stream;
   }
 
   async confirmTool(toolCallId: string, ok: boolean): Promise<void> {
-    this.session.confirm(toolCallId, ok);
+    this.sessionHost.confirm(toolCallId, ok);
+  }
+
+  async getSession(): Promise<SessionInfo> {
+    return this.sessionHost.getSessionInfo();
+  }
+
+  /** 内核事件流 → 契约事件流，终局做形态翻译 */
+  private async *bridge(
+    gen: AsyncGenerator<SessionEvent, TurnResult>,
+  ): AsyncGenerator<AgentEvent, SendResult> {
+    let next = await gen.next();
+    while (!next.done) {
+      yield next.value;
+      next = await gen.next();
+    }
+    return toSendResult(next.value.outcome);
+  }
+
+  private failedStream(code: string, message: string): RpcStream<AgentEvent, SendResult> {
+    const failed = createRpcStream<AgentEvent, SendResult>();
+    failed.error({ code, message });
+    return failed;
   }
 }

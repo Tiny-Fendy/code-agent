@@ -18,8 +18,7 @@ vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn() },
   dialog: { showOpenDialog: vi.fn() },
 }));
-// 组装根只构造 ChatService，不触碰真实 Agent
-vi.mock('@code-agent/agent-core', () => ({ Agent: class {} }));
+// 组装根会预热真实内核会话（不触网，但需要 agent-core 的导出完整可用）
 
 import { registerServices } from '../../../src/rpc/services';
 

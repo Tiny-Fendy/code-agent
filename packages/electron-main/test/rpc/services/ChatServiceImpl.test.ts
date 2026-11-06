@@ -1,76 +1,32 @@
 /**
  * ChatServiceImpl 测试（镜像 src/rpc/services/ChatServiceImpl.ts）
  *
- * 契约关注点：send 把会话生成器包装成流并桥接取消、忙锁翻译为 chat.BUSY 失败终局、
- * confirmTool 把 UI 决议送进会话。rpc 工厂与 Agent 用测试替身替换，
- * 这里只验证适配层行为，不重复 ChatSession 的会话逻辑用例。
+ * 只验证适配层：事件流桥接、终局形态翻译、业务码映射、取消与确认转发。
+ * 会话内核由 agent-core 覆盖，宿主适配由 SessionHost.test.ts 覆盖。
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DEFAULT_CONFIG,
-  type AgentEvent,
-  type AppConfig,
-  type Logger,
-  type SendResult,
-} from '@code-agent/contracts';
-import type { ConfigServiceImpl } from '../../../src/rpc/services/ConfigServiceImpl';
+import type { AgentEvent, SessionEvent, SessionInfo, SendResult } from '@code-agent/contracts';
+import { SessionBusyError, SessionClosedError } from '@code-agent/agent-core';
+import type { TurnResult } from '@code-agent/agent-core';
 
 const h = vi.hoisted(() => {
-  const agents: Array<any> = [];
   const streams: Array<any> = [];
-  const state = {
-    script: async function* (): AsyncGenerator<AgentEvent, SendResult> {
-      return { status: 'completed', steps: 0 };
-    } as (agent: any) => AsyncGenerator<AgentEvent, SendResult>,
-    confirmResult: undefined as boolean | undefined,
-  };
-
-  class Agent {
-    readonly messages: string[] = [];
-    aborted = false;
-
-    constructor(
-      readonly config: any,
-      readonly projectPath: string,
-      readonly options: any,
-    ) {
-      agents.push(this);
-    }
-
-    run(message: string): AsyncGenerator<AgentEvent, SendResult> {
-      this.messages.push(message);
-      return state.script(this);
-    }
-
-    abort(): void {
-      this.aborted = true;
-    }
-  }
-
-  function createRpcStream(gen?: AsyncGenerator<AgentEvent, SendResult>): any {
-    const stream = {
-      gen,
-      abortHooks: [] as Array<() => void>,
-      onAbort(cb: () => void) {
-        stream.abortHooks.push(cb);
-      },
-      error: vi.fn(),
-      emit: vi.fn(),
-      end: vi.fn(),
+  function createRpcStream(gen?: any): any {
+    const stream = { gen, abortHooks: [] as Array<() => void>, error: vi.fn(), emit: vi.fn(), end: vi.fn() };
+    stream.onAbort = (cb: () => void) => {
+      stream.abortHooks.push(cb);
     };
     streams.push(stream);
     return stream;
   }
-
-  return { agents, streams, state, Agent, createRpcStream };
+  return { streams, createRpcStream };
 });
 
-vi.mock('@code-agent/agent-core', () => ({ Agent: h.Agent }));
 vi.mock('@code-agent/rpc/main', () => ({ createRpcStream: h.createRpcStream }));
 
 import { ChatServiceImpl } from '../../../src/rpc/services/ChatServiceImpl';
-import { WorkspaceState } from '../../../src/rpc/services/WorkspaceState';
+import type { SessionHost } from '../../../src/rpc/services/SessionHost';
 
 type FakeStream = {
   gen?: AsyncGenerator<AgentEvent, SendResult>;
@@ -78,43 +34,45 @@ type FakeStream = {
   error: ReturnType<typeof vi.fn>;
 };
 
-const logger: Logger = {
-  debug: vi.fn(),
-  info: vi.fn(),
-  warn: vi.fn(),
-  error: vi.fn(),
+const SESSION_INFO: SessionInfo = {
+  sessionId: 's-1',
+  status: 'idle',
+  scope: { workspace: '/tmp/project', configSnapshot: { model: 'fake-model' } },
 };
 
-function createService(config: AppConfig = DEFAULT_CONFIG) {
-  const workspace = new WorkspaceState();
-  workspace.setProjectPath('/tmp/project');
-  const configSource = {
-    getCached: () => structuredClone(config),
-  } as unknown as ConfigServiceImpl;
-  return new ChatServiceImpl(configSource, workspace, logger);
+type Script = () => () => AsyncGenerator<SessionEvent, TurnResult>;
+
+function createHost(script: Script) {
+  const host = {
+    send: vi.fn((message: string) => {
+      void message;
+      return script()();
+    }),
+    abort: vi.fn(),
+    confirm: vi.fn(),
+    getSessionInfo: vi.fn(() => SESSION_INFO),
+  };
+  return host;
+}
+
+function createService(script: Script) {
+  const host = createHost(script);
+  return { host, service: new ChatServiceImpl(host as unknown as SessionHost) };
 }
 
 beforeEach(() => {
-  h.agents.length = 0;
   h.streams.length = 0;
-  h.state.script = async function* () {
-    return { status: 'completed', steps: 0 };
-  };
-  h.state.confirmResult = undefined;
-  vi.clearAllMocks();
 });
 
 describe('ChatServiceImpl.send', () => {
-  it('包装会话生成器：事件逐帧转发，终局透传 SendResult', async () => {
-    h.state.script = async function* () {
-      yield { type: 'text_delta', data: { delta: 'hi' } };
-      return { status: 'completed', steps: 1 };
-    };
-    const service = createService();
+  it('事件逐帧转发，TurnResult 终局透传为 SendResult', async () => {
+    const { service } = createService(() => async function* () {
+      yield { type: 'text_delta', data: { delta: 'hi' }, sessionId: 's-1', turnId: 't-1' };
+      return { turnId: 't-1', outcome: { status: 'completed', steps: 1 } };
+    });
 
     const stream = service.send('hello') as unknown as FakeStream;
-
-    await expect(stream.gen!.next()).resolves.toEqual({
+    await expect(stream.gen!.next()).resolves.toMatchObject({
       done: false,
       value: { type: 'text_delta', data: { delta: 'hi' } },
     });
@@ -124,71 +82,84 @@ describe('ChatServiceImpl.send', () => {
     });
   });
 
-  it('用当前配置与项目路径创建 Agent，并注册取消钩子', async () => {
-    const config: AppConfig = {
-      api: { ...DEFAULT_CONFIG.api, model: 'test-model', apiKey: 'test-key' },
-    };
-    const service = createService(config);
+  it('failed 终局映射为 llmFailed，interrupted 映射为 aborted', async () => {
+    const failed = createService(() => async function* () {
+      return { turnId: 't-1', outcome: { status: 'failed', message: '引擎异常' } };
+    });
+    const failedStream = failed.service.send('x') as unknown as FakeStream;
+    await expect(failedStream.gen!.next()).resolves.toEqual({
+      done: true,
+      value: { status: 'llmFailed', message: '引擎异常' },
+    });
 
-    const stream = service.send('hello') as unknown as FakeStream;
-    await stream.gen!.next();
-
-    expect(h.agents).toHaveLength(1);
-    expect(h.agents[0].config).toMatchObject({ model: 'test-model', apiKey: 'test-key' });
-    expect(h.agents[0].projectPath).toBe('/tmp/project');
-    expect(stream.abortHooks).toHaveLength(1);
-  });
-
-  it('上一条流未终局时再次 send 返回 chat.BUSY 失败流', () => {
-    const service = createService();
-
-    service.send('first');
-    const second = service.send('second') as unknown as FakeStream;
-
-    expect(second.error).toHaveBeenCalledWith({
-      code: 'chat.BUSY',
-      message: '上一条对话仍在进行中',
+    const interrupted = createService(() => async function* () {
+      return { turnId: 't-1', outcome: { status: 'interrupted' } };
+    });
+    const interruptedStream = interrupted.service.send('x') as unknown as FakeStream;
+    await expect(interruptedStream.gen!.next()).resolves.toEqual({
+      done: true,
+      value: { status: 'aborted' },
     });
   });
 
-  it('取消钩子中断 Agent 并解除确认等待，生成器正常收尾', async () => {
-    h.state.script = async function* (agent: any) {
-      await agent.options.onConfirm({ id: 'call-1', name: 'write_file', arguments: {} });
-      return { status: 'aborted' };
-    };
-    const service = createService();
+  it('忙锁翻译为 chat.BUSY 失败流', () => {
+    const { host } = createService(() => async function* () {
+      return { turnId: 't-1', outcome: { status: 'completed', steps: 0 } };
+    });
+    host.send.mockImplementation(() => {
+      throw new SessionBusyError('s-1', 'running');
+    });
+    const service = new ChatServiceImpl(host as unknown as SessionHost);
 
-    const stream = service.send('write file') as unknown as FakeStream;
-    const pending = stream.gen!.next();
+    const stream = service.send('x') as unknown as FakeStream;
+    expect(stream.error).toHaveBeenCalledWith({
+      code: 'chat.BUSY',
+      message: '会话 s-1 当前状态为 running，不能开始新的周转',
+    });
+  });
 
+  it('已关闭翻译为 chat.CLOSED 失败流', async () => {
+    const { host, service } = createService(() => async function* () {
+      return { turnId: 't-1', outcome: { status: 'completed', steps: 0 } };
+    });
+    host.send.mockImplementation(() => {
+      throw new SessionClosedError('s-1');
+    });
+
+    const stream = service.send('x') as unknown as FakeStream;
+    expect(stream.error).toHaveBeenCalledWith({
+      code: 'chat.CLOSED',
+      message: '会话 s-1 已关闭，不能继续写入',
+    });
+  });
+
+  it('注册取消钩子并转发到 host.abort', () => {
+    const { host, service } = createService(() => async function* () {
+      return { turnId: 't-1', outcome: { status: 'completed', steps: 0 } };
+    });
+
+    const stream = service.send('x') as unknown as FakeStream;
+    expect(stream.abortHooks).toHaveLength(1);
     stream.abortHooks[0]();
-
-    await expect(pending).resolves.toEqual({ done: true, value: { status: 'aborted' } });
-    expect(h.agents[0].aborted).toBe(true);
+    expect(host.abort).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('ChatServiceImpl.confirmTool', () => {
-  it('把 UI 决议送入会话，挂起的确认得到放行', async () => {
-    h.state.script = async function* (agent: any) {
-      h.state.confirmResult = await agent.options.onConfirm({
-        id: 'call-1',
-        name: 'write_file',
-        arguments: {},
-      });
-      return { status: 'completed', steps: 1 };
-    };
-    const service = createService();
-
-    const stream = service.send('write file') as unknown as FakeStream;
-    const pending = stream.gen!.next();
+describe('ChatServiceImpl 其余方法', () => {
+  it('confirmTool 转发给 host.confirm', async () => {
+    const { host, service } = createService(() => async function* () {
+      return { turnId: 't-1', outcome: { status: 'completed', steps: 0 } };
+    });
 
     await service.confirmTool('call-1', true);
+    expect(host.confirm).toHaveBeenCalledWith('call-1', true);
+  });
 
-    await expect(pending).resolves.toEqual({
-      done: true,
-      value: { status: 'completed', steps: 1 },
+  it('getSession 返回会话信息', async () => {
+    const { service } = createService(() => async function* () {
+      return { turnId: 't-1', outcome: { status: 'completed', steps: 0 } };
     });
-    expect(h.state.confirmResult).toBe(true);
+
+    await expect(service.getSession()).resolves.toEqual(SESSION_INFO);
   });
 });

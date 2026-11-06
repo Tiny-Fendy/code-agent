@@ -1,0 +1,351 @@
+/**
+ * SessionHost 测试（镜像 src/rpc/services/SessionHost.ts）
+ *
+ * 用假会话工厂 + 假配置/项目来源，验证宿主适配职责：
+ * 作用域快照、会话复用、确认桥接、取消收口与关闭。
+ * 内核状态机本身由 agent-core 的 session 测试覆盖。
+ */
+
+import { describe, expect, it } from 'vitest';
+import type {
+  AppConfig,
+  Logger,
+  SessionEvent,
+  SessionInfo,
+  SessionStatus,
+  ToolConfirmRequest,
+} from '@code-agent/contracts';
+import type { SessionLike, TurnResult } from '@code-agent/agent-core';
+import { SessionHost, type SessionCreateOptions } from '../../../src/rpc/services/SessionHost';
+
+class FakeLogger implements Logger {
+  readonly logs: Array<{ level: string; message: string; context?: Record<string, unknown> }> = [];
+  debug(message: string, context?: Record<string, unknown>): void {
+    this.logs.push({ level: 'debug', message, context });
+  }
+  info(message: string, context?: Record<string, unknown>): void {
+    this.logs.push({ level: 'info', message, context });
+  }
+  warn(message: string, context?: Record<string, unknown>): void {
+    this.logs.push({ level: 'warn', message, context });
+  }
+  error(message: string, context?: Record<string, unknown>): void {
+    this.logs.push({ level: 'error', message, context });
+  }
+}
+
+const APP_CONFIG: AppConfig = {
+  api: {
+    apiKey: 'secret-key',
+    baseUrl: 'http://fake',
+    model: 'fake-model',
+    temperature: 0.3,
+    maxTokens: 1024,
+  },
+};
+
+type Script = (session: FakeSession) => AsyncGenerator<SessionEvent, TurnResult>;
+
+class FakeSession implements SessionLike {
+  readonly id = 's-fake';
+  currentStatus: SessionStatus = 'idle';
+  readonly info: SessionInfo;
+  readonly messages: string[] = [];
+  aborted = false;
+  closed = false;
+  confirmResult: boolean | undefined;
+  script: Script = async function* () {
+    return { turnId: 'turn-1', outcome: { status: 'completed', steps: 1 } };
+  };
+
+  constructor(readonly options: SessionCreateOptions) {
+    this.info = {
+      sessionId: this.id,
+      status: 'idle',
+      scope: options.scope,
+    };
+  }
+
+  startTurn(input: string): AsyncGenerator<SessionEvent, TurnResult> {
+    this.messages.push(input);
+    this.currentStatus = 'running';
+    return this.script(this);
+  }
+
+  abort(): void {
+    this.aborted = true;
+    this.currentStatus = 'idle';
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    this.currentStatus = 'closed';
+  }
+
+  getSessionInfo(): SessionInfo {
+    return { ...this.info, status: this.currentStatus };
+  }
+}
+
+function createHarness(scriptFor?: (session: FakeSession) => Script) {
+  const config = { value: structuredClone(APP_CONFIG) };
+  const project = { projectPath: '/tmp/project' as string | null };
+  const logger = new FakeLogger();
+  const sessions: FakeSession[] = [];
+  const host = new SessionHost({
+    config: { getCached: () => config.value },
+    project,
+    logger,
+    createSession: async (options) => {
+      const session = new FakeSession(options);
+      if (scriptFor) session.script = scriptFor(session);
+      sessions.push(session);
+      return session;
+    },
+  });
+  return { host, config, project, logger, sessions };
+}
+
+function stamped(event: SessionEvent): SessionEvent {
+  return event;
+}
+
+async function collect(gen: AsyncGenerator<SessionEvent, TurnResult>) {
+  const events: SessionEvent[] = [];
+  let next = await gen.next();
+  while (!next.done) {
+    events.push(next.value);
+    next = await gen.next();
+  }
+  return { events, result: next.value };
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+const TOOL_CALL = { id: 'call-1', name: 'write_file', arguments: { path: 'a.txt' } };
+
+/** 确认脚本：调用内核确认端口并挂起，决议后回传结果 */
+const confirmScript = (session: FakeSession): Script =>
+  async function* () {
+    const request: ToolConfirmRequest = {
+      sessionId: session.id,
+      turnId: 'turn-1',
+      toolCall: TOOL_CALL,
+    };
+    session.confirmResult = await session.options.ports.confirm(request);
+    yield stamped({
+      type: 'text_delta',
+      data: { delta: String(session.confirmResult) },
+      sessionId: session.id,
+      turnId: 'turn-1',
+    });
+    return { turnId: 'turn-1', outcome: { status: 'completed', steps: 1 } };
+  };
+
+describe('SessionHost 会话创建', () => {
+  it('init 创建会话：作用域快照含工作区与模型，不含 apiKey', async () => {
+    const h = createHarness();
+    await h.host.init();
+
+    expect(h.sessions).toHaveLength(1);
+    const options = h.sessions[0].options;
+    expect(options.scope.workspace).toBe('/tmp/project');
+    expect(options.scope.configSnapshot).toMatchObject({ model: 'fake-model', maxTokens: 1024 });
+    expect(options.scope.configSnapshot).not.toHaveProperty('apiKey');
+    // Agent 配置本身仍需要凭据（不落盘）
+    expect(options.config.apiKey).toBe('secret-key');
+
+    const info = h.host.getSessionInfo();
+    expect(info).toEqual({
+      sessionId: 's-fake',
+      status: 'idle',
+      scope: options.scope,
+    });
+    expect(h.host.sessionId).toBe('s-fake');
+    expect(h.host.currentStatus).toBe('idle');
+  });
+
+  it('项目路径缺省时使用进程工作目录', async () => {
+    const h = createHarness();
+    h.project.projectPath = null;
+    await h.host.init();
+
+    expect(h.sessions[0].options.scope.workspace).toBe(process.cwd());
+  });
+
+  it('配置与项目路径变更不重建会话（scope 创建后固定）', async () => {
+    const h = createHarness();
+    await h.host.init();
+
+    h.config.value = { api: { ...h.config.value.api, model: 'another-model', apiKey: 'other-key' } };
+    h.project.projectPath = '/tmp/another';
+    await collect(h.host.send('hello'));
+
+    expect(h.sessions).toHaveLength(1);
+    expect(h.host.getSessionInfo().scope.workspace).toBe('/tmp/project');
+    expect(h.host.getSessionInfo().scope.configSnapshot).toMatchObject({ model: 'fake-model' });
+  });
+
+  it('send 透传内核事件与终局结果', async () => {
+    const h = createHarness((session) => async function* () {
+      yield stamped({
+        type: 'text_delta',
+        data: { delta: 'hi' },
+        sessionId: session.id,
+        turnId: 'turn-1',
+      });
+      return { turnId: 'turn-1', outcome: { status: 'finished', steps: 2, summary: 'done' } };
+    });
+    await h.host.init();
+
+    const { events, result } = await collect(h.host.send('hello'));
+    expect(events).toHaveLength(1);
+    expect(events[0].sessionId).toBe('s-fake');
+    expect(result).toEqual({
+      turnId: 'turn-1',
+      outcome: { status: 'finished', steps: 2, summary: 'done' },
+    });
+    expect(h.sessions[0].messages).toEqual(['hello']);
+  });
+
+  it('连续两轮复用同一会话，输入按序累积且工厂只调用一次', async () => {
+    const h = createHarness((session) => async function* () {
+      yield stamped({
+        type: 'text_delta',
+        data: { delta: session.currentStatus },
+        sessionId: session.id,
+        turnId: 'turn-1',
+      });
+      session.currentStatus = 'idle';
+      return { turnId: 'turn-1', outcome: { status: 'completed', steps: 1 } };
+    });
+    await h.host.init();
+
+    await collect(h.host.send('第一轮'));
+    await collect(h.host.send('第二轮'));
+
+    expect(h.sessions).toHaveLength(1);
+    expect(h.sessions[0].messages).toEqual(['第一轮', '第二轮']);
+    expect(h.host.getSessionInfo().status).toBe('idle');
+  });
+});
+
+describe('SessionHost 确认桥接', () => {
+  it('confirm(true) 放行挂起的确认并继续事件流', async () => {
+    const h = createHarness((session) => confirmScript(session));
+    await h.host.init();
+
+    const gen = h.host.send('go');
+    const pending = gen.next();
+    await tick();
+
+    h.host.confirm(TOOL_CALL.id, true);
+    const next = await pending;
+    expect(next.done).toBe(false);
+    await collect(gen);
+    expect(h.sessions[0].confirmResult).toBe(true);
+  });
+
+  it('confirm(false) 拒绝挂起的确认', async () => {
+    const h = createHarness((session) => confirmScript(session));
+    await h.host.init();
+
+    const gen = h.host.send('go');
+    const pending = gen.next();
+    await tick();
+
+    h.host.confirm(TOOL_CALL.id, false);
+    await pending;
+    await collect(gen);
+    expect(h.sessions[0].confirmResult).toBe(false);
+  });
+
+  it('未知与重复决议均静默，first-wins', async () => {
+    const h = createHarness((session) => confirmScript(session));
+    await h.host.init();
+
+    expect(() => h.host.confirm('unknown-id', true)).not.toThrow();
+
+    const gen = h.host.send('go');
+    const pending = gen.next();
+    await tick();
+
+    h.host.confirm(TOOL_CALL.id, true);
+    h.host.confirm(TOOL_CALL.id, false);
+    await pending;
+    await collect(gen);
+    expect(h.sessions[0].confirmResult).toBe(true);
+  });
+
+  it('abort 时中断会话并把待决确认按拒绝收口', async () => {
+    const h = createHarness((session) => confirmScript(session));
+    await h.host.init();
+
+    const gen = h.host.send('go');
+    const pending = gen.next();
+    await tick();
+
+    h.host.abort();
+    await pending;
+    await collect(gen);
+
+    expect(h.sessions[0].aborted).toBe(true);
+    expect(h.sessions[0].confirmResult).toBe(false);
+  });
+
+  it('消费方强制 return 时清理待决确认', async () => {
+    const h = createHarness((session) => confirmScript(session));
+    await h.host.init();
+
+    const gen = h.host.send('go');
+    const pending = gen.next();
+    await tick();
+
+    // 与 RPC 取消顺序一致：先 return 包装器，再触发 abort 钩子解除挂起
+    const returned = gen.return({ turnId: 'turn-1', outcome: { status: 'aborted' } });
+    h.host.abort();
+    // 已挂起的 next() 会先拿到解除挂起后的那一帧，随后包装器才处理 return
+    await expect(pending).resolves.toMatchObject({ done: false });
+    await expect(returned).resolves.toMatchObject({ done: true });
+    expect(h.sessions[0].confirmResult).toBe(false);
+  });
+});
+
+describe('SessionHost 生命周期', () => {
+  it('close 关闭会话且幂等', async () => {
+    const h = createHarness();
+    await h.host.init();
+
+    await h.host.close();
+    expect(h.sessions[0].closed).toBe(true);
+    expect(h.host.currentStatus).toBe('closed');
+
+    await h.host.close();
+    expect(h.sessions).toHaveLength(1);
+  });
+
+  it('未初始化时调用 send / getSessionInfo 报错', () => {
+    const h = createHarness();
+    expect(() => h.host.send('hello')).toThrow('会话尚未初始化');
+    expect(() => h.host.getSessionInfo()).toThrow('会话尚未初始化');
+  });
+
+  it('创建失败后允许重试', async () => {
+    let attempt = 0;
+    const logger = new FakeLogger();
+    const host = new SessionHost({
+      config: { getCached: () => structuredClone(APP_CONFIG) },
+      project: { projectPath: '/tmp/project' },
+      logger,
+      createSession: async (options) => {
+        attempt++;
+        if (attempt === 1) throw new Error('boom');
+        return new FakeSession(options);
+      },
+    });
+
+    await expect(host.init()).rejects.toThrow('boom');
+    await expect(host.init()).resolves.toBeUndefined();
+    expect(attempt).toBe(2);
+  });
+});
