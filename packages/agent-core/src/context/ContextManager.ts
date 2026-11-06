@@ -33,28 +33,38 @@ export class ContextManager {
   /** tool 结果截断上限（字符数） */
   private readonly toolResultLimit: number;
   private readonly logger: Logger;
+  /** 消息追加观察者（会话轮次记账用；截断后的实际内容） */
+  private readonly onMessage?: (message: ChatMessage) => void;
 
   constructor(
     maxTokens = ContextManager.DEFAULT_MAX_TOKENS,
     toolResultLimit = ContextManager.DEFAULT_TOOL_RESULT_LIMIT,
     logger: Logger = new NullLogger(),
+    onMessage?: (message: ChatMessage) => void,
   ) {
     this.maxTokens = maxTokens;
     this.toolResultLimit = toolResultLimit;
     this.logger = logger;
+    this.onMessage = onMessage;
+  }
+
+  /** 构造摘要消息（压缩与恢复共用，避免两处格式漂移） */
+  static createSummaryMessage(summary: string): ChatMessage {
+    return { role: 'user', content: `${SUMMARY_PREFIX}\n${summary}` };
   }
 
   /** 添加一条消息；超长的 tool 结果自动截断（头 2/3 + 尾 1/3） */
   addMessage(message: ChatMessage): void {
+    let stored = message;
     if (message.role === 'tool' && message.content.length > this.toolResultLimit) {
       this.logger.warn('tool 结果超限截断', {
         length: message.content.length,
         limit: this.toolResultLimit,
       });
-      this.messages.push({ ...message, content: this.truncateToolResult(message.content) });
-      return;
+      stored = { ...message, content: this.truncateToolResult(message.content) };
     }
-    this.messages.push(message);
+    this.messages.push(stored);
+    this.onMessage?.(stored);
   }
 
   /**
@@ -149,10 +159,7 @@ export class ContextManager {
     const sys = this.systemCount();
     const cut = this.findCutIndex();
     if (cut <= sys) return; // 无可压缩区域
-    const summaryMessage: ChatMessage = {
-      role: 'user',
-      content: `${SUMMARY_PREFIX}\n${summary}`,
-    };
+    const summaryMessage = ContextManager.createSummaryMessage(summary);
     this.messages.splice(sys, cut - sys, summaryMessage);
   }
 

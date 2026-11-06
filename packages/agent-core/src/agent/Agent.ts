@@ -123,8 +123,12 @@ export class Agent {
   private abortController: AbortController | null = null;
   /** 在途 LLM 请求句柄（含压缩摘要请求）：abort() 时立即中断，不等流事件到达 */
   private currentRequest: LLMRequest | null = null;
-  /** 高危工具确认回调；未注入时自动放行（无 UI 场景） */
+  /** 高危工具确认回调；未注入时一律拒绝（安全默认） */
   private readonly onConfirm?: AgentOptions['onConfirm'];
+  /** 消息追加观察者（会话轮次记账；恢复注入阶段由调用方自行忽略） */
+  private readonly onMessage?: AgentOptions['onMessage'];
+  /** 上下文压缩完成观察者（会话摘要持久化） */
+  private readonly onSummary?: AgentOptions['onSummary'];
   /** 开发者诊断日志；未注入时 NullLogger（库静默，与 AgentEvent 严格分离） */
   private readonly logger: Logger;
 
@@ -133,6 +137,8 @@ export class Agent {
     this.llm = new OpenAICompatibleProvider(config.apiKey, config.baseUrl);
     this.logger = options?.logger ?? new NullLogger();
     this.onConfirm = options?.onConfirm;
+    this.onMessage = options?.onMessage;
+    this.onSummary = options?.onSummary;
     // 内置工具在 ToolManager 构造时自动注册；同一 logger 实例贯穿全链路
     this.toolManager = new ToolManager(projectPath, this.logger);
     this.toolContext = {
@@ -146,6 +152,7 @@ export class Agent {
       config.contextTokens,
       ContextManager.DEFAULT_TOOL_RESULT_LIMIT,
       this.logger,
+      this.onMessage,
     );
 
     // 初始化系统提示词
@@ -154,6 +161,11 @@ export class Agent {
       role: 'system',
       content: systemPrompt,
     });
+
+    // 恢复：历史消息在 system 之后逐条注入（调用方负责排除 system）
+    for (const message of options?.initialMessages ?? []) {
+      this.contextManager.addMessage(message);
+    }
   }
 
   /**
@@ -281,27 +293,31 @@ export class Agent {
     const eventBuilder = new ToolEventBuilder(toolCall);
 
     // 高危工具：先请求用户确认，拒绝则跳过执行（仍需回灌 tool 消息，协议要求每个 tool_call 都有响应）
-    if (this.toolManager.requiresConfirmation(toolCall.name) && this.onConfirm) {
+    if (this.toolManager.requiresConfirmation(toolCall.name)) {
       yield eventBuilder.confirm();
       this.logger.info('确认请求', { tool: toolCall.name });
 
-      // 回调异常按拒绝处理（安全默认）
       const confirmStartAt = Date.now();
-      let approved: boolean;
-      try {
-        // 与 run 级取消信号 race：中止时立即收口，不依赖宿主把回调 settle 掉
-        const decision = await raceAbort(this.onConfirm(toolCall), this.toolContext.signal);
-        if (decision === ABORTED) {
-          this.logger.info('确认等待被中断', {
-            tool: toolCall.name,
-            durationMs: Date.now() - confirmStartAt,
-          });
-          return null;
+      let approved = false;
+      if (!this.onConfirm) {
+        // 安全默认：确认能力缺失时一律拒绝，绝不静默放行
+        this.logger.warn('确认回调缺失，按拒绝处理', { tool: toolCall.name });
+      } else {
+        try {
+          // 与 run 级取消信号 race：中止时立即收口，不依赖宿主把回调 settle 掉
+          const decision = await raceAbort(this.onConfirm(toolCall), this.toolContext.signal);
+          if (decision === ABORTED) {
+            this.logger.info('确认等待被中断', {
+              tool: toolCall.name,
+              durationMs: Date.now() - confirmStartAt,
+            });
+            return null;
+          }
+          approved = decision;
+        } catch {
+          this.logger.warn('确认回调异常，按拒绝处理', { tool: toolCall.name });
+          approved = false;
         }
-        approved = decision;
-      } catch {
-        this.logger.warn('确认回调异常，按拒绝处理', { tool: toolCall.name });
-        approved = false;
       }
       if (this.aborted) {
         return null;
@@ -536,6 +552,7 @@ export class Agent {
     }
 
     cm.compact(summary);
+    this.onSummary?.(summary);
     const after = cm.getTokenCount();
     this.logger.info('压缩完成', {
       before,

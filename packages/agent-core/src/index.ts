@@ -15,6 +15,34 @@
 // Agent
 export { Agent } from './agent/Agent.js';
 
+// 会话内核（状态机 / Turn 编排 / 端口契约，见 openspec/systems/session.md）
+export {
+  Session,
+  SessionBusyError,
+  SessionClosedError,
+  SessionNotFoundError,
+  InMemorySessionStore,
+  systemClock,
+  defaultIdFactory,
+  createSequentialIdFactory,
+} from './session/index.js';
+export type {
+  SessionOptions,
+  SessionLike,
+  SessionScope,
+  SessionMeta,
+  TurnHeader,
+  TurnRecord,
+  SummaryRecord,
+  TurnResult,
+  LoadedSession,
+  Clock,
+  IdFactory,
+  SessionPorts,
+  SessionStore,
+  ToolConfirmRequest,
+} from './session/index.js';
+
 // 工具系统
 export { ToolManager } from './tools/ToolManager.js';
 export { BaseTool } from './tools/base.js';

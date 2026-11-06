@@ -1,0 +1,416 @@
+/**
+ * 会话内核
+ *
+ * Session 是一段上下文连续、scope 固定、可持久化恢复的对话单元；
+ * 它 1:1 持有一个 Agent，负责状态机、Turn 编排、事件盖戳与流水记账。
+ *
+ * 边界约定：
+ * - Agent 不感知会话，只通过三个观察钩子供 Session 记账；
+ * - 内核零 IO，全部外部能力（存储、确认、时钟、ID）从端口注入；
+ * - 每条对外事件在出口处附加 sessionId + turnId，不改 AgentEvent 结构。
+ *
+ * 概念定义见 openspec/systems/session.md，设计决策见
+ * openspec/changes/011-session-kernel/design.md。
+ */
+
+import type {
+  AgentConfig,
+  ChatMessage,
+  SessionEvent,
+  SessionId,
+  SessionInfo,
+  SessionStatus,
+  ToolCall,
+  TurnId,
+} from '@code-agent/contracts';
+import { Agent } from '../agent/Agent.js';
+import { ContextManager } from '../context/ContextManager.js';
+import {
+  SessionBusyError,
+  SessionClosedError,
+  SessionNotFoundError,
+} from './errors.js';
+import type { SessionPorts, ToolConfirmRequest } from './ports.js';
+import type {
+  LoadedSession,
+  SessionMeta,
+  SessionScope,
+  SummaryRecord,
+  TurnHeader,
+  TurnRecord,
+  TurnResult,
+} from './types.js';
+
+/** 合法状态转移表（closed 为终态） */
+const TRANSITIONS: Record<SessionStatus, readonly SessionStatus[]> = {
+  idle: ['running', 'closed'],
+  running: ['awaiting_confirm', 'aborting', 'idle', 'closed'],
+  awaiting_confirm: ['running', 'aborting', 'idle', 'closed'],
+  aborting: ['idle', 'closed'],
+  closed: [],
+};
+
+/** 当前进行中的轮次上下文（确认包装、摘要落盘与终局补全需要） */
+interface ActiveTurn {
+  turnId: TurnId;
+  index: number;
+  input: string;
+  startedAt: number;
+}
+
+export interface SessionOptions {
+  /** Agent 的模型/接口配置（含凭据，不进入 scope 快照） */
+  config: AgentConfig;
+  /** 会话作用域，创建时固定 */
+  scope: SessionScope;
+  ports: SessionPorts;
+}
+
+/** 宿主可见的会话能力（测试替身只需实现这些方法） */
+export interface SessionLike {
+  readonly id: SessionId;
+  readonly currentStatus: SessionStatus;
+  getSessionInfo(): SessionInfo;
+  startTurn(input: string): AsyncGenerator<SessionEvent, TurnResult>;
+  abort(): void;
+  close(): Promise<void>;
+}
+
+export class Session implements SessionLike {
+  private readonly ports: SessionPorts;
+  private readonly agent: Agent;
+  private readonly meta: SessionMeta;
+
+  /** 当前状态（与 meta.status 同步） */
+  private status: SessionStatus;
+  private activeTurn: ActiveTurn | null = null;
+  /** 是否处于轮次记账窗口（构造期注入历史时不记账） */
+  private recording = false;
+  private recorded: ChatMessage[] = [];
+
+  private constructor(options: SessionOptions, meta: SessionMeta, history: ChatMessage[]) {
+    this.ports = options.ports;
+    this.meta = meta;
+    this.status = meta.status;
+    this.agent = new Agent(options.config, meta.scope.workspace, {
+      onConfirm: (toolCall) => this.handleConfirm(toolCall),
+      onAskUser: options.ports.askUser,
+      logger: options.ports.logger,
+      initialMessages: history,
+      onMessage: (message) => this.handleMessage(message),
+      onSummary: (summary) => this.handleSummary(summary),
+    });
+  }
+
+  /** 创建并持久化一个新会话 */
+  static async create(options: SessionOptions): Promise<Session> {
+    const { store, clock, ids } = options.ports;
+    const now = clock.now();
+    const meta: SessionMeta = {
+      id: ids.nextSessionId(),
+      scope: options.scope,
+      status: 'idle',
+      createdAt: now,
+      updatedAt: now,
+      turnCount: 0,
+    };
+    await store.create(meta);
+    return new Session(options, meta, []);
+  }
+
+  /** 从存储恢复会话：system → 最后一条摘要 → 其后各 Turn 的消息 */
+  static async load(sessionId: SessionId, options: SessionOptions): Promise<Session> {
+    const loaded = await options.ports.store.load(sessionId);
+    const history = buildReplayMessages(loaded);
+    const status: SessionStatus = loaded.meta.status === 'closed' ? 'closed' : 'idle';
+    const meta: SessionMeta = { ...loaded.meta, status };
+    return new Session(options, meta, history);
+  }
+
+  get id(): SessionId {
+    return this.meta.id;
+  }
+
+  get scope(): SessionScope {
+    return this.meta.scope;
+  }
+
+  get currentStatus(): SessionStatus {
+    return this.status;
+  }
+
+  get turnCount(): number {
+    return this.meta.turnCount;
+  }
+
+  /** 对外会话摘要（RPC `chat.getSession` 使用） */
+  getSessionInfo(): { sessionId: SessionId; status: SessionStatus; scope: SessionScope } {
+    return { sessionId: this.meta.id, status: this.status, scope: this.meta.scope };
+  }
+
+  /** 历史快照（只读展示/诊断用） */
+  getHistory(): ChatMessage[] {
+    return this.agent.getHistory();
+  }
+
+  /**
+   * 开始一轮完整往返
+   *
+   * 同步校验状态并占锁，返回事件流；终局为 TurnResult。
+   * 忙锁在内核：非 idle 抛 SessionBusyError，closed 抛 SessionClosedError。
+   */
+  startTurn(input: string): AsyncGenerator<SessionEvent, TurnResult> {
+    if (this.status === 'closed') throw new SessionClosedError(this.meta.id);
+    if (this.status !== 'idle') throw new SessionBusyError(this.meta.id, this.status);
+
+    const turnId = this.ports.ids.nextTurnId();
+    const index = this.meta.turnCount + 1;
+    const startedAt = this.ports.clock.now();
+
+    this.activeTurn = { turnId, index, input, startedAt };
+    this.transition('running');
+
+    return this.runTurn(this.activeTurn);
+  }
+
+  /** 中止当前 Turn；只终止该轮，结束回到 idle */
+  abort(): void {
+    if (this.status !== 'running' && this.status !== 'awaiting_confirm') return;
+    this.ports.logger.info('会话中断', { sessionId: this.meta.id, turnId: this.activeTurn?.turnId });
+    this.transition('aborting');
+    this.agent.abort();
+  }
+
+  /** 关闭会话（幂等，终态只读） */
+  async close(): Promise<void> {
+    if (this.status === 'closed') return;
+    this.transition('closed');
+    this.agent.abort();
+    try {
+      await this.ports.store.updateStatus(this.meta.id, 'closed', this.ports.clock.now());
+    } catch (err) {
+      this.ports.logger.warn('关闭会话状态落盘失败', {
+        sessionId: this.meta.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  /** Turn 执行体：header 写前 → 事件盖戳 → 终局补全 */
+  private async *runTurn(
+    turn: ActiveTurn,
+  ): AsyncGenerator<SessionEvent, TurnResult> {
+    const header: TurnHeader = {
+      turnId: turn.turnId,
+      index: turn.index,
+      input: turn.input,
+      startedAt: turn.startedAt,
+    };
+
+    this.recorded = [];
+    this.recording = false;
+
+    // write-ahead：先落 header，进程崩溃也能发现"已开始未终局"
+    try {
+      await this.ports.store.appendTurnHeader(this.meta.id, header);
+      await this.persistStatus('running', turn.startedAt);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.ports.logger.error('Turn header 落盘失败', { sessionId: this.meta.id, turnId: turn.turnId, error: message });
+      return this.finishTurn(turn, { status: 'failed', message }, false);
+    }
+
+    this.recording = true;
+
+    let finalized = false;
+    try {
+      // 中断发生在生成器开始迭代之前：直接以 aborted 收口，不启动 Agent
+      if (this.status === 'aborting') {
+        finalized = true;
+        return await this.finishTurn(turn, { status: 'aborted' }, true);
+      }
+
+      let outcome: TurnRecord['outcome'];
+      try {
+        const gen = this.agent.run(turn.input);
+        let step = await gen.next();
+        while (!step.done) {
+          yield { ...step.value, sessionId: this.meta.id, turnId: turn.turnId };
+          step = await gen.next();
+        }
+        outcome = step.value;
+      } catch (err) {
+        outcome = { status: 'failed', message: err instanceof Error ? err.message : String(err) };
+      }
+
+      finalized = true;
+      return await this.finishTurn(turn, outcome, true);
+    } finally {
+      // 消费方强制 return（RPC 取消）：生成器不再推进，由这里兜底收口
+      if (!finalized) {
+        this.ports.logger.warn('Turn 被外部终止，按中断收口', {
+          sessionId: this.meta.id,
+          turnId: turn.turnId,
+        });
+        this.agent.abort();
+        await this.finishTurn(turn, { status: 'aborted' }, true);
+      }
+    }
+  }
+
+  /** 终局收口：补全记录、回 idle（closed 保持终态） */
+  private async finishTurn(
+    turn: ActiveTurn,
+    outcome: TurnRecord['outcome'],
+    persist: boolean,
+  ): Promise<TurnResult> {
+    this.recording = false;
+    const messages = this.recorded;
+    this.recorded = [];
+    this.activeTurn = null;
+
+    const endedAt = this.ports.clock.now();
+    this.meta.turnCount = Math.max(this.meta.turnCount, turn.index);
+    this.meta.updatedAt = Math.max(this.meta.updatedAt, endedAt);
+
+    if (persist) {
+      const record: TurnRecord = {
+        turnId: turn.turnId,
+        index: turn.index,
+        input: turn.input,
+        startedAt: turn.startedAt,
+        endedAt,
+        outcome,
+        messages,
+      };
+      try {
+        await this.ports.store.finalizeTurn(this.meta.id, record);
+      } catch (err) {
+        this.ports.logger.warn('Turn 终局落盘失败', {
+          sessionId: this.meta.id,
+          turnId: turn.turnId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    if (this.status !== 'closed') {
+      this.transition('idle');
+      await this.persistStatus('idle', endedAt);
+    }
+
+    return { turnId: turn.turnId, outcome };
+  }
+
+  /** 高危工具确认：进入 awaiting_confirm，缺失或异常一律拒绝（fail closed） */
+  private async handleConfirm(toolCall: ToolCall): Promise<boolean> {
+    const turn = this.activeTurn;
+    if (!turn || this.status === 'closed' || this.status === 'aborting') {
+      this.ports.logger.warn('确认请求缺少活动轮次，按拒绝处理', { sessionId: this.meta.id, tool: toolCall.name });
+      return false;
+    }
+
+    const request: ToolConfirmRequest = {
+      sessionId: this.meta.id,
+      turnId: turn.turnId,
+      toolCall,
+    };
+
+    const confirm = this.ports.confirm;
+    if (typeof confirm !== 'function') {
+      this.ports.logger.warn('确认端口缺失，按拒绝处理', { sessionId: this.meta.id, tool: toolCall.name });
+      return false;
+    }
+
+    this.transition('awaiting_confirm');
+    try {
+      return await confirm(request);
+    } catch (err) {
+      this.ports.logger.warn('确认端口异常，按拒绝处理', {
+        sessionId: this.meta.id,
+        tool: toolCall.name,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return false;
+    } finally {
+      // abort 期间状态已是 aborting，不得误改回 running
+      if (this.status === 'awaiting_confirm') this.transition('running');
+    }
+  }
+
+  /**
+   * 消息观察者：仅记账窗口内的消息
+   *
+   * 构造期注入的历史与压缩替换都不计入当前轮。
+   */
+  private handleMessage(message: ChatMessage): void {
+    if (this.recording) this.recorded.push(message);
+  }
+
+  /** 摘要观察者：落盘摘要记录（覆盖边界为当前进行中的 Turn index） */
+  private handleSummary(text: string): void {
+    const turn = this.activeTurn;
+    if (!turn) {
+      this.ports.logger.warn('摘要发生在轮次之外，忽略', { sessionId: this.meta.id });
+      return;
+    }
+    const summary: SummaryRecord = {
+      coveredBeforeTurnIndex: turn.index,
+      text,
+      createdAt: this.ports.clock.now(),
+    };
+    void this.ports.store.appendSummary(this.meta.id, summary).catch((err: unknown) => {
+      this.ports.logger.warn('摘要落盘失败', {
+        sessionId: this.meta.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  }
+
+  /** 状态转移（非法转移抛错，调用方应在入场处保证前置条件） */
+  private transition(next: SessionStatus): void {
+    const allowed = TRANSITIONS[this.status];
+    if (!allowed.includes(next)) {
+      throw new Error(`非法会话状态转移：${this.status} → ${next}`);
+    }
+    this.status = next;
+    this.meta.status = next;
+  }
+
+  /** 状态落盘（失败只记日志，不改变内存状态机） */
+  private async persistStatus(status: SessionStatus, at: number): Promise<void> {
+    try {
+      await this.ports.store.updateStatus(this.meta.id, status, at);
+    } catch (err) {
+      this.ports.logger.warn('会话状态落盘失败', {
+        sessionId: this.meta.id,
+        status,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+}
+
+/**
+ * 重放恢复：system 由 Agent 重新生成，这里只产出摘要与后续 Turn 的消息
+ *
+ * 只取最后一条摘要（后续压缩天然覆盖先前摘要），从覆盖边界对应轮次开始重放；
+ * 未终局（interrupted）的轮次不进入上下文。
+ */
+function buildReplayMessages(loaded: LoadedSession): ChatMessage[] {
+  const lastSummary = loaded.summaries[loaded.summaries.length - 1];
+  const history: ChatMessage[] = [];
+  if (lastSummary) {
+    history.push(ContextManager.createSummaryMessage(lastSummary.text));
+  }
+  const coveredBefore = lastSummary?.coveredBeforeTurnIndex;
+  for (const turn of loaded.turns) {
+    if (turn.outcome.status === 'interrupted') continue;
+    if (coveredBefore !== undefined && turn.index < coveredBefore) continue;
+    history.push(...turn.messages);
+  }
+  return history;
+}
+
+// 重新导出错误类型，便于宿主从同一入口捕获
+export { SessionBusyError, SessionClosedError, SessionNotFoundError };
