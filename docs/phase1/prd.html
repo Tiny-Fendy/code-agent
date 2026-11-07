@@ -1247,9 +1247,9 @@
           <h4>核心规则</h4>
           <ul>
             <li><strong>忽略规则</strong>：默认读取 <code>.gitignore</code> 规则过滤文件，同时内置 <code>node_modules</code>、<code>.git</code>、<code>dist</code>、<code>build</code> 等常见忽略项</li>
-            <li><strong>大文件保护</strong>：单个文件超过 1MB 时不自动读取，需用户手动确认</li>
+            <li><strong>大文件保护</strong>：单文件上限 1MB，超过时不自动读取，提示改用行范围读取；任何工具结果回传给模型前统一截断至 100KB（见工程基线 §9.3）</li>
             <li><strong>上下文窗口</strong>：AI 的上下文容量有限，需要智能管理——最近读取的文件优先保留，超出时提示用户</li>
-            <li><strong>文件变更监听</strong>：监听项目目录的文件变化（新增、删除、修改），实时更新文件树</li>
+            <li><strong>文件变更监听（已降级）</strong>：一期未实现，文件树改为手动刷新；该能力移至后续评估，不作为一期验收项</li>
             <li><strong>项目切换</strong>：支持切换项目，切换后清空当前对话上下文（可提示用户保存）</li>
           </ul>
 

@@ -655,27 +655,40 @@ RPC 层只做映射，不做判断——"哪些 code 该提示什么"属于 rend
 
 ### 7.3 构建顺序
 
+当前顺序（G07 完成前）：
+
+```text
+rpc → contracts → fetch-sse-client → agent-core → electron-main
+```
+
+`agent-core` 仍 `import type` contracts，所以 contracts 必须先建。
+
+G07 脱依赖完成后，顺序切换为：
+
 ```text
 rpc → fetch-sse-client → agent-core → contracts → electron-main
 ```
 
-`contracts` 排在 `agent-core` 之后，是 1.7 依赖方向反转的直接结果。现有根脚本 `rpc → contracts → sse → agent` 必须调整，否则 `contracts` 会从旧的 `dist` 里读内核类型。
+切换不是可选项：脱依赖后 contracts 反过来依赖 agent-core，顺序不同步就会从旧的 `dist` 读类型。
 
-四个库包都保留 `tsc --watch` 的 `dev` 脚本。
+四个库包的 `dev` 均为 `tsc --watch`，保留。
 
 ### 7.4 开发期必须 watch
 
 现状：根 `dev` 只执行一次 `build:packages`，然后启动 electron-vite。后果是**改了 agent-core 源码但没重新构建，Electron 里跑的是旧产物**，表现为"代码明明改了却没生效"，且没有任何报错。这是当前最容易浪费时间的一个坑。
 
-决策：`pnpm dev` 改为并行运行四个库包的 `tsc --watch` 与 electron-vite dev，二者解耦启动。
+决策：`pnpm dev` 先按顺序构建一次，再并行运行四个库包的 `tsc --watch` 与 electron-vite dev。
 
 不引入 `concurrently` 等额外依赖，用 pnpm 自身的并行能力：
 
 ```json
-"dev": "pnpm --parallel --filter @code-agent/rpc --filter fetch-sse-client --filter @code-agent/agent-core --filter @code-agent/contracts run dev & pnpm --filter @code-agent/electron-main run dev"
+"dev": "pnpm run build:packages && pnpm -r --parallel --filter @code-agent/rpc --filter @code-agent/contracts --filter @code-agent/agent-core --filter fetch-sse-client --filter @code-agent/electron-main run dev"
 ```
 
-具体写法在落地时验证（pnpm 的 `--parallel` 与过滤组合行为需要实测），但"库包必须 watch"这条不可省。
+两个易错点：
+
+- **必须显式 `--filter`**。`pnpm -r --parallel run dev` 会顺带启动 `@code-agent/web` 的独立 vite 与 `libs/rpc/examples/electron-basic` 的 electron-vite，弹出第二个窗口。
+- **保留前置的 `build:packages`**。`tsc --watch` 首次编译有延迟，electron-vite 启动过早会读到缺失或过期的 `dist`。
 
 ### 7.5 打包与安装
 
@@ -799,7 +812,25 @@ main 与 agent-core 的代码视为可信。**真正的危险面只有两个：�
 
 没有观测到劣化就不优化。个人项目最容易犯的错不是慢，是提前优化把代码搞复杂。
 
-### 9.3 明确不做
+### 9.3 工具输出截断
+
+两层阈值，管的是两件不同的事：**能不能读**，与**能回传多少**。
+
+| 层 | 阈值 | 判定时机 | 行为 |
+|----|------|----------|------|
+| 单文件 | 1MB | 读取前（`stat`） | 不读，返回提示改用行范围读取或搜索 |
+| 单次回传 | 100KB | 工具出口 | 截断并追加标记 |
+
+约束：
+
+- 截断发生在**工具出口**，每个 `ToolResult` 进入上下文前统一处理。`ContextManager` 只负责 token 预算，不再做字节截断——现在两处都有，需收口到一处。
+- 保留侧按工具语义区分：
+  - `read_file` / `list_dir` / `search_by_regex` / `web_fetch` → 保留头部
+  - `run_command` → 保留尾部（构建与测试的失败信息在末尾）
+- 标记格式固定：`[输出已截断：原始 N 字节，已保留 M 字节]`
+- 截断只影响回传给模型的内容，不改变工具执行结果与 UI 展示。
+
+### 9.4 明确不做
 
 | 项 | 不做理由 |
 |----|----------|
