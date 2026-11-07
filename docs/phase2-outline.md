@@ -190,13 +190,25 @@ S 必须先于 A：持久化 schema 依赖 Session/Turn 的字段结构。
 
 ---
 
-## 8. 明确不做（第三期候选）
+## 8. 待评估功能点（未排期）
+
+以下功能点已形成方案，但**尚未确定优先级与排期**，需讨论收敛后再排：
+
+| 功能点 | 方案 | 归属 | 状态 |
+|--------|------|------|------|
+| 执行生命周期（Turn / LLM / 压缩 边界锚点） | [012-execution-lifecycle](../packages/agent-core/openspec/changes/012-execution-lifecycle/design.md) | agent-core | 待讨论 |
+
+判定原则是克制：只补"现有事件完全无法推断的时刻"。工具与确认等待已可从 `tool_call_start/result` 与 `confirm` 端口获得，故不额外开口。
+
+---
+
+## 9. 明确不做（第三期候选）
 
 Subagent / Task 工具、MCP 客户端、LSP 诊断回流、Slash commands、Hooks、Git 集成（/commit /pr）、多会话 Tab、worktree 并行。
 
 ---
 
-## 9. 推进方式
+## 10. 推进方式
 
 1. 每个地基任务先在其归属包的 `openspec/changes/` 下产出 **spec + design + tasks**（编号续各包现状）
 2. 设计评审通过后再写代码；执行顺序 **S → A → B → C → D**（E 已完成）
