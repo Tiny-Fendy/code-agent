@@ -42,7 +42,7 @@
 
 **验收标准**：
 
-- `pnpm --filter @code-agent/shared build` 通过
+- `pnpm --filter @code-agent/contracts build` 通过
 - 全包 grep 无 `kind: 'return' | 'throw'`、无裸 `ABORTED` 码残留
 - 协议文件零 electron / 零业务 import
 

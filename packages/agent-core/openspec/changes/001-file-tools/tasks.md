@@ -17,12 +17,12 @@
 **预估工作量**：小
 
 **任务内容**：
-- [ ] 创建 `src/tools/file/PathGuard.ts`
-- [ ] 实现 `resolveAndValidate` 方法
-- [ ] 路径穿越检测（`../` 检测）
-- [ ] 符号链接解析后校验
-- [ ] `.git` 目录禁止访问
-- [ ] 单元测试（各种路径穿越场景）
+- [x] 创建 `src/tools/support/PathGuard.ts`
+- [x] 实现 `resolveAndValidate` 方法
+- [x] 路径穿越检测（`../` 检测）
+- [x] 符号链接解析后校验
+- [x] `.git` 目录禁止访问
+- [x] 单元测试（各种路径穿越场景）
 
 **验收标准**：
 - 正常路径能正确解析
@@ -38,13 +38,13 @@
 **预估工作量**：中
 
 **任务内容**：
-- [ ] 创建 `src/tools/file/FsService.ts`
-- [ ] 实现 `listDir`（递归 + 深度控制）
-- [ ] 实现 `readFile`（支持 offset/limit 分段）
-- [ ] 实现 `writeFile`（自动创建父目录）
-- [ ] 实现 `searchByRegex`（基于 ripgrep）
-- [ ] 实现辅助方法：`fileExists` / `isDirectory` / `getFileSize`
-- [ ] 定义文件大小上限常量等配置
+- [x] 创建 `src/tools/support/FsService.ts`
+- [x] 实现 `listDir`（递归 + 深度控制）
+- [x] 实现 `readFile`（支持 offset/limit 分段）
+- [x] 实现 `writeFile`（自动创建父目录）
+- [x] 实现 `searchByRegex`（基于 ripgrep）
+- [x] 实现辅助方法：`fileExists` / `isDirectory` / `getFileSize`
+- [x] 定义文件大小上限常量等配置
 
 **验收标准**：
 - 所有方法接收绝对路径，正确执行
@@ -61,11 +61,11 @@
 **预估工作量**：小
 
 **任务内容**：
-- [ ] 安装 `ignore` 依赖包
-- [ ] 创建 `src/tools/file/gitignore.ts`
-- [ ] 读取项目根目录的 `.gitignore`
-- [ ] 提供 `isIgnored(relativePath)` 方法
-- [ ] 如果没有 `.gitignore` 文件，不做过滤
+- [x] 安装 `ignore` 依赖包
+- [x] 创建 `src/tools/file/gitignore.ts`
+- [x] 读取项目根目录的 `.gitignore`
+- [x] 提供 `isIgnored(relativePath)` 方法
+- [x] 如果没有 `.gitignore` 文件，不做过滤
 
 **验收标准**：
 - .gitignore 中的文件/目录被正确过滤
@@ -80,15 +80,15 @@
 **预估工作量**：小
 
 **任务内容**：
-- [ ] 创建 `src/tools/file/ListDirTool.ts`
-- [ ] 继承 BaseTool，定义 name/description/parameters
-- [ ] 实现 `execute` 方法：
+- [x] 创建 `src/tools/file/ListDirTool.ts`
+- [x] 继承 BaseTool，定义 name/description/parameters
+- [x] 实现 `execute` 方法：
   - 校验参数
   - PathGuard 校验路径
   - 调用 FsService.listDir
   - GitIgnoreFilter 过滤结果
   - 格式化为树形文本输出
-- [ ] `requiresConfirmation = false`
+- [x] `requiresConfirmation = false`
 
 **验收标准**：
 - 正确列出目录结构
@@ -104,15 +104,15 @@
 **预估工作量**：小
 
 **任务内容**：
-- [ ] 创建 `src/tools/file/ReadFileTool.ts`
-- [ ] 继承 BaseTool，定义 name/description/parameters
-- [ ] 实现 `execute` 方法：
+- [x] 创建 `src/tools/file/ReadFileTool.ts`
+- [x] 继承 BaseTool，定义 name/description/parameters
+- [x] 实现 `execute` 方法：
   - 校验参数
   - PathGuard 校验路径
   - 检查文件大小（超限则提示分段读取）
   - 调用 FsService.readFile
   - 给内容加行号
-- [ ] `requiresConfirmation = false`
+- [x] `requiresConfirmation = false`
 
 **验收标准**：
 - 正确读取文件内容并带行号
@@ -129,15 +129,15 @@
 **预估工作量**：中
 
 **任务内容**：
-- [ ] 创建 `src/tools/file/SearchByRegexTool.ts`
-- [ ] 继承 BaseTool，定义 name/description/parameters
-- [ ] 实现 `execute` 方法：
+- [x] 创建 `src/tools/file/SearchByRegexTool.ts`
+- [x] 继承 BaseTool，定义 name/description/parameters
+- [x] 实现 `execute` 方法：
   - 校验参数，编译正则
   - PathGuard 校验搜索路径
   - 调用 FsService.searchByRegex（ripgrep）
   - 格式化输出结果（文件 + 行号 + 内容）
   - 超过 max_results 时提示截断
-- [ ] `requiresConfirmation = false`
+- [x] `requiresConfirmation = false`
 
 **验收标准**：
 - 正则搜索返回正确结果
@@ -154,13 +154,13 @@
 **预估工作量**：小
 
 **任务内容**：
-- [ ] 创建 `src/tools/file/WriteFileTool.ts`
-- [ ] 继承 BaseTool，定义 name/description/parameters
-- [ ] 实现 `execute` 方法：
+- [x] 创建 `src/tools/file/WriteFileTool.ts`
+- [x] 继承 BaseTool，定义 name/description/parameters
+- [x] 实现 `execute` 方法：
   - 校验参数
   - PathGuard 校验路径
   - 调用 FsService.writeFile
-- [ ] `requiresConfirmation = true`（写操作需要确认）
+- [x] `requiresConfirmation = true`（写操作需要确认）
 
 **验收标准**：
 - 成功创建新文件
@@ -177,9 +177,9 @@
 **预估工作量**：中
 
 **任务内容**：
-- [ ] 创建 `src/tools/file/EditFileTool.ts`
-- [ ] 继承 BaseTool，定义 name/description/parameters
-- [ ] 实现 `execute` 方法：
+- [x] 创建 `src/tools/file/EditFileTool.ts`
+- [x] 继承 BaseTool，定义 name/description/parameters
+- [x] 实现 `execute` 方法：
   - 校验参数
   - PathGuard 校验路径
   - 读取文件内容
@@ -189,7 +189,7 @@
     - 多处匹配且 replace_all=false → 报错
     - 多处匹配且 replace_all=true → 全部替换
   - 写回文件
-- [ ] `requiresConfirmation = true`（编辑操作需要确认）
+- [x] `requiresConfirmation = true`（编辑操作需要确认）
 
 **验收标准**：
 - 单匹配替换正确
@@ -207,9 +207,9 @@
 **预估工作量**：小
 
 **任务内容**：
-- [ ] 创建 `src/tools/file/index.ts` 统一导出文件工具
-- [ ] 在 `Agent` 构造函数中注册所有文件工具到 ToolManager
-- [ ] 确认 Agent 能正确调用文件工具
+- [x] 创建 `src/tools/file/index.ts` 统一导出文件工具
+- [x] 在 `ToolManager` 中注册所有文件工具
+- [x] 确认 Agent 能正确调用文件工具
 
 **验收标准**：
 - Agent 启动后能看到所有文件工具

@@ -25,7 +25,7 @@
 - [x] 补充契约需要的少量数据类型（如 `TestConnResult`）
 
 **验收标准**：
-- `pnpm --filter @code-agent/shared build` 通过
+- `pnpm --filter @code-agent/contracts build` 通过
 - 类型只依赖既有共享类型（`AppConfig` / `AgentEvent` / `FileNode`），无循环依赖
 
 ---

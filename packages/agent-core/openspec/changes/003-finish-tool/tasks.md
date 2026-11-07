@@ -28,7 +28,7 @@
 - [x] 工具执行后检测 toolCall.name === 'finish'
 - [x] 检测到后 return { status: 'finished', steps, summary }，退出循环
 - [x] 确保 abort() 仍可中断（在 finish 检测前检查 aborted）
-- [x] 修改 `packages/shared/src/types/agent.ts` SendResult 新增 finished 分支
+- [x] 修改 `packages/contracts/src/agent-events/events.ts` SendResult 新增 finished 分支
 
 **验收标准**：
 - finish 调用后循环正确结束，无多余 LLM 调用 ✅
@@ -42,9 +42,9 @@
 **优先级**：P0
 **预估工作量**：小
 
-- [ ] 修改 `packages/shared/src/types/agent.ts`
-- [ ] DoneEventData 新增 reason: 'finished' 与 summary?: string
-- [ ] 确保 shared 包构建通过
+- [x] 修改 `packages/contracts/src/agent-events/events.ts`
+- [x] DoneEventData 新增 reason: 'finished' 与 summary?: string
+- [x] 确保 contracts 包构建通过
 
 **验收标准**：
 - 类型定义正确，agent-core 可引用
