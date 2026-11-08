@@ -5,7 +5,7 @@
  * gate 挂起期间取消 → aborted 终局且 settle 后不再推帧。
  */
 
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { createMockTransport, mockGate, type MockStreamScript } from './index.js';
 import type { StreamEvent, StreamFrame } from '../protocol.js';

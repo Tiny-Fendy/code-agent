@@ -4,7 +4,7 @@
  * 覆盖：环形溢出丢最旧 / subscribe 增量与退订 / clear / getEvents 快照
  */
 
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { RpcTracer } from './core/tracer.js';
 import type { RpcTraceEvent } from './core/types.js';

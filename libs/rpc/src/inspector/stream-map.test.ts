@@ -4,7 +4,7 @@
  * 覆盖：写入回填 / 删除清理 / FIFO 淘汰 / 覆盖已有键不淘汰
  */
 
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { StreamTraceMap, type StreamTraceInfo } from './core/stream-map.js';
 

@@ -4,7 +4,7 @@
  * 覆盖：必填字段非法整条丢弃、可选字段非法仅忽略、未声明字段不透传。
  */
 
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { sanitizeTraceEvent } from './core/sanitize.js';
 

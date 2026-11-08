@@ -4,7 +4,7 @@
  * 形状为 UUID v4；连续生成不重复；不依赖 node:crypto。
  */
 
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { createTraceId } from './core/trace-id.js';
 

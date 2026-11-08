@@ -4,7 +4,7 @@
  * 覆盖：流帧事件形状（next / end 三态）、先 record 再 send、销毁后只 record 不投递。
  */
 
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { RPC, type StreamFrame } from '../protocol.js';
 import { createTraceEmitter, type TraceTarget } from './capture/emitter.js';

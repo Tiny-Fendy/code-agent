@@ -18,7 +18,7 @@
 | 会话 | ChatSession 保持（配置/路径快照重建、脏检测）、busy 锁、confirm 桥接 |
 | RPC | 契约驱动、单通道 dispatch、三态流终局、serviceName 显式注册 |
 | UI | 聊天气泡、工具调用卡片、确认卡片、流式渲染、设置面板、文件树 |
-| 质量 | 共 615 项全通过（实测）：agent-core 270 / electron-main 72 / rpc 93 / fetch-sse-client 110 / web 70；rpc 走 `node:test`，未纳入统一 Vitest |
+| 质量 | 共 616 项全通过（实测）：agent-core 271 / electron-main 72 / rpc 93 / fetch-sse-client 110 / web 70；全部经统一 Vitest |
 
 ## 3. 对标差距（Claude Code / OpenCode）
 

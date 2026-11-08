@@ -8,7 +8,7 @@
  * - 重复 createPreloadInspector 不重复注册 tap
  */
 
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { RPC, type RpcResponse, type StreamFrame } from '../protocol.js';
 import { INSPECTOR_UPLOAD } from '../inspector/core/channels.js';

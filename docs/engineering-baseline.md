@@ -33,7 +33,7 @@ src/
 
 约束：
 
-- **零宿主依赖**：不得 import `electron`、`react`、`node:fs`、`node:child_process`。
+- **零宿主依赖**：内核层（agent / session / context / llm）不得 import `electron`、`react`、`node:fs`、`node:child_process`；文件系统与子进程只能出现在 `tools/`（唯一 IO 边界），并以端口注入。
 - 模块之间只通过各自 `index.ts` 交互，不 deep import。
 - 一个目录对应一个可独立理解的领域概念，不按技术层切分。
 - 时间、随机、IO、子进程全部经端口注入，禁止在业务代码中直接调用。
@@ -568,7 +568,7 @@ RPC 层只做映射，不做判断——"哪些 code 该提示什么"属于 rend
 
 ### 5.8 运行器统一到 Vitest
 
-全部 `packages/*` 与 `libs/*` 统一使用 Vitest，**移除 `libs/rpc` 现有的 `node:test` + `tsx`**（12 个用例文件）。
+全部 `packages/*` 与 `libs/*` 统一使用 Vitest。G04 已完成：`libs/rpc` 的 12 个用例文件已从 `node:test` + `tsx` 迁出。
 
 理由：testkit 要被所有包消费。两套运行器意味着两套断言风格、两套定时器控制、两套 mock 能力，共用断言助手就无从谈起。
 
@@ -576,7 +576,7 @@ RPC 层只做映射，不做判断——"哪些 code 该提示什么"属于 rend
 
 - 根目录一份基础配置（`environment: 'node'`、不启用 `globals`，断言显式 import），各包只覆盖差异项；
 - 差异项仅限运行环境（如 web 需要 DOM 环境）；
-- `libs/rpc` 迁移时同步删除 `tsx` 依赖与 `test` 脚本中的 `--test` 参数。
+- `libs/rpc` 迁移时已同步删除 `tsx` 依赖，`test` 脚本改为 `vitest run`。
 
 ### 5.9 `check.md` 的口径
 
@@ -624,7 +624,7 @@ RPC 层只做映射，不做判断——"哪些 code 该提示什么"属于 rend
 | # | 规则 |
 |---|------|
 | 1 | `agent-core` 的 `dependencies` 不得出现 `electron` / `react` / `@code-agent/contracts` |
-| 2 | `agent-core` 源码不得 import `electron` / `react` / `node:fs` / `node:child_process` / `@code-agent/contracts` |
+| 2 | `agent-core` 内核层（agent / session / context / llm）不得 import `electron` / `react` / `node:fs` / `node:child_process` / `@code-agent/contracts`；`src/tools/**` 为唯一 IO 例外，`src/llm/MockProvider.ts` 允许 `node:fs`（开发用剧本加载） |
 | 3 | `web/src/domain` 不得 import React、`infrastructure`、`@code-agent/rpc/*` 实现 |
 | 4 | `electron-main/src/rpc/services` 不得 import `domain` 内部实现 |
 | 5 | 全局禁止 deep import（`@code-agent/*/src/...`） |
@@ -632,7 +632,7 @@ RPC 层只做映射，不做判断——"哪些 code 该提示什么"属于 rend
 
 第 6 条把 `DEFAULT_CONFIG` 这类运行时值的使用范围限定在 `infrastructure`。
 
-脚本本身属于工程工具，放在根目录 `scripts/`，不计入任何包的产物。
+脚本本身属于工程工具，放在根目录 `scripts/check-boundaries.mjs`，不计入任何包的产物。G10 已落地：`pnpm check` 依次跑类型、全仓测试与边界脚本，任一失败即非零退出；检查会跳过测试文件、`node_modules`、`dist` 与符号链接。
 
 ### 6.4 提交约定
 

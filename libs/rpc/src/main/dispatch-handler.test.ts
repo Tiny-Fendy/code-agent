@@ -8,7 +8,7 @@
  * - inspector 埋点：request / response 事件形状、duration、streamId；无 traceId 不埋点
  */
 
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { RPC, type RpcResponse } from '../protocol.js';
 import { createDispatchHandler } from './dispatch-handler.js';

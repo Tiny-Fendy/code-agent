@@ -4,7 +4,7 @@
  * 覆盖：二进制占位 / ≤2048 保留结构 / 超长截断 / 循环引用退化 / 不可序列化值
  */
 
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { truncate } from './core/truncate.js';
 

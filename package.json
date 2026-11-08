@@ -12,7 +12,8 @@
     "build:sse": "pnpm --filter fetch-sse-client run build",
     "build:agent": "pnpm --filter @code-agent/agent-core run build",
     "build:electron": "pnpm --filter @code-agent/electron-main run build",
-    "typecheck": "pnpm -r run typecheck"
+    "typecheck": "pnpm -r run typecheck",
+    "check": "pnpm typecheck && pnpm -r run test && node scripts/check-boundaries.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -4,7 +4,7 @@
  * 逻辑以 JS 源码形式提供（面板内联与测试同源），此处用 Function 求值后断言。
  */
 
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { VIEW_MODEL_JS } from './panel/page/view-model.js';
 import { RENDER_JS } from './panel/page/render.js';

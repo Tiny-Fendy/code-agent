@@ -10,7 +10,7 @@
  * - 注册收口 registerAll（读取 serviceName 字段）与白名单
  */
 
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { RPC_ERROR } from '../protocol.js';
 import type { StreamEnd, StreamEvent, StreamFrame } from '../protocol.js';

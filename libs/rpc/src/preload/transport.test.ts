@@ -7,7 +7,7 @@
  * - onStream 订阅转发帧、退订后不再收到
  */
 
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { RPC, type StreamFrame } from '../protocol.js';
 import { createRpcTransport, type IpcRendererLike } from './transport.js';
