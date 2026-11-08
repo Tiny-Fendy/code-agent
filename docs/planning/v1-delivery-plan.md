@@ -128,6 +128,7 @@
 - `ConfigServiceImpl` 重构到 `JsonFileStore` 之上；apiKey 用 Electron `safeStorage` 加密，`isEncryptionAvailable()` 不可用时退回明文并在设置页提示；日志统一 redact。
 - `SessionHost` 切换到 JSON store；启动时自动恢复最后一个会话；提供明确的新建入口；关闭的会话只读。
 - Web：历史列表、恢复到只读会话、新建会话；恢复失败与损坏时的可见错误。
+  - **历史列表加载时一并带出恢复失败信息**：`SessionHost.getRecoveryFailure()` 的结果随列表响应返回（不新增独立 RPC），由渲染侧在历史列表处提示；不允许让该 getter 悬空到 UI 阶段再补。
 - **Schema 一次定全**（Q2 已定，为后续期次留位置，见 §5）：
   - `Run`：`runId / index / input / messages / outcome / model / usage / steps / verification? / changeSet? / startedAt / endedAt`
   - `messages` 带稳定 `id`
@@ -140,6 +141,7 @@
 - 中断轮次只保留元信息（`runId / index / input / startedAt`），不保留消息内容，恢复后以 `interrupted` 呈现；这是有意取舍（见 `openspec/systems/storage.md` §6），不算恢复缺失。
 - 重启后自动恢复最后一个会话，`Context = 最后摘要 + 其后 Run 重放`，状态回到 `idle`。
 - 历史列表能列出关闭会话，打开后只读；新建会话可用。
+- 启动恢复失败时，历史列表加载结果携带失败信息并在渲染侧显式提示，不出现"失败过但界面无感"的悬空状态。
 - 磁盘上的 apiKey 为密文；仅在 `safeStorage` 不可用时退回明文，且设置页有显式提示。
 - migration 链有单测；`pnpm check` 全绿。
 

@@ -6,12 +6,14 @@
  */
 
 import { create } from 'zustand';
-import type { AppConfig, TestConnResult } from '@code-agent/contracts';
+import type { AppConfig, ConfigStatus, TestConnResult } from '@code-agent/contracts';
 import { rpc } from '@/infrastructure/bridge';
 
 interface SettingsState {
   /** 当前配置（未加载完成时为 null，顶栏据此刻意展示占位） */
   config: AppConfig | null;
+  /** 配置存储状态：加密可用性与 apiKey 落盘形态，供设置页显式提示 */
+  status: ConfigStatus | null;
   loading: boolean;
   saving: boolean;
 
@@ -27,6 +29,7 @@ interface SettingsState {
 
 export const useSettingsStore = create<SettingsState>((set) => ({
   config: null,
+  status: null,
   loading: false,
   saving: false,
   open: false,
@@ -37,8 +40,11 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   loadConfig: async () => {
     set({ loading: true });
     try {
-      const config = await rpc.config.get();
-      set({ config, loading: false });
+      const [config, status] = await Promise.all([
+        rpc.config.get(),
+        rpc.config.getStatus(),
+      ]);
+      set({ config, status, loading: false });
     } catch (err) {
       set({ loading: false });
       throw err;
@@ -49,8 +55,10 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     set({ saving: true });
     try {
       await rpc.config.set(config);
-      // 乐观同步本地缓存：保存成功即以入参为准（顶栏模型名随之更新）
-      set({ config, saving: false });
+      // 保存后落盘形态可能改变（明文 → 密文），刷新状态供提示使用；
+      // 状态读取失败不影响保存结果。
+      const status = await rpc.config.getStatus().catch(() => null);
+      set({ config, ...(status ? { status } : {}), saving: false });
     } catch (err) {
       set({ saving: false });
       throw err;

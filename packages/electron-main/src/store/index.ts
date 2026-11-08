@@ -17,7 +17,24 @@ export type {
   FileSystemLike,
   JsonFileStoreOptions,
   JsonReadResult,
+  JsonWriteOptions,
 } from './JsonFileStore.js';
+export { ElectronSecretCodec } from './ElectronSecretCodec.js';
+export type { SecretCodec } from './SecretCodec.js';
+export {
+  CONFIG_MIGRATIONS,
+  CONFIG_SCHEMA_VERSION,
+  configMigration0to1,
+  isStoredApiKey,
+  toConfigFile,
+  toStoredApiKey,
+} from './configSchema.js';
+export type {
+  ApiKeyScheme,
+  ConfigApiV1,
+  ConfigFileV1,
+  StoredApiKey,
+} from './configSchema.js';
 export { JsonSessionStore } from './JsonSessionStore.js';
 export type { JsonSessionStoreOptions } from './JsonSessionStore.js';
 export { Mutex } from './Mutex.js';

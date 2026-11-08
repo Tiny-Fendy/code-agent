@@ -3,8 +3,8 @@
 > 主进程侧的落盘方案：路径分区、原子写、会话存储、schema 与迁移。
 > 代码位于 `packages/electron-main/src/store/`。
 
-状态：存储地基（`StoragePaths` / `JsonFileStore` / schema / migration）与 `JsonSessionStore` 已落地。
-`ConfigServiceImpl` 迁移、apiKey 加密与 `SessionHost` 接入尚未开始。
+状态：存储地基（`StoragePaths` / `JsonFileStore` / schema / migration）、`JsonSessionStore`、
+`ConfigServiceImpl` 迁移与 apiKey 加密、`SessionHost` 接入均已落地。
 
 ---
 
@@ -44,6 +44,8 @@
 | `StoragePaths` | 根目录可注入的路径计算；测试与演练必须指向临时目录 |
 | `JsonFileStore` | 单文件读写：tmp + fsync + rename、`.bak` 轮转、损坏回退、残留 tmp 清理、同路径写入串行化 |
 | `JsonSessionStore` | 在 `JsonFileStore` 上实现 `SessionStore` 端口，负责 meta、Run、摘要与自愈 |
+| `ConfigServiceImpl` | 在 `JsonFileStore` 上读写 `config.json`；经 `SecretCodec` 加解密 apiKey，并暴露 `ConfigStatus` |
+| `SecretCodec` / `ElectronSecretCodec` | 密钥编解码端口与 Electron `safeStorage` 实现；只有后者 import electron |
 | `schema` / `migrations` | v1 数据结构、版本识别、顺序迁移链；迁移只做纯结构变换 |
 
 `JsonSessionStore` 不引入额外缓存：每次写操作都从磁盘读 meta、以数据文件为准计算后写回，
@@ -104,13 +106,70 @@
 - v1 一次定全：`Run` 预留 `verification?` / `changeSet?`，outcome 预留九类错误字段，
   后续期次只做加法；必须改结构时新增 migration，不在落盘层另开一套。
 - 迁移链按 `from → to` 连续执行；重复起点、缺档、降级、迁移后版本未同步都会显式报错。
+- config 使用独立迁移链 `CONFIG_MIGRATIONS`（与会话文件共用 `runMigrations` 机制）：
+  0 → 1 把旧明文 `api.apiKey: string` 包成带标记结构并补 `version`。
 
 ---
 
-## 8. 测试策略
+## 8. 配置持久化与 apiKey 加密
+
+`config.json` 的 v1 形状：
+
+```json
+{
+  "version": 1,
+  "api": {
+    "baseUrl": "https://api.openai.com/v1",
+    "apiKey": { "scheme": "safeStorage", "value": "<base64 密文>" },
+    "model": "gpt-4o-mini",
+    "temperature": 0.7,
+    "maxTokens": 4096
+  }
+}
+```
+
+`scheme` 是唯一可信标记，不靠内容猜测：
+
+| scheme | 含义 | 读取行为 |
+| --- | --- | --- |
+| `safeStorage` | safeStorage 密文（base64） | 解密成功得到明文；失败则 apiKey 置空、状态 `unreadable` |
+| `plain` | 明文（加密不可用时的降级） | 直接使用；下次保存时若加密可用则改写为密文 |
+
+### 8.1 旧明文配置如何被接管
+
+- 读取旧文件（无 `version`，`api.apiKey` 为 string）时先跑 0 → 1 迁移，在内存中还原出原 apiKey，
+  **不要求用户重新填写**。
+- 若 `isEncryptionAvailable()` 为 true 且 Key 非空，加载后立即原地改写为密文：
+  先写 `config.json.bak`、再写 `config.json`，两次写入都关闭自动轮转，
+  避免旧明文被轮转成 `.bak` 后继续留在磁盘上。
+- 改写失败不阻断启动：配置仍可读，状态保持 `plaintext` 并带 `detail` 说明，下次保存会重试。
+- 已关闭的 `.bak` 轮转只用于显式写入的备份内容；配置写入始终由 `ConfigServiceImpl` 自己决定备份内容。
+
+### 8.2 加密不可用与密文损坏
+
+- `isEncryptionAvailable() === false` 时保存回退 `scheme: 'plain'`，并通过 `getStatus()` 返回
+  `{ encryptionAvailable: false, apiKeyStorage: 'plaintext' }`；设置页必须显式警告，不允许静默降级。
+- 加密可用但加密调用抛错时 **直接失败**，不写明文。
+- 磁盘上是 `safeStorage` 密文但当前无法解密（环境变化 / 密文损坏）时：
+  apiKey 置空、状态 `{ apiKeyStorage: 'unreadable', detail }`，且不覆盖原文件——
+  绝不把密文当明文发给模型。
+- 主文件与 `.bak` 均损坏时沿用既有行为：启动回落默认配置、不阻断；状态标 `unreadable` 并带说明。
+
+### 8.3 写入语义
+
+- `set()` 先成功落盘再更新内存缓存；写失败时缓存保持旧值，避免内存与磁盘悄悄分叉。
+- `getStatus()` 随 `ConfigService` 契约暴露，Web 设置页据此显示三类提示：
+  密文不可读（error）> 加密不可用（warning）> 明文待加密（info）。
+
+---
+
+## 9. 测试策略
 
 - 所有写盘测试使用 `fs.mkdtemp` 临时目录，禁止读写真实 `userData`。
 - `sessionStoreContract.testkit.ts` 定义同一组 `SessionStore` 契约用例，
   `InMemorySessionStore` 与 `JsonSessionStore` 各跑一遍，防止两套语义漂移。
 - 磁盘特有行为（分区创建、写失败、自愈、并发串行化、旧文件迁移）放在 `JsonSessionStore.test.ts`。
 - `JsonFileStore` 的故障注入覆盖：tmp 残留、截断/非法 JSON、`.bak` 缺失或损坏、rename 失败、并发写。
+- config 加密使用注入的假 `SecretCodec`，不接触系统钥匙串；必须覆盖三种场景：
+  旧明文配置被接管（读得出、原地改写密文、`.bak` 不残留明文）、加密不可用回退明文（状态显式可见）、
+  密文损坏（apiKey 置空、`unreadable`、不覆盖原文件）。

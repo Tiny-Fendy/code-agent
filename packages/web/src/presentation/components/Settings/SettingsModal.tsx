@@ -9,7 +9,7 @@
 
 import { useEffect, useState } from 'react';
 import { Alert, Button, Form, Input, InputNumber, Modal, message } from 'antd';
-import type { TestConnResult } from '@code-agent/contracts';
+import type { ConfigStatus, TestConnResult } from '@code-agent/contracts';
 import { useSettingsStore } from '@/presentation/store/settingsStore';
 import {
   toAppConfig,
@@ -23,6 +23,7 @@ export default function SettingsModal() {
   const [form] = Form.useForm<AppConfigFormValues>();
   const open = useSettingsStore((s) => s.open);
   const config = useSettingsStore((s) => s.config);
+  const status = useSettingsStore((s) => s.status);
   const saving = useSettingsStore((s) => s.saving);
   const closeSettings = useSettingsStore((s) => s.closeSettings);
   const loadConfig = useSettingsStore((s) => s.loadConfig);
@@ -96,6 +97,8 @@ export default function SettingsModal() {
       ]}
     >
       <Form form={form} layout="vertical" className="settings-form" requiredMark={false}>
+        {status && <ConfigStorageAlert status={status} />}
+
         <Form.Item
           label="接口地址"
           name="baseUrl"
@@ -138,4 +141,50 @@ export default function SettingsModal() {
       </Form>
     </Modal>
   );
+}
+
+/**
+ * API Key 存储状态提示
+ *
+ * 三种需要显式告知用户的情况（不允许静默降级）：
+ * 密文不可读 > 加密不可用（将保存明文）> 明文待加密。
+ */
+function ConfigStorageAlert({ status }: { status: ConfigStatus }) {
+  if (status.apiKeyStorage === 'unreadable') {
+    return (
+      <Alert
+        className="settings-storage-status"
+        type="error"
+        showIcon
+        message="API Key 无法读取"
+        description={status.detail ?? '已保存的 API Key 无法解密，请重新输入。'}
+      />
+    );
+  }
+
+  if (!status.encryptionAvailable) {
+    return (
+      <Alert
+        className="settings-storage-status"
+        type="warning"
+        showIcon
+        message="当前系统无法使用安全存储，API Key 将以明文保存"
+        description={status.detail}
+      />
+    );
+  }
+
+  if (status.apiKeyStorage === 'plaintext') {
+    return (
+      <Alert
+        className="settings-storage-status"
+        type="info"
+        showIcon
+        message="API Key 当前以明文保存，保存设置后将自动加密"
+        description={status.detail}
+      />
+    );
+  }
+
+  return null;
 }

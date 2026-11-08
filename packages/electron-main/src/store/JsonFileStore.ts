@@ -63,6 +63,16 @@ export interface JsonFileStoreOptions {
   onRecovered?: (info: { filePath: string; backupPath: string }) => void;
 }
 
+export interface JsonWriteOptions {
+  /**
+   * 是否在写入前把现有目标文件轮转为 `.bak`，默认 `true`。
+   *
+   * 关闭用于"备份内容由调用方显式写入"的场景（如配置迁移：不能让旧明文
+   * 配置被轮转成 `.bak` 后继续留在磁盘上）。
+   */
+  backup?: boolean;
+}
+
 function isEnoent(err: unknown): boolean {
   return (
     typeof err === 'object' &&
@@ -105,7 +115,11 @@ export class JsonFileStore {
   }
 
   /** 原子写入；同一路径的并发写入按调用顺序串行执行 */
-  async write(filePath: string, value: unknown): Promise<void> {
+  async write(
+    filePath: string,
+    value: unknown,
+    options: JsonWriteOptions = {},
+  ): Promise<void> {
     let text: string;
     try {
       const serialized = JSON.stringify(value, null, 2);
@@ -123,7 +137,7 @@ export class JsonFileStore {
         await this.fs.mkdir(path.dirname(filePath), { recursive: true });
         await this.fs.writeFile(tmpPath, text, 'utf8');
         await this.syncFile(tmpPath);
-        await this.rotateBackup(filePath);
+        if (options.backup !== false) await this.rotateBackup(filePath);
         await this.fs.rename(tmpPath, filePath);
         await this.syncDir(path.dirname(filePath));
         await this.cleanupTempFiles(filePath);

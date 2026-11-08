@@ -20,6 +20,11 @@ import { StoragePaths } from '../../store/StoragePaths';
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn() },
   dialog: { showOpenDialog: vi.fn() },
+  safeStorage: {
+    isEncryptionAvailable: () => false,
+    encryptString: (plain: string) => Buffer.from(plain, 'utf-8'),
+    decryptString: (payload: Buffer) => payload.toString('utf-8'),
+  },
 }));
 // 组装根会预热真实内核会话（不触网，但需要 agent-core 的导出完整可用）
 

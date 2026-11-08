@@ -10,7 +10,7 @@
  */
 
 import type { AgentEvent, SendResult } from '../agent-events/events.js';
-import type { AppConfig, TestConnResult } from '../app-config/config.js';
+import type { AppConfig, ConfigStatus, TestConnResult } from '../app-config/config.js';
 import type { UserInputResponse } from '../capabilities/index.js';
 import type { FileNode } from '../file/node.js';
 import type { SessionInfo } from '../session/index.js';
@@ -43,6 +43,8 @@ export type ServiceNameMismatch<S> = {
 export interface ConfigService extends ServiceDef<'config'> {
   get(): Promise<AppConfig>;
   set(config: AppConfig): Promise<void>;
+  /** 读取配置存储状态（加密可用性 / apiKey 落盘形态），供设置页提示 */
+  getStatus(): Promise<ConfigStatus>;
   testConnection(): Promise<TestConnResult>;
 }
 

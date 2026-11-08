@@ -343,6 +343,17 @@ export function createMockTransport(): Transport {
           configStore = args[0] as AppConfig;
           return { ok: true, data: null };
         }
+        if (service === 'config' && method === 'getStatus') {
+          // 浏览器 mock 没有系统安全存储，按真实降级路径展示提示
+          return {
+            ok: true,
+            data: {
+              encryptionAvailable: false,
+              apiKeyStorage: 'plaintext',
+              detail: 'mock 模式没有可用的系统安全存储，仅用于界面调试。',
+            },
+          };
+        }
         if (service === 'config' && method === 'testConnection') {
           // 地址含 "invalid" 时模拟连接失败，便于验证表单内联错误分支
           if (configStore.api.baseUrl.includes('invalid')) {

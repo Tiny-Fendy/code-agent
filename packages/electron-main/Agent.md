@@ -70,9 +70,12 @@ bootstrap()
 
 ### ConfigServiceImpl
 
-- `userData/config.json` JSON 持久化，启动时 `load()` 预载到内存缓存
+- `userData/config.json` 经 `JsonFileStore` 原子写（tmp + rename）并保留 `.bak` 损坏恢复
 - `getCached()` 同步读缓存：`ChatService.send` 同步签名需要在构造 Agent 时立刻拿到配置
 - 读取以 `DEFAULT_CONFIG` 为底做浅合并，缺字段自动补默认值
+- apiKey 经 `SecretCodec` 加密落盘（生产为 Electron `safeStorage`）：密文标记 `scheme: 'safeStorage'`，
+  加密不可用时回退 `scheme: 'plain'`；`getStatus()` 把降级 / 密文损坏显式暴露给设置页
+- 旧明文配置在首次加载时自动迁移并原地改写为密文，`.bak` 同步覆盖，不要求用户重填
 - `testConnection()` 用 `GET {baseUrl}/models` 探活（5s 超时）
 
 ### ChatServiceImpl / SessionHost
