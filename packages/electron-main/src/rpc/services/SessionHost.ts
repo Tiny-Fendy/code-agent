@@ -29,6 +29,7 @@ import {
 } from '@code-agent/agent-core';
 import type {
   SessionLike,
+  SessionMeta,
   SessionPorts,
   SessionScope,
   SessionStore,
@@ -56,13 +57,27 @@ export interface SessionCreateOptions {
 /** 会话工厂：默认创建真实内核 Session，测试可注入替身 */
 export type SessionFactory = (options: SessionCreateOptions) => Promise<SessionLike>;
 
+/** 会话恢复工厂：默认从磁盘 store 加载，测试可注入替身 */
+export type SessionLoader = (
+  sessionId: SessionId,
+  options: SessionCreateOptions,
+) => Promise<SessionLike>;
+
+/** 启动恢复失败的可观测信息（不阻塞启动，供日志与后续 UI 展示） */
+export interface RecoveryFailure {
+  /** 尝试恢复的会话；列表读取失败时为 null */
+  sessionId: SessionId | null;
+  message: string;
+}
+
 export interface SessionHostDeps {
   config: ConfigSource;
   project: ProjectSource;
   logger: Logger;
-  /** 会话存储（过渡期为内存实现，磁盘实现属 A 任务） */
+  /** 会话存储：组合根注入磁盘实现；缺省内存实现，便于单测 */
   store?: SessionStore;
   createSession?: SessionFactory;
+  loadSession?: SessionLoader;
 }
 
 /** 待决确认：完整键与决议函数 */
@@ -81,13 +96,18 @@ export class SessionHost {
   private sessionPromise: Promise<SessionLike> | null = null;
   private readonly store: SessionStore;
   private readonly createSession: SessionFactory;
+  private readonly loadSession: SessionLoader;
   private readonly pendingConfirms = new Map<string, PendingConfirm>();
+  /** 最近一次启动恢复失败；成功恢复或新建后保持上次失败记录供 UI 查询 */
+  private recoveryFailure: RecoveryFailure | null = null;
   /** ask_user 端口；由 ChatServiceImpl 构造时绑定（问答待决表在服务层） */
   private askUserHandler: UserInputCallback | null = null;
 
   constructor(private readonly deps: SessionHostDeps) {
     this.store = deps.store ?? new InMemorySessionStore();
     this.createSession = deps.createSession ?? ((options) => Session.create(options));
+    this.loadSession =
+      deps.loadSession ?? ((sessionId, options) => Session.load(sessionId, options));
   }
 
   /** 绑定用户输入端口；必须在 init 前调用，端口在会话创建时固化 */
@@ -95,9 +115,20 @@ export class SessionHost {
     this.askUserHandler = handler;
   }
 
-  /** 预热会话（组合根启动时调用，保证 send / getSession 同步可用） */
+  /**
+   * 预热会话：优先恢复最近一个未关闭会话，否则新建
+   *
+   * 恢复失败（列表不可读 / 目标会话损坏）只记录 warn 并回退新建，
+   * 不阻断应用启动；失败信息通过 `getRecoveryFailure()` 暴露。
+   */
   async init(): Promise<void> {
+    if (await this.tryRestore()) return;
     await this.ensureSession();
+  }
+
+  /** 最近一次启动恢复失败；未发生失败或已成功恢复时为 null */
+  getRecoveryFailure(): RecoveryFailure | null {
+    return this.recoveryFailure;
   }
 
   /** 开始一轮；忙锁 / closed 由内核抛错，本层不吞 */
@@ -178,9 +209,66 @@ export class SessionHost {
     return this.session;
   }
 
-  private async createFromSnapshot(): Promise<SessionLike> {
+  /**
+   * 尝试恢复最近一个未关闭会话
+   *
+   * 已关闭的会话保持只读、不自动恢复，避免启动后无法继续对话；
+   * 恢复失败只记录并返回 false，由调用方回退新建。
+   */
+  private async tryRestore(): Promise<boolean> {
+    if (this.session) return true;
+
+    let metas: SessionMeta[];
+    try {
+      metas = await this.store.list();
+    } catch (err) {
+      this.recordRecoveryFailure(null, err);
+      this.deps.logger.warn('会话列表读取失败，回退为新会话', {
+        error: errorMessage(err),
+      });
+      return false;
+    }
+
+    const candidate = [...metas]
+      .sort(
+        (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+      )
+      .filter((meta) => meta.status !== 'closed')
+      .at(-1);
+    if (!candidate) return false;
+
+    try {
+      const session = await this.loadSession(candidate.id, this.buildOptions());
+      this.session = session;
+      this.sessionPromise = null;
+      this.deps.logger.info('会话已恢复', {
+        sessionId: session.id,
+        status: session.currentStatus,
+      });
+      return true;
+    } catch (err) {
+      this.recordRecoveryFailure(candidate.id, err);
+      this.deps.logger.warn('会话恢复失败，回退为新会话', {
+        sessionId: candidate.id,
+        error: errorMessage(err),
+      });
+      return false;
+    }
+  }
+
+  private recordRecoveryFailure(sessionId: SessionId | null, err: unknown): void {
+    this.recoveryFailure = { sessionId, message: errorMessage(err) };
+  }
+
+  /**
+   * 组装内核选项
+   *
+   * 创建时 scope 来自当前配置与工作区；恢复时 `Session.load` 以持久化 meta 的 scope 为准，
+   * 这里传入的 scope 不生效，config 仍取当前配置（凭据不落盘）。
+   */
+  private buildOptions(): SessionCreateOptions {
     const appConfig = this.deps.config.getCached();
-    const agentConfig: AgentConfig = {
+    const config: AgentConfig = {
       apiKey: appConfig.api.apiKey,
       baseUrl: appConfig.api.baseUrl,
       model: appConfig.api.model,
@@ -192,10 +280,10 @@ export class SessionHost {
     const scope: SessionScope = {
       workspace,
       configSnapshot: {
-        model: agentConfig.model,
-        baseUrl: agentConfig.baseUrl,
-        temperature: agentConfig.temperature,
-        maxTokens: agentConfig.maxTokens,
+        model: config.model,
+        baseUrl: config.baseUrl,
+        temperature: config.temperature,
+        maxTokens: config.maxTokens,
       },
     };
     const ports: SessionPorts = {
@@ -207,12 +295,16 @@ export class SessionHost {
       // 未绑定回答通道时保持缺省：内核按「不支持用户交互」降级
       ...(this.askUserHandler ? { askUser: this.askUserHandler } : {}),
     };
+    return { config, scope, ports };
+  }
 
-    const session = await this.createSession({ config: agentConfig, scope, ports });
+  private async createFromSnapshot(): Promise<SessionLike> {
+    const options = this.buildOptions();
+    const session = await this.createSession(options);
     this.deps.logger.info('会话就绪', {
       sessionId: session.id,
-      workspace,
-      model: agentConfig.model,
+      workspace: options.scope.workspace,
+      model: options.config.model,
     });
     return session;
   }
@@ -248,4 +340,8 @@ export class SessionHost {
     if (!this.session) throw new Error('会话尚未初始化');
     return this.session;
   }
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }

@@ -13,6 +13,8 @@ import { ConfigServiceImpl } from './ConfigServiceImpl';
 import { FileServiceImpl } from './FileServiceImpl';
 import { SessionHost } from './SessionHost';
 import { WorkspaceState } from './WorkspaceState';
+import { JsonSessionStore } from '../../store/JsonSessionStore';
+import { StoragePaths } from '../../store/StoragePaths';
 
 export async function registerServices(
   router: RpcRouter<MainServices>,
@@ -26,7 +28,14 @@ export async function registerServices(
 
   // 会话在启动时预热：send / getSession 因此可同步返回，忙锁由内核保证。
   // ChatServiceImpl 先构造以绑定 ask_user 端口，再 init 固化到会话 ports。
-  const sessionHost = new SessionHost({ config: configService, project: workspace, logger });
+  // 存储使用 userData 下的 JSON 分区；init 会扫描并恢复最近一个未关闭会话。
+  const store = new JsonSessionStore({ paths: new StoragePaths(userDataPath) });
+  const sessionHost = new SessionHost({
+    config: configService,
+    project: workspace,
+    logger,
+    store,
+  });
   const chatService = new ChatServiceImpl(sessionHost);
   await sessionHost.init();
 

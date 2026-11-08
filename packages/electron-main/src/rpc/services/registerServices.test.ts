@@ -11,7 +11,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Logger, MainServices } from '@code-agent/contracts';
 import type { RpcRouter } from '@code-agent/rpc/main';
+import type { ChatServiceImpl } from './ChatServiceImpl';
 import type { ConfigServiceImpl } from './ConfigServiceImpl';
+import { JsonSessionStore } from '../../store/JsonSessionStore';
+import { StoragePaths } from '../../store/StoragePaths';
 
 // rpc/main 的 bindIpc 会 import electron；FileServiceImpl 也用 dialog
 vi.mock('electron', () => ({
@@ -74,5 +77,59 @@ describe('registerServices', () => {
     await expect(instances[0].get()).resolves.toMatchObject({
       api: { model: 'preloaded-model' },
     });
+  });
+
+  it('启动时从磁盘恢复最近一个未关闭会话', async () => {
+    const store = new JsonSessionStore({ paths: new StoragePaths(dir) });
+    await store.create({
+      id: 's-existing',
+      scope: {
+        workspace: '/tmp/restored-workspace',
+        configSnapshot: { model: 'restored-model' },
+      },
+      status: 'idle',
+      createdAt: 1,
+      updatedAt: 1,
+      runCount: 0,
+    });
+
+    const { router, registerAll } = createRouterStub();
+    await registerServices(router, dir, logger);
+
+    const instances = registerAll.mock.calls[0][0] as Array<{ serviceName: string }>;
+    const chat = instances.find((instance) => instance.serviceName === 'chat') as ChatServiceImpl;
+    await expect(chat.getSession()).resolves.toMatchObject({
+      sessionId: 's-existing',
+      status: 'idle',
+    });
+  });
+
+  it('已有会话损坏时回退新建，不阻断启动', async () => {
+    const paths = new StoragePaths(dir);
+    const store = new JsonSessionStore({ paths });
+    await store.create({
+      id: 's-bad',
+      scope: { workspace: '/tmp/bad', configSnapshot: {} },
+      status: 'idle',
+      createdAt: 1,
+      updatedAt: 1,
+      runCount: 0,
+    });
+    await store.appendRunHeader('s-bad', {
+      runId: 't-bad',
+      index: 1,
+      input: 'x',
+      startedAt: 2,
+    });
+    // 主文件损坏且无备份：list 读取 run 时抛 StoreCorruptError
+    await writeFile(paths.runFile('s-bad', 't-bad'), '{broken', 'utf-8');
+
+    const { router, registerAll } = createRouterStub();
+    await expect(registerServices(router, dir, logger)).resolves.toBeUndefined();
+
+    const instances = registerAll.mock.calls[0][0] as Array<{ serviceName: string }>;
+    const chat = instances.find((instance) => instance.serviceName === 'chat') as ChatServiceImpl;
+    const info = await chat.getSession();
+    expect(info.sessionId).not.toBe('s-bad');
   });
 });

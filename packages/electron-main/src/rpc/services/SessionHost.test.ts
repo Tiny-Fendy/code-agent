@@ -6,7 +6,7 @@
  * 内核状态机本身由 agent-core 的 session 测试覆盖。
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type {
   AppConfig,
   Logger,
@@ -14,7 +14,13 @@ import type {
   SessionInfo,
   SessionStatus,
 } from '@code-agent/contracts';
-import type { SessionLike, RunResult, ToolConfirmRequest } from '@code-agent/agent-core';
+import type {
+  SessionLike,
+  SessionMeta,
+  SessionStore,
+  RunResult,
+  ToolConfirmRequest,
+} from '@code-agent/agent-core';
 import { SessionHost, type SessionCreateOptions } from './SessionHost';
 
 class FakeLogger implements Logger {
@@ -46,7 +52,7 @@ const APP_CONFIG: AppConfig = {
 type Script = (session: FakeSession) => AsyncGenerator<SessionEvent, RunResult>;
 
 class FakeSession implements SessionLike {
-  readonly id = 's-fake';
+  readonly id: string;
   currentStatus: SessionStatus = 'idle';
   readonly info: SessionInfo;
   readonly messages: string[] = [];
@@ -57,7 +63,8 @@ class FakeSession implements SessionLike {
     return { runId: 'run-1', outcome: { status: 'completed', steps: 1 } };
   };
 
-  constructor(readonly options: SessionCreateOptions) {
+  constructor(readonly options: SessionCreateOptions, id = 's-fake') {
+    this.id = id;
     this.info = {
       sessionId: this.id,
       status: 'idle',
@@ -346,6 +353,125 @@ describe('SessionHost 生命周期', () => {
     await expect(host.init()).rejects.toThrow('boom');
     await expect(host.init()).resolves.toBeUndefined();
     expect(attempt).toBe(2);
+  });
+});
+
+function makeMeta(
+  id: string,
+  createdAt: number,
+  status: SessionStatus = 'idle',
+): SessionMeta {
+  return {
+    id,
+    scope: { workspace: '/tmp/project', configSnapshot: { model: 'fake-model' } },
+    status,
+    createdAt,
+    updatedAt: createdAt,
+    runCount: 0,
+  };
+}
+
+function storeWith(metas: SessionMeta[]): SessionStore {
+  return { list: async () => metas } as unknown as SessionStore;
+}
+
+function createRecoveryHarness(options: {
+  metas?: SessionMeta[];
+  listError?: Error;
+  loadError?: Error;
+}) {
+  const logger = new FakeLogger();
+  const created: FakeSession[] = [];
+  const loaded: Array<{ id: string; options: SessionCreateOptions }> = [];
+  const host = new SessionHost({
+    config: { getCached: () => structuredClone(APP_CONFIG) },
+    project: { projectPath: '/tmp/project' },
+    logger,
+    store: options.listError
+      ? ({ list: async () => { throw options.listError; } } as unknown as SessionStore)
+      : storeWith(options.metas ?? []),
+    createSession: async (sessionOptions) => {
+      const session = new FakeSession(sessionOptions);
+      created.push(session);
+      return session;
+    },
+    loadSession: async (id, sessionOptions) => {
+      loaded.push({ id, options: sessionOptions });
+      if (options.loadError) throw options.loadError;
+      return new FakeSession(sessionOptions, id);
+    },
+  });
+  return { host, logger, created, loaded };
+}
+
+describe('SessionHost 启动恢复', () => {
+  it('恢复最近一个未关闭会话，不新建', async () => {
+    const h = createRecoveryHarness({
+      metas: [
+        makeMeta('s-old', 1),
+        makeMeta('s-closed', 3, 'closed'),
+        makeMeta('s-new', 2),
+      ],
+    });
+
+    await h.host.init();
+
+    expect(h.loaded.map((entry) => entry.id)).toEqual(['s-new']);
+    expect(h.created).toHaveLength(0);
+    expect(h.host.sessionId).toBe('s-new');
+    expect(h.host.getRecoveryFailure()).toBeNull();
+    expect(
+      h.logger.logs.some((log) => log.level === 'info' && log.message === '会话已恢复'),
+    ).toBe(true);
+  });
+
+  it('全部会话已关闭：不恢复只读会话，直接新建', async () => {
+    const h = createRecoveryHarness({
+      metas: [makeMeta('s-closed', 1, 'closed')],
+    });
+
+    await h.host.init();
+
+    expect(h.loaded).toHaveLength(0);
+    expect(h.created).toHaveLength(1);
+    expect(h.host.getRecoveryFailure()).toBeNull();
+  });
+
+  it('恢复失败：回退新建，记录失败信息并输出 warn，不阻断 init', async () => {
+    const h = createRecoveryHarness({
+      metas: [makeMeta('s-broken', 1)],
+      loadError: new Error('meta 损坏'),
+    });
+
+    await expect(h.host.init()).resolves.toBeUndefined();
+
+    expect(h.created).toHaveLength(1);
+    expect(h.host.getRecoveryFailure()).toEqual({
+      sessionId: 's-broken',
+      message: 'meta 损坏',
+    });
+    expect(
+      h.logger.logs.some(
+        (log) => log.level === 'warn' && log.message === '会话恢复失败，回退为新会话',
+      ),
+    ).toBe(true);
+  });
+
+  it('会话列表读取失败：同样回退新建，失败信息不绑定具体会话', async () => {
+    const h = createRecoveryHarness({ listError: new Error('list boom') });
+
+    await expect(h.host.init()).resolves.toBeUndefined();
+
+    expect(h.created).toHaveLength(1);
+    expect(h.host.getRecoveryFailure()).toEqual({
+      sessionId: null,
+      message: 'list boom',
+    });
+    expect(
+      h.logger.logs.some(
+        (log) => log.level === 'warn' && log.message === '会话列表读取失败，回退为新会话',
+      ),
+    ).toBe(true);
   });
 });
 
