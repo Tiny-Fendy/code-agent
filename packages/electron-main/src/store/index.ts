@@ -1,0 +1,46 @@
+/**
+ * 存储地基出口
+ *
+ * 只包含可独立测试的存储原语；会话接入（JsonSessionStore / 宿主切换）属后续任务。
+ */
+
+export {
+  InvalidPathSegmentError,
+  StoreCorruptError,
+  StoreError,
+  StoreReadError,
+  StoreWriteError,
+} from './errors.js';
+export type { StoreErrorCode } from './errors.js';
+export { JsonFileStore } from './JsonFileStore.js';
+export type {
+  FileSystemLike,
+  JsonFileStoreOptions,
+  JsonReadResult,
+} from './JsonFileStore.js';
+export { StoragePaths } from './StoragePaths.js';
+export {
+  STORAGE_SCHEMA_VERSION,
+  toStoredMessages,
+} from './schema.js';
+export type {
+  ChangeSetRecord,
+  RunFile,
+  SessionMetaFile,
+  StoredDocument,
+  StoredErrorKind,
+  StoredMessage,
+  StoredRun,
+  StoredRunOutcome,
+  StoredUsage,
+  SummaryFile,
+  VerificationRecord,
+} from './schema.js';
+export {
+  DEFAULT_MIGRATIONS,
+  MigrationError,
+  baselineMigration,
+  detectSchemaVersion,
+  runMigrations,
+} from './migrations.js';
+export type { Migration, MigrationResult } from './migrations.js';
