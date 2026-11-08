@@ -15,6 +15,7 @@ import { SessionNotFoundError } from '@code-agent/agent-core';
 import { JsonFileStore } from './JsonFileStore.js';
 import type { FileSystemLike } from './JsonFileStore.js';
 import { JsonSessionStore } from './JsonSessionStore.js';
+import type { StoredErrorKind } from './schema.js';
 import { StoragePaths } from './StoragePaths.js';
 import { makeMeta, makeRecord } from './sessionStoreContract.testkit.js';
 
@@ -241,5 +242,80 @@ describe('并发与迁移', () => {
 
     const metas = await store.list();
     expect(metas.map((meta) => meta.id)).toEqual(['s1']);
+  });
+});
+
+describe('Run 扩展字段往返', () => {
+  it('finalizeRun→load 完整带回扩展字段与九类错误字段', async () => {
+    const store = new JsonSessionStore({ paths });
+    await store.create(makeMeta('s1', 1));
+
+    const kinds: StoredErrorKind[] = [
+      'auth',
+      'rate_limit',
+      'server',
+      'network',
+      'bad_request',
+      'context_limit',
+      'stream_broken',
+      'invalid_output',
+      'aborted',
+    ];
+    const base = 1_700_000_000_000;
+    const records: RunRecord[] = kinds.map((kind, i) => ({
+      ...makeRecord(),
+      runId: `run-${i + 1}`,
+      index: i + 1,
+      input: `input-${kind}`,
+      startedAt: base + i,
+      endedAt: base + i + 1,
+      model: `model-${kind}`,
+      usage: { inputTokens: 100 + i, outputTokens: 200 + i },
+      steps: 3 + i,
+      verification: {
+        status: 'passed',
+        command: 'pnpm check',
+        exitCode: 0,
+        verifiedAt: base + i + 2,
+        output: `verified-${kind}`,
+      },
+      changeSet: {
+        snapshotId: `snap-${i}`,
+        files: ['src/a.ts', 'src/b.ts'],
+      },
+      outcome: {
+        status: 'llmFailed',
+        message: `failed-${kind}`,
+        kind,
+        retryable: kind !== 'auth',
+        attempts: 2 + i,
+        hint: `hint-${kind}`,
+      },
+    }));
+
+    for (const record of records) {
+      await store.finalizeRun('s1', record);
+    }
+
+    const loaded = await store.load('s1');
+    expect(loaded.runs).toHaveLength(records.length);
+
+    for (const [i, record] of records.entries()) {
+      const run = loaded.runs.find((candidate) => candidate.runId === record.runId);
+      expect(run).toEqual(record);
+      expect(run?.model).toBe(record.model);
+      expect(run?.usage).toEqual(record.usage);
+      expect(run?.steps).toBe(record.steps);
+      expect(run?.verification).toEqual(record.verification);
+      expect(run?.changeSet).toEqual(record.changeSet);
+      expect(run?.outcome).toEqual({
+        status: 'llmFailed',
+        message: `failed-${kinds[i]}`,
+        kind: kinds[i],
+        retryable: kinds[i] !== 'auth',
+        attempts: 2 + i,
+        hint: `hint-${kinds[i]}`,
+      });
+    }
   });
 });

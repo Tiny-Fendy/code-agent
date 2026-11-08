@@ -6,7 +6,12 @@
  * 这里同时放内核与存储端口之间的数据结构（不参与 RPC 传输，可直接演化）。
  */
 
-import type { AgentEvent, ChatMessage, SendResult } from '../agent/events.js';
+import type {
+  AgentEvent,
+  ChatMessage,
+  ErrorKind,
+  SendResult,
+} from '../agent/events.js';
 
 /** 会话唯一标识（跨宿主稳定） */
 export type SessionId = string;
@@ -51,16 +56,31 @@ export interface SessionInfo {
 }
 
 /**
+ * 终局附带的错误分类字段（蓝图 4.6）
+ *
+ * v1 的落盘 schema 已预留；第四期开始产生。加载时必须原样带回，
+ * 不能因为当前分支不常用就丢弃。
+ */
+export interface RunOutcomeDetails {
+  kind?: ErrorKind;
+  retryable?: boolean;
+  attempts?: number;
+  hint?: string;
+}
+
+/**
  * Run 终局结果
  *
  * 在 SendResult 基础上补充两种与引擎无关的终局：
  * - failed：内核侧异常（非 LLM 错误）
  * - interrupted：进程崩溃后恢复时发现的未完成轮次
+ *
+ * 错误分类字段对所有终局都可携带，保证磁盘上已有的值在加载时不丢失。
  */
 export type RunOutcome =
-  | SendResult
-  | { status: 'failed'; message: string }
-  | { status: 'interrupted' };
+  | (SendResult & RunOutcomeDetails)
+  | ({ status: 'failed'; message: string } & RunOutcomeDetails)
+  | ({ status: 'interrupted' } & RunOutcomeDetails);
 
 /**
  * 会话事件：Agent 过程事件 + 会话/轮次归属
@@ -93,12 +113,40 @@ export interface RunHeader {
   startedAt: number;
 }
 
+/** Token 用量（模型返回时记录） */
+export interface RunUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+/** 验证记录（第六期落盘；命令 + 退出码是“能验”的最小证据） */
+export interface VerificationRecord {
+  status: 'passed' | 'failed' | 'not_executed';
+  command: string;
+  exitCode: number | null;
+  verifiedAt: number;
+  /** 截断后的输出片段 */
+  output?: string;
+}
+
+/** 变更集（第七期落盘；快照目录 + 涉及文件） */
+export interface ChangeSetRecord {
+  snapshotId: string;
+  files: string[];
+}
+
 /** Run 的完整记录（终局后补全） */
 export interface RunRecord extends RunHeader {
   endedAt: number;
   outcome: RunOutcome;
   /** 本轮新增的消息（不含恢复注入与压缩替换） */
   messages: ChatMessage[];
+  /** 以下字段存在时必须完整落盘并在加载时原样带回 */
+  model?: string;
+  usage?: RunUsage;
+  steps?: number;
+  verification?: VerificationRecord;
+  changeSet?: ChangeSetRecord;
 }
 
 /**

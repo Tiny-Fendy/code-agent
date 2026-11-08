@@ -24,8 +24,8 @@
 | `JsonSessionStore` 实现 `SessionStore` 全部方法 | 完成 | [JsonSessionStore.ts](../../../src/store/JsonSessionStore.ts)；`sessionStoreContract.testkit.ts` 对内存/JSON 两套实现各跑一遍；另有 8 项 JSON 特有测试 |
 | `ConfigServiceImpl` 迁移 + safeStorage 加密/回退/状态 | 完成 | [ConfigServiceImpl.ts](../../../src/rpc/services/ConfigServiceImpl.ts)、[ElectronSecretCodec.ts](../../../src/store/ElectronSecretCodec.ts)；15 项测试覆盖旧明文接管、加密不可用回退、密文损坏、加密失败不回退明文 |
 | `SessionHost` 切换 JSON store + 启动恢复 + 新建入口 + 关闭只读 | 完成 | [SessionHost.ts](../../../src/rpc/services/SessionHost.ts)；[SessionHost.test.ts](../../../src/rpc/services/SessionHost.test.ts)「恢复最近一个未关闭会话」「全部会话已关闭：直接新建」「newSession...」 |
-| Web 历史列表、只读流水、新建会话、恢复失败提示 | 完成（浏览器实测；store 无单测） | [SessionHistoryDrawer.tsx](../../../../web/src/presentation/components/History/SessionHistoryDrawer.tsx)、[sessionHistoryStore.ts](../../../../web/src/presentation/store/sessionHistoryStore.ts)、[TopBar](../../../../web/src/presentation/components/TopBar/index.tsx)；浏览器 4 项实测通过；[ChatSessionService.test.ts](../../../../web/src/application/ChatSessionService.test.ts)「newSession...」 |
-| Schema 一次定全（Run 字段 / 稳定 id / 九类 outcome 字段） | 部分完成 | [schema.ts](../../../src/store/schema.ts) 字段齐全；但 `finalizeRun` 未写入 `model/usage/steps/verification/changeSet`，`toRunOutcome` 加载时丢弃扩展字段，见偏差清单 D3 |
+| Web 历史列表、只读流水、新建会话、恢复失败提示 | 完成 | [SessionHistoryDrawer.tsx](../../../../web/src/presentation/components/History/SessionHistoryDrawer.tsx)、[sessionHistoryStore.ts](../../../../web/src/presentation/store/sessionHistoryStore.ts)、[TopBar](../../../../web/src/presentation/components/TopBar/index.tsx)；浏览器 4 项实测 + [sessionHistoryStore.test.ts](../../../../web/src/presentation/store/sessionHistoryStore.test.ts) 8 项；[ChatSessionService.test.ts](../../../../web/src/application/ChatSessionService.test.ts)「newSession...」 |
+| Schema 一次定全（Run 字段 / 稳定 id / 九类 outcome 字段） | 完成 | [schema.ts](../../../src/store/schema.ts) 字段齐全；`finalizeRun` / `toRunRecord` / `toRunOutcome` 已完整往返；`JsonSessionStore.test.ts`「finalizeRun→load 完整带回扩展字段与九类错误字段」逐字段断言 |
 | 存储设计文档 | 完成 | [storage.md](../../systems/storage.md) §1–§9，含 §6 中断取舍、§8.4 明文残留核查；本次补 §10 变更记录 |
 
 ### 1.2 结束判定
@@ -44,10 +44,10 @@
 
 | 后续期次 | 前提核对 | 结论 |
 | --- | --- | --- |
-| 第四期 B | `Run.outcome` 九类字段已预留（`schema.ts`）；`messages` 稳定 id 为 `<runId>:m<序号>`；中断收口只返回 `interrupted`，不改 schema；error 翻译仍在 provider 层，本期未改变分类位置 | 成立；第四期需在 `toRunOutcome` 补扩展字段透传（加法，无 migration） |
+| 第四期 B | `Run.outcome` 九类字段已预留（`schema.ts`）；`messages` 稳定 id 为 `<runId>:m<序号>`；中断收口只返回 `interrupted`，不改 schema；error 翻译仍在 provider 层，本期未改变分类位置；`toRunOutcome` 已保留 `kind/retryable/attempts/hint` | 成立；第四期只需写入分类值，不需要再补透传 |
 | 第五期 C | `Tool` 接口与 `ToolManager.register/getDefinitions` 可继续扩展元数据；`PathGuard` 仍是文件工具的唯一入口；代码中无 `.agent/` 特殊放行 | 无偏差；`.agent/` 保护本身是第五期交付物 |
-| 第六期 验证 | `Run.verification` 字段在落盘 schema 中已预留；`SessionScope` 当前只有 `workspace/configSnapshot`，尚无 `projectMemory`；`.agent/` 尚未由宿主写入 | 偏差 D4：`projectMemory` 未预留，但为可选字段加法，不触发 migration；`.agent/` 属第五/六期交付 |
-| 第七期 审阅 | `sessions/<id>/snapshots/` 目录已创建；`Run.changeSet` 字段已在 schema；写工具尚无 `SnapshotPort` 注入缝；保留策略尚未写入文档 | 偏差 D2/D6：端口与保留策略需在第七期首任务补；目录已就绪 |
+| 第六期 验证 | `Run.verification` 已在 schema 并具备完整往返；`SessionScope` 当前只有 `workspace/configSnapshot`，尚无 `projectMemory`；`.agent/` 尚未由宿主写入 | 偏差 D4：`projectMemory` 未预留，但为可选字段加法，不触发 migration；`.agent/` 属第五/六期交付 |
+| 第七期 审阅 | `sessions/<id>/snapshots/` 目录已创建；`Run.changeSet` 已在 schema 并具备完整往返；写工具尚无 `SnapshotPort` 注入缝；保留策略尚未写入文档 | 偏差 D2/D6：端口与保留策略需在第七期首任务补；目录与字段已就绪 |
 | 第八期 评测 | 错误分类依赖第四期完成；验证命令依赖第六期；快照/diff 依赖第七期；性能指标口径本期未改动 | 无第三期偏差；第四期完成后复审错误分类稳定性，第八期前确认三项指标口径 |
 | 第九期（条件） | `permissions.json` 分区已建，当前无写入方；`version` 尚未定义；confirm 端口是可替换函数；`ToolConfirmRequest` 携带工具名 | 偏差 D5：`version` 随第九期首次写入定义；confirm 端口与工具名匹配可行 |
 
@@ -57,7 +57,7 @@
 | --- | --- | --- | --- | --- |
 | D1 | 本期未建主 change 包 | 复审 / 流程 | 本记录承载复审结论；后续期开工前建包 | 已完成（本文件） |
 | D2 | 写工具尚无 `SnapshotPort` 注入缝 | 第七期 | 第七期首任务增加端口与 `ToolContext` 注入；不改落盘 schema | 第七期 T1 |
-| D3 | `RunRecord` 未携带 `model/usage/steps/verification/changeSet`；`toRunOutcome` 丢弃 `kind/retryable/attempts/hint` | 第四 / 六 / 七期 | 各期以可选字段加法透传；落盘 schema 已就绪，无 migration | 第四期（outcome）、第六期（verification）、第七期（changeSet） |
+| D3 | `RunRecord` 曾未携带 `model/usage/steps/verification/changeSet`，`toRunOutcome` 曾丢弃 `kind/retryable/attempts/hint` | 无（已关闭） | 已补齐 `finalizeRun` 写入、`toRunRecord` 加载与 `toRunOutcome` 分类字段往返；`JsonSessionStore.test.ts` 覆盖九类 kind | 已完成 |
 | D4 | `SessionScope.projectMemory` 未预留 | 第六期 | 第六期加可选字段，由宿主读取 `AGENTS.md` 注入；无 migration | 第六期 T1 |
 | D5 | `permissions.json` 尚无 `version` | 第九期（条件） | 第九期首次写入时定义文件 schema 与版本；分区已存在 | 第九期 T1 |
 | D6 | 快照保留策略未写入文档 | 第七期 | 第七期开工时把「最近 3 个 Run、启动补清理、清理失败只记日志」写入 `storage.md` | 第七期 T1 |
@@ -89,14 +89,14 @@
 
 - `pnpm check` 通过；无 `.skip` / `.only`；依赖边界六规则随 check 执行。
 - 遗留风险：
-  - Web `sessionHistoryStore` 只有浏览器实测，没有 store 单测；建议第四期补一条列表/选中/新建的状态测试。
   - 配置路径没有集中 redact 工具；当前无日志输出，若后续新增配置日志，必须先加脱敏。
-  - D2–D5 都是「schema 已就绪、运行时透传待接」的加法项，进入对应期次时必须先补，不能直接消费字段。
+  - D2/D4/D5 是「schema 已就绪、运行时注入/字段待接」的加法项，进入对应期次时必须先补，不能直接消费字段。
+- 本轮补强：`sessionHistoryStore.test.ts` 8 项覆盖加载、选中、流水保留、新建会话、并发成功/失败过期响应防覆盖。
 
 ## 7. 复审
 
 - 日期：2026-11-08
-- 结论：**通过**。本期交付物与结束判定均有代码/测试证据；偏差均有处置与落点，无 `open`；
-  `systems/` 与记录已双同步。第四期未开工，待后续指令。
+- 结论：**通过**。本期交付物与结束判定均有代码/测试证据；D3 已关闭，Web store 单测已补；
+  其余偏差均有处置与落点，无 `open`；`systems/` 与记录已双同步。第四期未开工，待后续指令。
 - 证据：`pnpm check` 全绿；`78d6d5f`（配置迁移与加密）、`f4cb98f`（明文残留核查）、
-  `3c56abd`（Web 历史会话）；D8 修正提交见后续 commit。
+  `3c56abd`（Web 历史会话）；本轮修正（Run 往返 + store 单测）见 git log 最近一笔。

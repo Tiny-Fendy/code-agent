@@ -9,11 +9,15 @@
  */
 
 import type {
+  ChangeSetRecord as CoreChangeSetRecord,
   ChatMessage,
+  ErrorKind,
   RunOutcome,
+  RunUsage,
   SessionMeta,
   SummaryRecord,
   ToolCall,
+  VerificationRecord as CoreVerificationRecord,
 } from '@code-agent/agent-core';
 
 export const STORAGE_SCHEMA_VERSION = 1;
@@ -24,16 +28,7 @@ export interface StoredDocument {
 }
 
 /** 蓝图 4.6 的九类错误；第四期开始产生，v1 schema 先留位 */
-export type StoredErrorKind =
-  | 'auth'
-  | 'rate_limit'
-  | 'server'
-  | 'network'
-  | 'bad_request'
-  | 'context_limit'
-  | 'stream_broken'
-  | 'invalid_output'
-  | 'aborted';
+export type StoredErrorKind = ErrorKind;
 
 /** 持久化消息：在 ChatMessage 基础上补稳定 id */
 export interface StoredMessage {
@@ -60,26 +55,13 @@ export interface StoredRunOutcome {
 }
 
 /** 验证记录（第六期落盘；命令 + 退出码是"能验"的最小证据） */
-export interface VerificationRecord {
-  status: 'passed' | 'failed' | 'not_executed';
-  command: string;
-  exitCode: number | null;
-  verifiedAt: number;
-  /** 截断后的输出片段 */
-  output?: string;
-}
+export type VerificationRecord = CoreVerificationRecord;
 
 /** 变更集（第七期落盘；快照目录 + 涉及文件） */
-export interface ChangeSetRecord {
-  snapshotId: string;
-  files: string[];
-}
+export type ChangeSetRecord = CoreChangeSetRecord;
 
 /** Token 用量（模型返回时记录） */
-export interface StoredUsage {
-  inputTokens: number;
-  outputTokens: number;
-}
+export type StoredUsage = RunUsage;
 
 /**
  * 落盘 Run

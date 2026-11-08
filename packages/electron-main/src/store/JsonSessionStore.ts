@@ -22,6 +22,7 @@ import type {
   ChatMessage,
   LoadedSession,
   RunHeader,
+  RunOutcomeDetails,
   RunRecord,
   SessionId,
   SessionMeta,
@@ -77,28 +78,50 @@ function toChatMessage(message: StoredMessage): ChatMessage {
   return result;
 }
 
+/** 只带回磁盘上真实存在的错误分类字段，避免凭空造出 undefined 键 */
+function toOutcomeDetails(outcome: StoredRunOutcome): RunOutcomeDetails {
+  const details: RunOutcomeDetails = {};
+  if (outcome.kind !== undefined) details.kind = outcome.kind;
+  if (outcome.retryable !== undefined) details.retryable = outcome.retryable;
+  if (outcome.attempts !== undefined) details.attempts = outcome.attempts;
+  if (outcome.hint !== undefined) details.hint = outcome.hint;
+  return details;
+}
+
 /** 持久化 outcome → 运行时联合类型（补齐各分支必填字段） */
 function toRunOutcome(outcome: StoredRunOutcome): RunRecord['outcome'] {
+  const details = toOutcomeDetails(outcome);
   switch (outcome.status) {
     case 'completed':
-      return { status: 'completed', steps: outcome.steps ?? 0 };
+      return { ...details, status: 'completed', steps: outcome.steps ?? 0 };
     case 'finished':
       return {
+        ...details,
         status: 'finished',
         steps: outcome.steps ?? 0,
         summary: outcome.summary ?? '',
       };
     case 'maxSteps':
-      return { status: 'maxSteps', steps: outcome.steps ?? 0 };
+      return { ...details, status: 'maxSteps', steps: outcome.steps ?? 0 };
     case 'llmFailed':
-      return { status: 'llmFailed', message: outcome.message ?? '' };
+      return { ...details, status: 'llmFailed', message: outcome.message ?? '' };
     case 'aborted':
-      return { status: 'aborted' };
+      return { ...details, status: 'aborted' };
     case 'failed':
-      return { status: 'failed', message: outcome.message ?? '' };
+      return { ...details, status: 'failed', message: outcome.message ?? '' };
     case 'interrupted':
-      return { status: 'interrupted' };
+      return { ...details, status: 'interrupted' };
   }
+}
+
+/** 带回磁盘上真实存在的 Run 扩展字段 */
+function withRunExtras(record: RunRecord, file: RunFile): RunRecord {
+  if (file.model !== undefined) record.model = file.model;
+  if (file.usage !== undefined) record.usage = file.usage;
+  if (file.steps !== undefined) record.steps = file.steps;
+  if (file.verification !== undefined) record.verification = file.verification;
+  if (file.changeSet !== undefined) record.changeSet = file.changeSet;
+  return record;
 }
 
 /** 持久化 Run → 运行时记录；缺 outcome/endedAt 表示写前中断 */
@@ -110,19 +133,19 @@ function toRunRecord(file: RunFile): RunRecord {
     startedAt: file.startedAt,
   };
   if (!file.outcome || typeof file.endedAt !== 'number') {
-    return {
+    return withRunExtras({
       ...base,
       endedAt: file.startedAt,
       outcome: { status: 'interrupted' },
       messages: [],
-    };
+    }, file);
   }
-  return {
+  return withRunExtras({
     ...base,
     endedAt: file.endedAt,
     outcome: toRunOutcome(file.outcome),
     messages: file.messages.map(toChatMessage),
-  };
+  }, file);
 }
 
 function toMeta(file: SessionMetaFile): SessionMeta {
@@ -200,6 +223,13 @@ export class JsonSessionStore implements SessionStore {
         input: record.input,
         messages: toStoredMessages(record.runId, record.messages),
         outcome: record.outcome,
+        ...(record.model !== undefined ? { model: record.model } : {}),
+        ...(record.usage !== undefined ? { usage: record.usage } : {}),
+        ...(record.steps !== undefined ? { steps: record.steps } : {}),
+        ...(record.verification !== undefined
+          ? { verification: record.verification }
+          : {}),
+        ...(record.changeSet !== undefined ? { changeSet: record.changeSet } : {}),
         startedAt: record.startedAt,
         endedAt: record.endedAt,
       };

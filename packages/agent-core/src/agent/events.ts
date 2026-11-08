@@ -56,6 +56,22 @@ export type AgentEvent =
   | { type: 'context_compact'; data: { before: number; after: number } };
 
 /**
+ * LLM 失败的九类错误（蓝图 4.6）
+ *
+ * 由 provider 层翻译，Agent 层决定是否重试；v1 存储 schema 已按此留位。
+ */
+export type ErrorKind =
+  | 'auth'
+  | 'rate_limit'
+  | 'server'
+  | 'network'
+  | 'bad_request'
+  | 'context_limit'
+  | 'stream_broken'
+  | 'invalid_output'
+  | 'aborted';
+
+/**
  * Agent 任务终局结果（Agent.run 的生成器返回值）
  *
  * 穷尽五个退出点，全部字段为基础类型，可结构化克隆：
@@ -69,7 +85,15 @@ export type AgentEvent =
 export type SendResult =
   | { status: 'completed'; steps: number }
   | { status: 'finished'; steps: number; summary: string }
-  | { status: 'llmFailed'; message: string }
+  | {
+      status: 'llmFailed';
+      message: string;
+      /** 以下字段第四期开始产生；存在时必须完整往返，不得在加载时丢弃 */
+      kind?: ErrorKind;
+      retryable?: boolean;
+      attempts?: number;
+      hint?: string;
+    }
   | { status: 'maxSteps'; steps: number }
   | { status: 'aborted' };
 
