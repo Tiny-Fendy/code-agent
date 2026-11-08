@@ -9,7 +9,7 @@ import { describe, it, expect } from 'vitest';
 import type { SessionPorts } from './ports.js';
 import type { Session } from './Session.js';
 import { SessionBusyError, SessionClosedError } from './errors.js';
-import { FakeProvider, collect, createHarness, textScript, toolThenTextScript } from './session.testkit.js';
+import { FakeProvider, collect, createHarness, textScript, toolThenTextScript } from '../../testkit/session.js';
 import { LLMEventType } from '../llm/LLMProvider.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

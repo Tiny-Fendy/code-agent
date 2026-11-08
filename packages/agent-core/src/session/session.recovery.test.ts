@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { FakeProvider, collect, createHarness, makeConfig, makeScope, textScript } from './session.testkit.js';
+import { FakeProvider, collect, createHarness, makeConfig, makeScope, textScript } from '../../testkit/session.js';
 import { Session } from './Session.js';
 import { InMemorySessionStore } from './stores/InMemorySessionStore.js';
 import { createSequentialIdFactory } from './ids.js';

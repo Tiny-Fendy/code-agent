@@ -1,20 +1,30 @@
 /**
- * Session 单测夹具
+ * Session 单测夹具（独立 testkit 目录，不随内核产物发布）
  *
  * 提供：可控时钟、递增 ID、内存 store、确认桩，以及把假 LLM 注入 Session 内部 Agent 的助手。
  */
 
 import { vi } from 'vitest';
-import type { AgentConfig, AgentEvent, SessionEvent, SessionId, SessionStatus } from '../types.js';
-import { Agent } from '../agent/Agent.js';
-import { LLMProvider, LLMEventType } from '../llm/LLMProvider.js';
-import type { ChatCompletionParams, LLMEvent, LLMRequest } from '../llm/LLMProvider.js';
-import { NullLogger } from '../logging/NullLogger.js';
-import { createSequentialIdFactory } from './ids.js';
-import type { Clock, SessionPorts } from './ports.js';
-import { Session } from './Session.js';
-import { InMemorySessionStore } from './stores/InMemorySessionStore.js';
-import type { SessionScope, RunResult } from './types.js';
+import type {
+  AgentConfig,
+  AgentEvent,
+  SessionEvent,
+  SessionId,
+  SessionStatus,
+} from '../src/types.js';
+import { Agent } from '../src/agent/Agent.js';
+import { LLMProvider, LLMEventType } from '../src/llm/LLMProvider.js';
+import type {
+  ChatCompletionParams,
+  LLMEvent,
+  LLMRequest,
+} from '../src/llm/LLMProvider.js';
+import { NullLogger } from '../src/logging/NullLogger.js';
+import { createSequentialIdFactory } from '../src/session/ids.js';
+import type { Clock, SessionPorts } from '../src/session/ports.js';
+import { Session } from '../src/session/Session.js';
+import { InMemorySessionStore } from '../src/session/stores/InMemorySessionStore.js';
+import type { SessionScope, RunResult } from '../src/session/types.js';
 
 /** 按调用序号返回脚本的假 LLM */
 export class FakeProvider extends LLMProvider {
@@ -66,7 +76,6 @@ export function toolThenTextScript(content = '已拒绝，继续', toolCallId = 
     };
   };
 }
-
 
 export function collect(gen: AsyncGenerator<SessionEvent, RunResult>) {
   return collectEvents(gen);

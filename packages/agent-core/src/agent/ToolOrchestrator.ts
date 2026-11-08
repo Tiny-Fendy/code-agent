@@ -1,0 +1,198 @@
+/**
+ * 工具编排器：确认 → 开始 → 执行 → 结果 → 观察回灌 → finish 检测
+ *
+ * 中断语义也收敛在这里：未执行的 tool_call 必须补齐 tool 消息，
+ * 否则 OpenAI 协议下同一会话的下一轮请求会因为缺少配对而失败。
+ */
+
+import type {
+  AgentEvent,
+  ChatMessage,
+  Logger,
+  SendResult,
+  ToolCall,
+  ToolContext,
+  ToolResult,
+} from '../types.js';
+import type { ContextManager } from '../context/ContextManager.js';
+import type { ToolManager } from '../tools/ToolManager.js';
+import { ABORTED, raceAbort } from '../tools/support/abort.js';
+import { ToolEventBuilder } from './ToolEventBuilder.js';
+
+/** 用户拒绝执行工具时回灌给 LLM 的结果 */
+const DENIED_RESULT: ToolResult = {
+  success: false,
+  content: '',
+  error: '用户拒绝了本次工具调用',
+};
+
+/**
+ * 任务中断时未执行工具的结果
+ *
+ * 与 DENIED_RESULT（用户拒绝）区分：中断是任务终止，不会有下一轮思考，
+ * 文案不得让模型误以为可以调整策略重试。
+ */
+const ABORTED_RESULT: ToolResult = {
+  success: false,
+  content: '',
+  error: '任务已中断，工具未执行',
+};
+
+export interface ToolOrchestratorDeps {
+  toolManager: ToolManager;
+  contextManager: ContextManager;
+  logger: Logger;
+  isAborted(): boolean;
+  /** 当前 run 的取消信号（确认 / ask_user 门控等待用） */
+  getSignal(): AbortSignal | undefined;
+  /** 高危工具确认回调；未注入时一律拒绝 */
+  onConfirm?: (toolCall: ToolCall) => Promise<boolean>;
+  /** 执行工具时需要的宿主上下文 */
+  getToolContext(): ToolContext;
+}
+
+export class ToolOrchestrator {
+  constructor(private readonly deps: ToolOrchestratorDeps) {}
+
+  /**
+   * 执行单个工具调用的完整生命周期
+   *
+   * 返回 null 表示继续循环；返回 SendResult 表示任务结束（finished）。
+   */
+  async *execute(
+    toolCall: ToolCall,
+    step: number,
+    answered: Set<string>,
+  ): AsyncGenerator<AgentEvent, SendResult | null, unknown> {
+    const { toolManager, contextManager, logger } = this.deps;
+    const eventBuilder = new ToolEventBuilder(toolCall);
+
+    // 高危工具：先请求用户确认，拒绝则跳过执行（仍需回灌 tool 消息，协议要求每个 tool_call 都有响应）
+    if (toolManager.requiresConfirmation(toolCall.name)) {
+      yield eventBuilder.confirm();
+      logger.info('确认请求', { tool: toolCall.name });
+
+      const confirmStartAt = Date.now();
+      let approved = false;
+      if (!this.deps.onConfirm) {
+        // 安全默认：确认能力缺失时一律拒绝，绝不静默放行
+        logger.warn('确认回调缺失，按拒绝处理', { tool: toolCall.name });
+      } else {
+        try {
+          // 与 run 级取消信号 race：中止时立即收口，不依赖宿主把回调 settle 掉
+          const decision = await raceAbort(
+            this.deps.onConfirm(toolCall),
+            this.deps.getSignal(),
+          );
+          if (decision === ABORTED) {
+            logger.info('确认等待被中断', {
+              tool: toolCall.name,
+              durationMs: Date.now() - confirmStartAt,
+            });
+            return null;
+          }
+          approved = decision;
+        } catch {
+          logger.warn('确认回调异常，按拒绝处理', { tool: toolCall.name });
+          approved = false;
+        }
+      }
+      if (this.deps.isAborted()) {
+        return null;
+      }
+
+      if (!approved) {
+        logger.warn('确认拒绝', {
+          tool: toolCall.name,
+          durationMs: Date.now() - confirmStartAt,
+        });
+        yield eventBuilder.result(DENIED_RESULT);
+        contextManager.addMessage({
+          role: 'tool',
+          content: `Error: ${DENIED_RESULT.error}`,
+          toolCallId: toolCall.id,
+          name: toolCall.name,
+        });
+        answered.add(toolCall.id);
+        return null;
+      }
+      logger.info('确认通过', {
+        tool: toolCall.name,
+        durationMs: Date.now() - confirmStartAt,
+      });
+    }
+
+    // 通知：开始执行工具
+    yield eventBuilder.start();
+
+    // 执行工具
+    const executeStartAt = Date.now();
+    const result = await toolManager.execute(toolCall.name, toolCall.arguments, {
+      ...this.deps.getToolContext(),
+      toolCallId: toolCall.id,
+    });
+    logger.info('工具执行完成', {
+      tool: toolCall.name,
+      success: result.success,
+      durationMs: Date.now() - executeStartAt,
+    });
+
+    // 通知：工具执行完成
+    yield eventBuilder.result(result);
+
+    // ---- 观察阶段：把工具结果回灌到上下文 ----
+    contextManager.addMessage({
+      role: 'tool',
+      content: result.success ? result.content : `Error: ${result.error}`,
+      toolCallId: toolCall.id,
+      name: toolCall.name,
+    });
+    answered.add(toolCall.id);
+
+    // ---- finish 检测：LLM 主动结束任务，不再进入下一轮 ----
+    if (toolCall.name === 'finish' && result.success) {
+      logger.info('finish 命中', { summary: result.content });
+      return { status: 'finished', steps: step, summary: result.content };
+    }
+
+    return null;
+  }
+
+  /**
+   * 中断收尾：为未回灌结果的 tool_call 补齐中断消息
+   *
+   * OpenAI 协议要求 assistant 声明的每个 tool_call 都有对应 tool 消息，
+   * 中断若直接退出会留下缺口，导致同一会话的下一轮请求被拒；
+   * 补齐后历史合法，宿主无需重建 Agent。
+   */
+  async *backfillAborted(
+    toolCalls: ToolCall[],
+    answered?: Set<string>,
+  ): AsyncGenerator<AgentEvent, void, unknown> {
+    for (const toolCall of toolCalls) {
+      if (answered?.has(toolCall.id)) {
+        continue;
+      }
+      yield new ToolEventBuilder(toolCall).result(ABORTED_RESULT);
+      this.deps.contextManager.addMessage({
+        role: 'tool',
+        content: `Error: ${ABORTED_RESULT.error}`,
+        toolCallId: toolCall.id,
+        name: toolCall.name,
+      });
+    }
+  }
+}
+
+/** 供循环层复用的观察消息构造（保持与工具结果回灌同构） */
+export function buildToolObservation(
+  toolCall: ToolCall,
+  result: ToolResult,
+): ChatMessage {
+  return {
+    role: 'tool',
+    content: result.success ? result.content : `Error: ${result.error}`,
+    toolCallId: toolCall.id,
+    name: toolCall.name,
+  };
+}

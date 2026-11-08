@@ -13,7 +13,7 @@
     }
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/**/*.test.ts", "src/**/*.testkit.ts"],
+  "exclude": ["src/**/*.test.ts"],
   "references": [
     { "path": "../../libs/fetch-sse-client" }
   ]

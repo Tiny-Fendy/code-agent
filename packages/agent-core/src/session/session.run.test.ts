@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { FakeProvider, collect, createHarness } from './session.testkit.js';
+import { FakeProvider, collect, createHarness } from '../../testkit/session.js';
 import { LLMEventType } from '../llm/LLMProvider.js';
 
 describe('Session Run 编排', () => {
