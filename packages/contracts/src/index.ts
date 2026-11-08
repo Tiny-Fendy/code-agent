@@ -24,6 +24,9 @@ export * from './session/index.js';
 export * from './app-config/config.js';
 export * from './file/node.js';
 
+// 错误契约（错误码三层归属 + 跨进程 WireError）
+export * from './errors/index.js';
+
 // RPC 服务契约（协议机制类型由 @code-agent/rpc 提供，此处不再 re-export）
 export * from './rpc/contract.js';
 

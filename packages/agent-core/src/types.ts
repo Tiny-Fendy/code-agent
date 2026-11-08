@@ -10,3 +10,4 @@ export type * from './tools/types.js';
 export type * from './agent/events.js';
 export type * from './agent/config.js';
 export type * from './session/types.js';
+export type * from './errors/codes.js';

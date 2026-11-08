@@ -15,6 +15,7 @@ import type {
   SessionEvent,
   SessionInfo,
   RunOutcome,
+  TerminalErrorCode,
 } from '@code-agent/contracts';
 import type { RpcStream } from '@code-agent/rpc/protocol';
 import { createRpcStream } from '@code-agent/rpc/main';
@@ -23,8 +24,8 @@ import type { RunResult } from '@code-agent/agent-core';
 import type { SessionHost } from './SessionHost';
 
 /** 业务错误码（服务前缀命名，见 systems/rpc-communication.md §5） */
-const CHAT_ERROR_BUSY = 'chat.BUSY';
-const CHAT_ERROR_CLOSED = 'chat.CLOSED';
+const CHAT_ERROR_BUSY: TerminalErrorCode = 'chat.BUSY';
+const CHAT_ERROR_CLOSED: TerminalErrorCode = 'chat.CLOSED';
 
 /** 内核终局 → 契约终局（failed / interrupted 在 RPC 面归并到既有五态） */
 function toSendResult(outcome: RunOutcome): SendResult {
@@ -86,7 +87,7 @@ export class ChatServiceImpl implements ChatService {
     return toSendResult(next.value.outcome);
   }
 
-  private failedStream(code: string, message: string): RpcStream<AgentEvent, SendResult> {
+  private failedStream(code: TerminalErrorCode, message: string): RpcStream<AgentEvent, SendResult> {
     const failed = createRpcStream<AgentEvent, SendResult>();
     failed.error({ code, message });
     return failed;

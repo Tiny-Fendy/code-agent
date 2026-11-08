@@ -56,6 +56,15 @@ describe('PathGuard', () => {
     expect(notExist).toBe(join(guard.getProjectRoot(), 'deep', 'new.txt'));
   });
 
+  it('错误带稳定 code 字段', async () => {
+    await expect(guard.resolveAndValidate('.git/config')).rejects.toMatchObject({
+      code: 'path_git_denied',
+    });
+    await expect(guard.resolveAndValidate('../x')).rejects.toMatchObject({
+      code: 'path_out_of_root',
+    });
+  });
+
   it('指向项目外的符号链接被拒', () =>
     expectError(guard.resolveAndValidate('symlinks/out'), '符号链接指向项目外'));
 

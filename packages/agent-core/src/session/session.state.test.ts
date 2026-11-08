@@ -34,7 +34,14 @@ describe('Session 状态机', () => {
     h.useProvider(session, new FakeProvider(textScript('完成')));
 
     const gen = session.startRun('第一轮');
-    expect(() => session.startRun('第二轮')).toThrow(SessionBusyError);
+    let busy: unknown;
+    try {
+      session.startRun('第二轮');
+    } catch (err) {
+      busy = err;
+    }
+    expect(busy).toBeInstanceOf(SessionBusyError);
+    expect(busy).toMatchObject({ code: 'session_busy' });
 
     // 中断半开的轮次，避免测试悬挂
     session.abort();
@@ -53,7 +60,14 @@ describe('Session 状态机', () => {
     await session.close();
     expect(session.currentStatus).toBe('closed');
 
-    expect(() => session.startRun('关闭之后')).toThrow(SessionClosedError);
+    let closed: unknown;
+    try {
+      session.startRun('关闭之后');
+    } catch (err) {
+      closed = err;
+    }
+    expect(closed).toBeInstanceOf(SessionClosedError);
+    expect(closed).toMatchObject({ code: 'session_closed' });
   });
 
   it('abort 只终止当前轮，结束后回 idle 并可继续下一轮', async () => {

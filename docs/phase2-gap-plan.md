@@ -37,7 +37,7 @@
 | G06 ✅ | 代码仍是 `Turn`（`TurnId` / `turns/` / `startTurn`），蓝图已定名 `Run` | A 期若按 `turns/` 落盘，之后改名要做 migration | 已完成：`Turn*` → `Run*`，含 `RunId` / `startRun` / `nextRunId` / `toRunOutcome` | 蓝图 §8、基线 §3.2 | **是** |
 | G07 ✅ | `agent-core` 曾依赖 `@code-agent/contracts`（25 个文件，全是 `import type`） | 违反 §1.7；阻塞 contracts schema-first | 已完成：内核自持全部词汇（capabilities / tools / agent-events / AgentConfig / session），contracts 改为类型 re-export，依赖与构建顺序反转 | 基线 §1.7 §2.7 | 否 |
 
-> G04 / G05 / G06 / G07 / G08 已完成并验证：全量 616 测试通过（agent-core 271 / electron-main 72 / rpc 93 / sse 110 / web 70），
+> G04 / G05 / G06 / G07 / G08 / G09 已完成并验证：全量 617 测试通过（agent-core 272 / electron-main 72 / rpc 93 / sse 110 / web 70），
 > 五个包 typecheck 通过，`build:packages` 与新构建顺序（rpc → sse → agent-core → contracts）通过；
 > contracts 产物无 agent-core 运行时导入（仅注释提及）。
 
@@ -46,7 +46,7 @@
 | ID | 缺口 | 影响 | 动作 | 来源 | 阻塞启动 |
 |----|------|------|------|------|----------|
 | G08 ✅ | `PathGuard` 曾直接 import `node:fs` 做 `realpath` | 违反"零宿主依赖"，是边界脚本第一个报错点 | 已完成：`RealPathPort` 注入，PathGuard 不碰 fs，Node 适配器隔离在 `support/realPathPort.ts` | 基线 §8.2 | 否 |
-| G09 | 错误类只有 `name`，无稳定 `code`；`WireError` 不存在 | 契约缺口，RPC 错误分支会越铺越散 | 内核错误码 + contracts 汇总 `ErrorCode` + `WireError` | 基线 §4.2–4.4 | 否 |
+| G09 ✅ | 错误类只有 `name`，无稳定 `code`；`WireError` 不存在 | 契约缺口，RPC 错误分支会越铺越散 | 已完成：内核码 `src/errors/codes.ts`，contracts 汇总 `ErrorCode` 并定义 `WireError`；现有会话/路径错误类带稳定 `code`，已用码未改 | 基线 §4.2–4.4 | 否 |
 | G10 ✅ | 无统一检查入口、无依赖边界检查 | 第 1 章约束全靠自觉 | 已完成：`pnpm check`（typecheck + 全仓 test + `scripts/check-boundaries.mjs` 六条规则），并做负向验证确认能拦截违规 | 基线 §6.2 §6.3 | 否 |
 
 G10 必须排在 G04 / G07 / G08 之后，否则闸门一上线就是红的。

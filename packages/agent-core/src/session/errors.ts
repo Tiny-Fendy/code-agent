@@ -9,6 +9,8 @@ import type { SessionId, SessionStatus } from '../types.js';
 
 /** 非 idle 状态下尝试开始新 Run */
 export class SessionBusyError extends Error {
+  readonly code = 'session_busy' as const;
+
   constructor(
     readonly sessionId: SessionId,
     readonly status: SessionStatus,
@@ -20,6 +22,8 @@ export class SessionBusyError extends Error {
 
 /** 会话已关闭（终态，只读） */
 export class SessionClosedError extends Error {
+  readonly code = 'session_closed' as const;
+
   constructor(readonly sessionId: SessionId) {
     super(`会话 ${sessionId} 已关闭，不能继续写入`);
     this.name = 'SessionClosedError';
@@ -28,6 +32,8 @@ export class SessionClosedError extends Error {
 
 /** 加载时找不到对应会话 */
 export class SessionNotFoundError extends Error {
+  readonly code = 'session_not_found' as const;
+
   constructor(readonly sessionId: SessionId) {
     super(`会话 ${sessionId} 不存在`);
     this.name = 'SessionNotFoundError';

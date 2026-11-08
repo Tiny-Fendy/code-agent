@@ -10,9 +10,13 @@
 import path from 'node:path';
 import { nodeRealPathPort } from './realPathPort.js';
 import type { RealPathPort } from './realPathPort.js';
+import type { PathGuardErrorCode } from '../../errors/codes.js';
 
 export class PathGuardError extends Error {
-  constructor(message: string) {
+  constructor(
+    readonly code: PathGuardErrorCode,
+    message: string,
+  ) {
     super(message);
     this.name = 'PathGuardError';
   }
@@ -42,7 +46,7 @@ export class PathGuard {
    */
   async resolveAndValidate(relativePath: string): Promise<string> {
     if (!relativePath || typeof relativePath !== 'string') {
-      throw new PathGuardError('路径不能为空');
+      throw new PathGuardError('path_invalid', '路径不能为空');
     }
 
     // 解析为绝对路径
@@ -50,19 +54,19 @@ export class PathGuard {
 
     // 检查是否在项目根目录内
     if (!this.isWithinProject(absPath)) {
-      throw new PathGuardError(`路径 "${relativePath}" 超出项目目录范围`);
+      throw new PathGuardError('path_out_of_root', `路径 "${relativePath}" 超出项目目录范围`);
     }
 
     // 禁止访问 .git 目录
     if (this.isGitPath(absPath)) {
-      throw new PathGuardError('禁止访问 .git 目录');
+      throw new PathGuardError('path_git_denied', '禁止访问 .git 目录');
     }
 
     // 如果路径存在，解析符号链接后再次校验
     try {
       const realPath = await this.realPath.realpath(absPath);
       if (!this.isWithinProject(realPath)) {
-        throw new PathGuardError(`路径 "${relativePath}" 的符号链接指向项目外`);
+        throw new PathGuardError('path_symlink_escape', `路径 "${relativePath}" 的符号链接指向项目外`);
       }
       return realPath;
     } catch (err) {
@@ -73,12 +77,12 @@ export class PathGuard {
         try {
           const realParent = await this.realPath.realpath(parentDir);
           if (!this.isWithinProject(realParent)) {
-            throw new PathGuardError(`路径 "${relativePath}" 的父目录指向项目外`);
+            throw new PathGuardError('path_symlink_escape', `路径 "${relativePath}" 的父目录指向项目外`);
           }
         } catch {
           // 父目录也不存在，用解析后的路径校验
           if (!this.isWithinProject(absPath)) {
-            throw new PathGuardError(`路径 "${relativePath}" 超出项目目录范围`);
+            throw new PathGuardError('path_out_of_root', `路径 "${relativePath}" 超出项目目录范围`);
           }
         }
         return absPath;
