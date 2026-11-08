@@ -56,6 +56,17 @@ Agent：execute(name, args, toolContext)             # 按名查找并执行
 Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 ```
 
+### 4.1 结果截断（唯一出口）
+
+`ToolManager.execute()` 是所有工具结果的**唯一截断点**，上限 `100_000` 字符：
+
+- 默认保留头部（文件内容 / 报错起始）——`content.slice(0, keep) + 标记`
+- `run_command` 保留尾部（退出码 / 汇总）——`标记 + content.slice(-keep)`
+- 标记固定为 `\n...[已截断 N 字符]...\n`，并输出 `warn` 日志记录工具名、原长度与保留方向
+- 未超限的结果原样返回；截断只改 `content`，不影响 `success` / `error`
+
+`ContextManager` 不再做二次截断（见 [context-management.md](./context-management.md) §3.1）。
+
 ## 5. 内置工具清单
 
 | 工具 | 能力 | 确认 |
@@ -82,13 +93,15 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 | 注册组装内聚 ToolManager，Agent 零工具依赖 | Agent 只依赖 Tool 抽象；加工具/宿主注入自定义工具均不动 Agent |
 | 不用装饰器 / DI 容器做注册 | 规模（个位数工具）不需要自动发现；esbuild 管线会擦除装饰器元数据；显式组装点 > 隐式魔法，与学习项目目标一致 |
 | 命令非零退出码作为正常结果返回 | 退出码与输出是 LLM 需要的"观察"，标记为 error 语义不当 |
-| Shell 输出上限 + 超时强杀 | 防止单次回灌撑爆上下文（配合 ContextManager 入口截断双保险）、防止命令挂死 |
+| Shell 输出上限 + 超时强杀 | 防止单次回灌撑爆上下文、防止命令挂死；与 ToolManager 出口截断职责分离：命令层限制采集量，调度层保证所有工具统一回传上限 |
 | 所有文件工具经 PathGuard | 统一安全边界，路径逃逸在工具入口即被拦截 |
 | 用户交互能力放 ToolContext，不经 ToolManager | 调度层不承载宿主交互语义；自定义工具注入后同样可用；未注入时工具自行降级为错误观察 |
 | HTTP 工具只放行 http/https 且限长 | 挡住 `file:` / `data:` 等本地或异常协议，是网络工具唯一强制边界；校验在 I/O 之前完成 |
 | 响应做「字节 + 字符」双层截断 | 5 MiB 字节上限保护内存与带宽，10000 字符上限保护上下文窗口；两级职责不同 |
+| 结果截断收口到调度层 | 截断语义依赖工具（run_command 尾部重要、文件内容头部重要），数据结构层无法判断；单一出口便于审计与调整阈值 |
 | 收到 4xx/5xx 仍返回 success | 状态码是 LLM 需要推理的观察，与 run_command 把非零退出码当正常结果同一理由 |
 | 门控等待用 `ToolContext.signal` 协作式中断 | 工具自己知道什么资源需要清理；若在 Agent 层硬切 `execute`，会留下孤儿回调与僵尸子进程 |
+| 工具执行与 abort 竞速，结果标记 `interrupted` | 中断不能挂在长任务上；底层副作用无法回滚，只能在结果中显式标记并由 UI 提示 |
 | web_fetch 只做 GET 且每次确认 | 与 Claude Code / opencode 的「只读抓取 + 权限优先」一致；写请求交给 run_command |
 
 ## 7. 已知限制与非目标
@@ -98,7 +111,7 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 - 无工具权限分级、无 per-project 工具开关
 - 自定义工具注入入口已就绪，但尚无真实使用场景验证
 - ask_user 等待期间监听 `ToolContext.signal`（run 级取消信号，由 Agent 注入），中断返回「用户交互已被中断」；超时仍由宿主回调负责
-- 运行中的工具不响应中断：`run_command` 子进程、`web_fetch` 请求只能等自身超时或自然结束（属后续「长任务取消」议题）
+- 运行中的工具在 abort 时由外层竞速立即返回 `interrupted` 结果，但底层子进程 / HTTP 请求**不会被强制终止**（长任务取消仍属后续议题）
 - web_fetch 不支持自定义请求头，需要鉴权的地址抓不了；无域名黑白名单、不拦截内网地址；重定向中间跳链不可见
 - web_fetch 的图片等二进制内容只回显元信息（ToolResult 无附件通道），且不缓存响应
 
@@ -113,3 +126,4 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 | 2026-10-23 | web_fetch 工具落地：第 9 个内置工具，Agent 首次具备出网能力；仅 GET、参数 url/format/timeout_ms、format 三档（turndown 转 Markdown）、5 MiB + 10000 字符双层截断、每次调用确认；设计对标 Claude Code `WebFetch` 与 opencode `webfetch` | `changes/008-web-fetch-tool/` |
 | 2026-10-24 | 工具参数契约重构：引入 typebox，BaseTool 泛型化（schema 同源 + 校验收敛到 execute），9 个内置工具全量迁移，消除全部参数 as 断言；行为收紧点：run_command/web_fetch 的 timeout_ms 超上限从截断变报错、ask_user 空数组 options 从省略变报错 | `changes/009-tool-schema-typebox/` |
 | 2026-10-25 | 门控等待可中断：`ToolContext` 新增可选 `signal`（Agent 每个 run 注入）；ask_user 用该信号协作式中断等待，返回「用户交互已被中断」；运行中工具（run_command / web_fetch）暂不响应中断 | `changes/010-abortable-gates/` |
+| 2026-11-08 | 结果截断收口到 `ToolManager.execute()` 出口（100KB，默认保留头部、`run_command` 保留尾部）；`ToolResult.interrupted` 标记中断的执行中结果；ContextManager 入口截断移除 | 006-engine-resilience |

@@ -25,13 +25,14 @@ import type {
 } from '@code-agent/contracts';
 import type { RpcStream } from '@code-agent/rpc/protocol';
 import { createRpcStream } from '@code-agent/rpc/main';
-import { SessionBusyError, SessionClosedError } from '@code-agent/agent-core';
+import { SessionBusyError, SessionClosedError, SessionNotInitializedError } from '@code-agent/agent-core';
 import type { RunResult } from '@code-agent/agent-core';
 import type { SessionHost } from './SessionHost';
 
 /** 业务错误码（服务前缀命名，见 systems/rpc-communication.md §5） */
 const CHAT_ERROR_BUSY: TerminalErrorCode = 'chat.BUSY';
 const CHAT_ERROR_CLOSED: TerminalErrorCode = 'chat.CLOSED';
+const CHAT_ERROR_NOT_INITIALIZED: TerminalErrorCode = 'chat.NOT_INITIALIZED';
 
 /** 等待用户作答的上限：超时按未作答收口，避免待决项永久挂起 */
 const ASK_USER_TIMEOUT_MS = 5 * 60_000;
@@ -54,7 +55,15 @@ export interface ChatServiceOptions {
 function toSendResult(outcome: RunOutcome): SendResult {
   switch (outcome.status) {
     case 'failed':
-      return { status: 'llmFailed', message: outcome.message };
+      return {
+        status: 'llmFailed',
+        message: outcome.message,
+        // 九分类字段必须贯通到 RPC，UI 才能按 kind 提示、按 retryable 决定重试
+        kind: outcome.kind,
+        retryable: outcome.retryable,
+        attempts: outcome.attempts,
+        hint: outcome.hint,
+      };
     case 'interrupted':
       return { status: 'aborted' };
     default:
@@ -91,6 +100,9 @@ export class ChatServiceImpl implements ChatService {
       }
       if (err instanceof SessionClosedError) {
         return this.failedStream(CHAT_ERROR_CLOSED, err.message);
+      }
+      if (err instanceof SessionNotInitializedError) {
+        return this.failedStream(CHAT_ERROR_NOT_INITIALIZED, err.message);
       }
       throw err;
     }
@@ -149,6 +161,8 @@ export class ChatServiceImpl implements ChatService {
     } finally {
       // 正常终局 / 异常 / 外部 return 都收口待答项，绝不让宿主回调悬空
       this.settleAsks();
+      // 外部 return 时把关闭信号传到内核，由 SessionHost 完成中断收口
+      void gen.return(undefined as unknown as RunResult).catch(() => {});
     }
   }
 

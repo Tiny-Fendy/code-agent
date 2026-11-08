@@ -163,23 +163,46 @@ describe('流异常结束与错误路径', () => {
     expect(messageOf(events[1]).content).toBe('半截');
   });
 
-  it('流异常结束且无累积 → 无任何事件', async () => {
+  it('流异常结束且无累积 → stream_broken 错误（由 Agent 决定重试）', async () => {
     stubFetch(sseResponse([])); // 空流直接 close
 
     const events = await collect(provider().chat(baseParams));
-    expect(events).toEqual([]);
+    expect(events).toHaveLength(1);
+    expect(events[0].type).toBe(LLMEventType.Error);
+    expect(events[0].data).toMatchObject({ kind: 'stream_broken', retryable: true });
   });
 
-  it('HTTP 非 2xx（401）→ error 事件，message 含 [http] 前缀与状态码', async () => {
+  it('HTTP 非 2xx（401）→ error 事件，翻译为 auth 且不可自动重试', async () => {
     stubFetch(new Response('Unauthorized', { status: 401 }));
 
     const events = await collect(provider().chat(baseParams));
 
     expect(events).toHaveLength(1);
     expect(events[0].type).toBe(LLMEventType.Error);
-    const msg = (events[0].data as { message: string }).message;
-    expect(msg).toContain('[http]');
-    expect(msg).toContain('401');
+    const data = events[0].data as { message: string; kind: string; retryable: boolean; status: number };
+    expect(data.message).toContain('[http]');
+    expect(data.message).toContain('401');
+    expect(data).toMatchObject({ kind: 'auth', retryable: false, status: 401 });
+  });
+
+  it('429 → rate_limit；5xx → server；400 含 context 文案 → context_limit', async () => {
+    stubFetch(new Response('Too Many Requests', { status: 429 }));
+    let events = await collect(provider().chat(baseParams));
+    expect(events[0].data).toMatchObject({ kind: 'rate_limit', retryable: true, status: 429 });
+
+    stubFetch(new Response('Bad Gateway', { status: 502 }));
+    events = await collect(provider().chat(baseParams));
+    expect(events[0].data).toMatchObject({ kind: 'server', retryable: true, status: 502 });
+
+    stubFetch(new Response('This model maximum context length is 8192 tokens', { status: 400 }));
+    events = await collect(provider().chat(baseParams));
+    expect(events[0].data).toMatchObject({ kind: 'context_limit', retryable: true, status: 400 });
+  });
+
+  it('400 非上下文文案 → bad_request，不自动重试', async () => {
+    stubFetch(new Response('invalid temperature', { status: 400 }));
+    const events = await collect(provider().chat(baseParams));
+    expect(events[0].data).toMatchObject({ kind: 'bad_request', retryable: false, status: 400 });
   });
 
   it('fetch 拒绝 → error 事件，message 含 [network] 前缀', async () => {
@@ -211,13 +234,14 @@ describe('流异常结束与错误路径', () => {
     const msg = (last.data as { message: string }).message;
     expect(msg).toContain('[parse]');
     expect(msg).toContain('JSON parse failed');
+    expect(last.data).toMatchObject({ kind: 'invalid_output', retryable: true });
     // 畸形行之后的 data 不再产出
     expect(events.map(e => e.type)).not.toContain(LLMEventType.MessageComplete);
   });
 });
 
 describe('chunk 过滤与资源释放', () => {
-  it('choices 为空 / delta 无内容的 chunk 跳过，无事件产出', async () => {
+  it('choices 为空 / delta 无内容的 chunk 跳过；整条流无内容按 stream_broken 收口', async () => {
     stubFetch(sseResponse([
       `data: ${JSON.stringify({ id: 'x', choices: [] })}\n\n`,
       sseData({}), // delta 无 content 无 tool_calls
@@ -225,7 +249,9 @@ describe('chunk 过滤与资源释放', () => {
     ]));
 
     const events = await collect(provider().chat(baseParams));
-    expect(events).toEqual([]);
+    expect(events).toHaveLength(1);
+    expect(events[0].type).toBe(LLMEventType.Error);
+    expect(events[0].data).toMatchObject({ kind: 'stream_broken' });
   });
 
   it('生成器提前 break → fetch 收到的 abort 信号被触发（连接释放）', async () => {
@@ -341,5 +367,27 @@ describe('请求组装（映射保持现状）', () => {
       messages: [{ role: 'user', content: 'hi' }],
       stream: true,
     });
+  });
+
+  it('本地 interrupted 标记不进入线上请求', async () => {
+    const fetchMock = stubFetch(sseResponse([DONE]));
+
+    await collect(
+      provider().chat({
+        ...baseParams,
+        messages: [
+          { role: 'user', content: 'hi' },
+          { role: 'assistant', content: '半截（输出被用户中断）', interrupted: true },
+        ],
+      }),
+    );
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(init.body as string);
+    expect(body.messages[1]).toEqual({
+      role: 'assistant',
+      content: '半截（输出被用户中断）',
+    });
+    expect(body.messages[1].interrupted).toBeUndefined();
   });
 });

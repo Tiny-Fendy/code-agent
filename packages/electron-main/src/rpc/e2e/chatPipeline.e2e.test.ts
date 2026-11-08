@@ -77,11 +77,12 @@ function createLoopbackTransport(router: RpcRouter<MainServices>): Transport {
 interface Harness {
   client: RpcClient<MainServices>;
   transport: Transport;
+  store: InMemorySessionStore;
 }
 
 async function createHarness(
   script: MockTurn[],
-  options?: { delay?: number; chunkSize?: number },
+  options?: { delay?: number; chunkSize?: number; init?: boolean },
 ): Promise<Harness> {
   setMockProvider(new MockProvider(script, options));
 
@@ -95,11 +96,13 @@ async function createHarness(
   const chat = new ChatServiceImpl(host);
   const router = new RpcRouter<MainServices>({ serviceKeys: ['chat'] });
   router.registerService('chat', chat);
-  await host.init();
+  if (options?.init !== false) {
+    await host.init();
+  }
 
   const transport = createLoopbackTransport(router);
   const client = createRpcClient<MainServices>(transport, { chat: { send: true } });
-  return { client, transport };
+  return { client, transport, store };
 }
 
 /** 流帧记录器：按到达顺序记录，支持等待指定帧 */
@@ -147,6 +150,22 @@ function observe(transport: Transport) {
 
 function endOf(stream: RpcStreamHandle<AgentEvent, SendResult>): Promise<StreamEnd<SendResult>> {
   return new Promise((resolve) => stream.onEnd(resolve));
+}
+
+/**
+ * 等待内核排空收口
+ *
+ * 取消时 RPC 流立即以 aborted 收口；固化 / 回填是内核在后台完成的事务，
+ * 只能在落盘结果里验证，不能指望取消后的流帧。
+ */
+async function waitForIdle(client: RpcClient<MainServices>, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const info = await client.chat.getSession();
+    if (info.status === 'idle') return info;
+    await sleep(5);
+  }
+  throw new Error('等待会话回到 idle 超时');
 }
 
 function streamIdOf(frames: StreamFrame[]): string {
@@ -234,8 +253,7 @@ describe('全链路 e2e：confirm', () => {
     );
     const { toolCallId } = (confirmFrame.value as AgentEvent).data as { toolCallId: string };
 
-    // 让内核把待决确认登记完成后再投递决议（见回报中的时序隐患）
-    await sleep(0);
+    // 决议可能在待决表登记前到达；早到缓冲必须兜住，不允许靠测试 sleep 规避
     await client.chat.confirmTool(toolCallId, true);
 
     const end = await endOf(stream);
@@ -282,8 +300,167 @@ describe('全链路 e2e：abort', () => {
     expect(nextCountLater).toBe(nextCount);
 
     // 链路收口后会话回到 idle，可以继续下一轮
-    await sleep(20);
+    await waitForIdle(client);
     await expect(client.chat.getSession()).resolves.toMatchObject({ status: 'idle' });
+  });
+});
+
+describe('全链路 e2e：错误九分类', () => {
+  it('流断裂自动重试一次并继续完成，重试对客户端可见', async () => {
+    const { client, transport } = await createHarness([
+      { error: '输出流意外结束', kind: 'stream_broken' },
+      { role: 'assistant', content: '重试后的回答' },
+    ]);
+    const recorder = observe(transport);
+
+    const stream = client.chat.send('触发一次流断裂');
+    const end = await endOf(stream);
+    recorder.off();
+
+    const streamId = streamIdOf(recorder.frames);
+    expect(majorSequenceOf(recorder.frames, streamId)).toEqual([
+      'llm_retry',
+      'text_delta',
+      'message_complete',
+    ]);
+    expect(textOf(recorder.frames, streamId)).toBe('重试后的回答');
+    expect(end).toEqual({ status: 'completed', result: { status: 'completed', steps: 1 } });
+  });
+
+  it('auth 失败不自动重试，llmFailed 明细贯通到流终局', async () => {
+    const { client, transport } = await createHarness([
+      { error: '认证失败', kind: 'auth', retryable: false, hint: '请检查 API Key' },
+    ]);
+    const recorder = observe(transport);
+
+    const stream = client.chat.send('触发鉴权失败');
+    const end = await endOf(stream);
+    recorder.off();
+
+    expect(sequenceOf(recorder.frames, streamIdOf(recorder.frames))).not.toContain('llm_retry');
+    expect(end).toEqual({
+      status: 'completed',
+      result: {
+        status: 'llmFailed',
+        message: '认证失败',
+        kind: 'auth',
+        retryable: false,
+        attempts: 1,
+        hint: '请检查 API Key',
+      },
+    });
+  });
+});
+
+describe('全链路 e2e：中断三分类', () => {
+  it('流式中断：流立即以 aborted 收口，内核固化部分输出并落盘', async () => {
+    const { client, transport, store } = await createHarness(
+      [{ role: 'assistant', content: '这是一段会被中断的长文本' }],
+      { chunkSize: 1, delay: 5 },
+    );
+    const recorder = observe(transport);
+
+    const stream = client.chat.send('开始输出');
+    await recorder.waitFor(
+      (frame) => frame.kind === 'next' && (frame.value as AgentEvent).type === 'text_delta',
+    );
+
+    const end = endOf(stream);
+    stream.abort();
+    expect(await end).toEqual({ status: 'aborted' });
+    recorder.off();
+
+    // 取消即收口：固化与收尾不进事件流，而是内核后台完成后落盘
+    const info = await waitForIdle(client);
+    const loaded = await store.load(info.sessionId);
+    expect(loaded.runs[0].outcome).toEqual({ status: 'aborted' });
+
+    const assistant = loaded.runs[0].messages.find((message) => message.role === 'assistant');
+    expect(assistant?.interrupted).toBe(true);
+    expect(assistant?.content).toContain('（输出被用户中断）');
+    expect(assistant?.content).not.toContain('长文本');
+  });
+
+  it('已声明未执行：中断后内核补齐 tool 消息并落盘', async () => {
+    const { client, transport, store } = await createHarness([
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [
+          { id: 'call-abort-confirm', name: 'run_command', arguments: { command: 'printf never' } },
+        ],
+      },
+    ]);
+    const recorder = observe(transport);
+
+    const stream = client.chat.send('执行一条命令');
+    await recorder.waitFor(
+      (frame) => frame.kind === 'next' && (frame.value as AgentEvent).type === 'tool_call_confirm',
+    );
+
+    const end = endOf(stream);
+    stream.abort();
+    expect(await end).toEqual({ status: 'aborted' });
+    recorder.off();
+
+    const info = await waitForIdle(client);
+    const loaded = await store.load(info.sessionId);
+    expect(loaded.runs[0].outcome).toEqual({ status: 'aborted' });
+
+    // 协议要求每个 tool_call 都有配对响应，中断也必须补齐后才落盘
+    const toolMessages = loaded.runs[0].messages.filter((message) => message.role === 'tool');
+    expect(toolMessages).toHaveLength(1);
+    expect(toolMessages[0].toolCallId).toBe('call-abort-confirm');
+    expect(toolMessages[0].content).toContain('任务已中断，工具未执行');
+  });
+
+  it('执行中：中断与工具执行竞速，落盘结果带副作用提示', async () => {
+    const { client, transport, store } = await createHarness([
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [
+          { id: 'call-abort-running', name: 'run_command', arguments: { command: 'sleep 0.3' } },
+        ],
+      },
+    ]);
+    const recorder = observe(transport);
+
+    const stream = client.chat.send('执行一条慢命令');
+    const confirmFrame = await recorder.waitFor(
+      (frame) => frame.kind === 'next' && (frame.value as AgentEvent).type === 'tool_call_confirm',
+    );
+    const { toolCallId } = (confirmFrame.value as AgentEvent).data as { toolCallId: string };
+    await client.chat.confirmTool(toolCallId, true);
+    await recorder.waitFor(
+      (frame) => frame.kind === 'next' && (frame.value as AgentEvent).type === 'tool_call_start',
+    );
+
+    const end = endOf(stream);
+    stream.abort();
+    expect(await end).toEqual({ status: 'aborted' });
+    recorder.off();
+
+    const info = await waitForIdle(client);
+    const loaded = await store.load(info.sessionId);
+    const toolMessages = loaded.runs[0].messages.filter((message) => message.role === 'tool');
+    expect(toolMessages).toHaveLength(1);
+    expect(toolMessages[0].content).toContain('执行被中断');
+    expect(toolMessages[0].content).toContain('副作用');
+  });
+});
+
+describe('全链路 e2e：会话未初始化', () => {
+  it('未 init 直接 send 返回明确业务码，而不是 RPC_HANDLER_ERROR', async () => {
+    const { client } = await createHarness([], { init: false });
+
+    const stream = client.chat.send('未初始化就发送');
+    const end = await endOf(stream);
+
+    expect(end).toMatchObject({
+      status: 'failed',
+      error: { code: 'chat.NOT_INITIALIZED' },
+    });
   });
 });
 

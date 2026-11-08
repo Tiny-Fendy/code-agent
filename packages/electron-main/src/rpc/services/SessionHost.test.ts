@@ -266,7 +266,7 @@ describe('SessionHost 确认桥接', () => {
     expect(h.sessions[0].confirmResult).toBe(false);
   });
 
-  it('未知与重复决议均静默，first-wins', async () => {
+  it('未知 id 暂存为早到决议，重复决议 first-wins', async () => {
     const h = createHarness((session) => confirmScript(session));
     await h.host.init();
 
@@ -281,6 +281,55 @@ describe('SessionHost 确认桥接', () => {
     await pending;
     await collect(gen);
     expect(h.sessions[0].confirmResult).toBe(true);
+  });
+
+  it('决议早于待决登记到达时被暂存，登记时立即消费', async () => {
+    const h = createHarness((session) => confirmScript(session));
+    await h.host.init();
+
+    // 模拟事件帧与 RPC 决议两条通道的乱序：决议先到，内核尚未登记
+    h.host.confirm(TOOL_CALL.id, true);
+    expect(
+      h.logger.logs.some((log) => log.message === '确认决议早到，暂存等待登记'),
+    ).toBe(true);
+
+    const { events } = await collect(h.host.send('go'));
+    expect(h.sessions[0].confirmResult).toBe(true);
+    expect(
+      events.some(
+        (event) =>
+          event.type === 'text_delta' && (event.data as { delta: string }).delta === 'true',
+      ),
+    ).toBe(true);
+    expect(
+      h.logger.logs.some((log) => log.message === '消费早到确认决议'),
+    ).toBe(true);
+  });
+
+  it('早到决议超过 TTL 未被消费则丢弃，后续登记按正常流程等待', async () => {
+    vi.useFakeTimers();
+    try {
+      const h = createHarness((session) => confirmScript(session));
+      await h.host.init();
+
+      h.host.confirm(TOOL_CALL.id, true);
+      await vi.advanceTimersByTimeAsync(30_001);
+      expect(
+        h.logger.logs.some((log) => log.message === '早到确认决议过期，已丢弃'),
+      ).toBe(true);
+
+      const gen = h.host.send('go');
+      const pending = gen.next();
+      await vi.advanceTimersByTimeAsync(0);
+
+      // 早到决议已过期；此刻投递的 false 才是本次等待的有效决议
+      h.host.confirm(TOOL_CALL.id, false);
+      await pending;
+      await collect(gen);
+      expect(h.sessions[0].confirmResult).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('abort 时中断会话并把待决确认按拒绝收口', async () => {

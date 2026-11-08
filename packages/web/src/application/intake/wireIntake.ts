@@ -10,7 +10,12 @@
  */
 
 import type { AgentEvent, SendResult, ToolResult } from '@code-agent/contracts';
-import type { Conversation, ToolOutcome, RunOutcome } from '@/domain/conversation';
+import type {
+  Conversation,
+  LlmFailureDetails,
+  ToolOutcome,
+  RunOutcome,
+} from '@/domain/conversation';
 
 /** 流终局：与 RPC 协议的 StreamEnd 结构一致，但只保留 web 需要的字段 */
 export type ChatStreamEnd =
@@ -24,14 +29,21 @@ export function toToolOutcome(result: ToolResult): ToolOutcome {
     success: result.success,
     content: result.content,
     ...(result.error ? { error: result.error } : {}),
+    ...(result.interrupted ? { interrupted: true } : {}),
   };
 }
 
 /** SendResult → 轮次终局（completed / finished 都算正常完成） */
 export function toRunOutcome(result: SendResult): RunOutcome {
   switch (result.status) {
-    case 'llmFailed':
-      return { kind: 'llmFailed', message: result.message };
+    case 'llmFailed': {
+      const details: LlmFailureDetails = {};
+      if (result.kind) details.errorKind = result.kind;
+      if (result.retryable !== undefined) details.retryable = result.retryable;
+      if (result.attempts !== undefined) details.attempts = result.attempts;
+      if (result.hint) details.hint = result.hint;
+      return { kind: 'llmFailed', message: result.message, ...details };
+    }
     case 'maxSteps':
       return { kind: 'maxSteps' };
     case 'aborted':
@@ -83,6 +95,11 @@ export function applyWireEvent(conv: Conversation, event: AgentEvent): void {
 
     case 'context_compact':
       // 界面暂不展示压缩详情
+      break;
+
+    case 'llm_retry':
+      // 自动重试：丢弃已收到的半截输出，改写为可感知的重试提示
+      conv.noteLlmRetry(event.data);
       break;
   }
 }

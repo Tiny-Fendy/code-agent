@@ -217,6 +217,24 @@ export class Conversation {
     this.emit();
   }
 
+  /**
+   * LLM 自动重试：丢弃当前半截输出，改写为可感知的重试提示
+   *
+   * 后续 text_delta 继续写入同一条消息，用户最终看到的是「提示 + 重试后的输出」；
+   * 提示只存在于本地展示，不会回传主进程。
+   */
+  noteLlmRetry(info: { attempt: number; maxAttempts: number; message: string }): void {
+    const run = this.currentRun;
+    if (!run) return;
+    const msg = run.currentAssistant ?? run.startAssistant();
+    msg.resetContent();
+    msg.appendText(
+      `（${info.message}，正在重试 ${info.attempt}/${info.maxAttempts}）\n\n`,
+    );
+    this.touch(msg);
+    this.emit();
+  }
+
   /** 收口当前流式助手消息（下个事件会新开一条） */
   closeMessage(): void {
     const run = this.currentRun;

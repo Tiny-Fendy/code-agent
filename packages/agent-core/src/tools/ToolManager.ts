@@ -22,6 +22,11 @@ import { FinishTool } from './finish/index.js';
 import { AskUserTool } from './ask-user/index.js';
 import { WebFetchTool } from './web-fetch/index.js';
 
+/** 工具结果统一截断上限（字符）：超过后进入上下文前只保留一段 */
+const TOOL_RESULT_MAX_CHARS = 100_000;
+/** 这些工具的关键信息在输出尾部（退出码 / 汇总），截断时保留尾部 */
+const TAIL_TRUNCATED_TOOLS = new Set(['run_command']);
+
 export class ToolManager {
   private tools = new Map<string, Tool>();
   private readonly logger: Logger;
@@ -96,7 +101,8 @@ export class ToolManager {
     }
 
     try {
-      return await tool.execute(params, context);
+      const result = await tool.execute(params, context);
+      return this.clampResult(toolName, result);
     } catch (err) {
       this.logger.error('工具执行异常', { tool: toolName, error: (err as Error).message });
       return {
@@ -105,6 +111,31 @@ export class ToolManager {
         error: `工具 "${toolName}" 执行失败: ${(err as Error).message}`,
       };
     }
+  }
+
+  /**
+   * 工具结果出口截断（唯一截断点）
+   *
+   * 默认保留头部（文件内容/报错起始），run_command 保留尾部（退出码/汇总）。
+   */
+  private clampResult(toolName: string, result: ToolResult): ToolResult {
+    const content = result.content;
+    if (content.length <= TOOL_RESULT_MAX_CHARS) return result;
+
+    const omitted = content.length - TOOL_RESULT_MAX_CHARS;
+    const marker = `\n...[已截断 ${omitted} 字符]...\n`;
+    const keep = TOOL_RESULT_MAX_CHARS - marker.length;
+    const truncated = TAIL_TRUNCATED_TOOLS.has(toolName)
+      ? marker + content.slice(content.length - keep)
+      : content.slice(0, keep) + marker;
+
+    this.logger.warn('工具结果超限截断', {
+      tool: toolName,
+      length: content.length,
+      limit: TOOL_RESULT_MAX_CHARS,
+      keep: TAIL_TRUNCATED_TOOLS.has(toolName) ? 'tail' : 'head',
+    });
+    return { ...result, content: truncated };
   }
 
   /** 检查工具是否需要用户确认 */

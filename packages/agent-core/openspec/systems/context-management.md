@@ -17,20 +17,20 @@ ContextManager 是 Agent "记忆"的载体，负责维护 ReAct 循环的对话�
 |------|------|------|
 | 消息存储与增删查 | ContextManager | system / user / assistant / tool 四类消息 |
 | Token 估算 | ContextManager | 中英分桶估算（见 §5） |
-| 工具结果入口截断 | ContextManager | `addMessage` 时自动执行，Agent 无感知 |
 | 分区与切点计算 | ContextManager | `getCompactableRange()` / `compact()` |
+| 工具结果截断 | **ToolManager 出口** | 唯一截断点；ContextManager 原样保存，不做二次字节截断（见 tool-system.md） |
 | 压缩触发与摘要生成 | **Agent** | Agent 有 LLM 访问能力，负责编排 |
 | 压缩事件通知 | **Agent** | yield `context_compact` 事件给 UI |
 
-## 3. 两层压缩机制
+## 3. 压缩机制
 
-### 3.1 第一层：工具结果入口截断（无 LLM）
+### 3.1 工具结果截断不在本层
 
-- 时机：`addMessage()` 时，仅对 `role='tool'` 的消息生效
-- 策略：超过上限（默认 4000 字符）→ 保留**头部 2/3 + 尾部 1/3**，中间插入 `...[已截断 N 字符]...`
-- 理由：头部通常是报错开头/内容起始（重要），尾部通常是退出码、汇总信息（重要），中间是冗余主体
+第四期起，工具结果截断统一收口到 `ToolManager.execute()` 出口（100KB，默认保留头部、`run_command` 保留尾部，见 [tool-system.md](./tool-system.md) §3.3）。`ContextManager.addMessage()` **原样保存并对观察者透传**，不再按字节改写内容。
 
-### 3.2 第二层：compact 摘要压缩（Agent 编排）
+原因：截断是工具语义（哪些工具的尾部重要），数据结构层无法判断；两处截断会叠加出难以解释的二次改写。
+
+### 3.2 compact 摘要压缩（Agent 编排）
 
 分区模型（参考 Claude Code 分代 GC）：
 
@@ -58,7 +58,7 @@ ContextManager 是 Agent "记忆"的载体，负责维护 ReAct 循环的对话�
 | 切点安全 | 切点不得落在 `tool` 消息上；若落上则前移到其 assistant 父消息——**不得拆散 assistant(toolCalls) ↔ tool 消息对**（Function Calling 协议约束） |
 | 防抖 | 触发阈值 80%，压缩目标 ≤ 50%，避免在阈值附近反复触发 |
 | 摘要限长 | 摘要输出 ≤ 800 token，防止摘要本身撑爆窗口 |
-| 单消息超窗 | 已知限制：单条超大消息（如用户粘贴巨文）v1 不处理，靠工具结果截断兜底 |
+| 单消息超窗 | 已知限制：单条超大消息（如用户粘贴巨文）v1 不处理；工具结果由 ToolManager 出口截断兜底 |
 
 ## 5. Token 估算
 
@@ -74,8 +74,8 @@ tokens ≈ CJK字符数 / 1.5 + 非CJK字符数 / 4
 
 ```typescript
 class ContextManager {
-  constructor(maxTokens?: number, toolResultLimit?: number)  // 默认 8000 / 4000
-  addMessage(message: ChatMessage): void   // tool 结果自动截断
+  constructor(maxTokens?: number, onMessage?: (message: ChatMessage) => void)  // 默认 8000
+  addMessage(message: ChatMessage): void   // 原样保存并通知观察者
   getMessages(): ChatMessage[]
   getMessageCount(): number
   getLastMessage(): ChatMessage | null
@@ -100,7 +100,6 @@ class ContextManager {
 | compact 触发阈值 | 0.8 | `maxTokens × 0.8` |
 | compact 目标水位 | 0.5 | 压缩后应低于此水位 |
 | 尾部保留预算 | maxTokens × 25% | 按预算从尾部向前找切点 |
-| 工具结果截断上限 | 4000 字符 | 头 2/3 + 尾 1/3 |
 | 摘要限长 | 800 token | 提示词内约束 |
 
 ## 8. 非目标（当前版本不做）
@@ -116,3 +115,4 @@ class ContextManager {
 |------|------|------------|
 | 2026-10-14 | 初版设计：两层压缩机制（入口截断 + compact 摘要）、分区模型、切点安全规则 | `changes/002-context-compaction/` |
 | 2026-10-14 | Tasks 1-6 全部落地并通过端到端验证：分桶估算、入口截断、分区/切点/compact、`context_compact` 事件、Agent 编排接入（`maybeCompactContext()`，摘要限 800 token、失败跳过不中断） | `changes/002-context-compaction/` |
+| 2026-11-08 | 截断收口：移除 ContextManager 的工具结果入口截断与 `toolResultLimit` 参数，`addMessage` 原样保存；唯一截断点移至 ToolManager 出口（100KB，run_command 保留尾部）。同时新增 `forceCompact()` 供 `context_limit` 错误重试前强制压缩 | 006-engine-resilience |

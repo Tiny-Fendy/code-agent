@@ -18,17 +18,31 @@ export type ToolCallState =
   | 'failed' // 执行失败
   | 'denied'; // 用户拒绝执行
 
-/** 工具执行结果（领域投影，只保留渲染需要的三项） */
+/** 工具执行结果（领域投影，只保留渲染需要的字段） */
 export interface ToolOutcome {
   success: boolean;
   content: string;
   error?: string;
+  /** 执行被用户中断：工具可能仍在后台运行，需提示副作用风险 */
+  interrupted?: boolean;
+}
+
+/** LLM 失败的分类详情（贯通自内核 llmFailed） */
+export interface LlmFailureDetails {
+  /** 九分类中的一类 */
+  errorKind?: string;
+  /** 是否值得用户手动重试 */
+  retryable?: boolean;
+  /** 已自动尝试的总次数 */
+  attempts?: number;
+  /** 面向用户的处置建议 */
+  hint?: string;
 }
 
 /** 一轮对话的终局 */
 export type RunOutcome =
   | { kind: 'done' }
-  | { kind: 'llmFailed'; message: string }
+  | ({ kind: 'llmFailed'; message: string } & LlmFailureDetails)
   | { kind: 'maxSteps' }
   | { kind: 'aborted' }
   | { kind: 'rpcFailed'; message: string };
@@ -44,7 +58,7 @@ export type RunOutcome =
 export type ConversationStatus = 'idle' | 'streaming' | 'awaitingConfirm' | 'awaitingInput';
 
 /** 消息级错误（由终局派生，done 无错误） */
-export interface RunError {
+export interface RunError extends LlmFailureDetails {
   kind: 'llmFailed' | 'maxSteps' | 'rpcFailed' | 'aborted';
   /** 人类可读原因（aborted 无） */
   message?: string;
@@ -56,7 +70,14 @@ export function toRunError(outcome: RunOutcome): RunError | null {
     case 'done':
       return null;
     case 'llmFailed':
-      return { kind: 'llmFailed', message: outcome.message };
+      return {
+        kind: 'llmFailed',
+        message: outcome.message,
+        errorKind: outcome.errorKind,
+        retryable: outcome.retryable,
+        attempts: outcome.attempts,
+        hint: outcome.hint,
+      };
     case 'rpcFailed':
       return { kind: 'rpcFailed', message: outcome.message };
     case 'maxSteps':

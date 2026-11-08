@@ -112,13 +112,15 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 ### 5.2 工具确认门控
 
 - 高危工具执行前 yield `tool_call_confirm`，宿主 `onConfirm` 登记待决并挂起
-- 渲染层 `chat.confirmTool(toolCallId, ok)` 决议，first-wins；未知/迟到 id 静默忽略
-- 取消链路先 settle 待决确认（按拒绝），再中断引擎，避免生成器永久挂在 `await onConfirm`
+- 渲染层 `chat.confirmTool(toolCallId, ok)` 决议，first-wins
+- **早到决议缓冲**：用户可能在 `tool_call_confirm` 帧到达前就点下确认（渲染侧乐观交互）。`SessionHost` 对已知 `toolCallId` 但尚未登记的决议先暂存，待内核登记待决表时立即消费；条目带 30s TTL，到期删除并 warn，防止无主条目泄漏。未知且过期的 id 仍按未知处理（静默忽略），不阻塞当前轮
+- 取消链路先置中断（让挂起中的确认按「中断」而非「拒绝」收口），再 settle 待决确认，最后中断引擎，避免生成器永久挂在 `await onConfirm`
 
-### 5.3 忙锁
+### 5.3 忙锁与未初始化
 
 - 上一轮流未终局时再次 `send`：返回立即失败的流，业务码 `chat.BUSY`
   （直接 throw 会被 Router 包成 `RPC_HANDLER_ERROR`，丢失业务码）
+- 会话尚未初始化时 `send`：业务码 `chat.NOT_INITIALIZED`（`SessionNotInitializedError`），不再退化为 `RPC_HANDLER_ERROR`。UI 在初始化完成前不会主动发送，但 RPC 侧保留明确分类，便于日志与自动化宿主定位
 
 ### 5.4 历史会话
 
@@ -133,6 +135,27 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
   按变更机制另立记录，不能在当前文本视图里临时拼接。
 - 流水消息 id 与落盘稳定 id 对齐（`<runId>:m<序号>`，序号从 1 起），便于后续评测按 id 断言。
 
+### 5.5 取消与中断的链路语义
+
+RPC 的取消语义是**立即收口**，内核的收口语义是**必须记账**，两者通过"关闭流 + 后台排空"衔接：
+
+1. 渲染层 `stream.abort()` → Router 立即以 `end { status: 'aborted' }` 关闭该流，取消之后的帧不再投递；
+2. `ChatServiceImpl` 的桥接生成器在 `finally` 中把关闭信号传回 `SessionHost`；
+3. `SessionHost` 先置中断、再收口待决确认（按中断，不按拒绝），然后把内核生成器**排空到自然终局**（过程事件丢弃）；
+4. 内核按中断三分类固化 partial、回填未执行的 tool 消息、标记执行中被中断的工具，Session 落盘并回到 `idle`。
+
+因此三种中断在链路层的表现是：
+
+| 分类 | 事件流（RPC） | 终局 / 落盘 |
+|------|---------------|-------------|
+| 流式文本中 | 取消后不再有帧；已收到的 `text_delta` 保留 | assistant 消息含 partial + 「（输出被用户中断）」，`interrupted: true` |
+| 已声明未执行 | 取消后不再有帧；`tool_call_confirm` 停在挂起态即被收口 | tool 消息「任务已中断，工具未执行」 |
+| 工具执行中 | 取消后不再有帧 | tool 消息「工具执行被中断（可能已产生副作用）」，UI 以警告样式提示 |
+
+- UI 侧 `stop()` 本地立即复位为 `aborted`，不等待后台收口；下一条消息或历史回放会看到落盘后的完整结果。
+- 这是有意的取舍：取消必须即时，不能让用户等长任务结束；代价是中断收口结果不经由该条流回传。
+- 若未来要求"取消后仍推送收口帧再结束"，需改 Router 的取消时序（延迟 `end`），属于协议级变更，须另行记录。
+
 ---
 
 ## 6. 错误模型应用约定
@@ -140,6 +163,8 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 机制错误结构 `RpcErrorInfo` 与保留码见 rpc 包文档 §8。应用侧约定：
 
 - 业务错误码带服务前缀（如 `chat.LLM_FAILED`），禁止 `RPC_` 前缀
+- `chat.BUSY` / `chat.CLOSED` / `chat.NOT_INITIALIZED` 是三类可区分的会话状态错误；init 前的 `send` 不再落到 `RPC_HANDLER_ERROR`
+- `chat.LLM_FAILED` 的 `SendResult` 透传 `kind / retryable / attempts / hint`，UI 按 `kind` 提示、按 `retryable` 决定是否展示重试入口，不解析文案
 - UI 对 `aborted` 终局静默复位（取消是独立终局态，不是错误）
 
 ---
@@ -171,6 +196,9 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 
 ## 9. 变更记录
 
+- 2026-11：第四期引擎健壮性接入：`chat.NOT_INITIALIZED` 业务码；确认早到决议缓冲（30s TTL）；
+  `chat.LLM_FAILED` 透传 `kind/retryable/attempts/hint`；取消改为「立即关闭流 + 内核后台排空收口」（§5.5）。
+  复审记录见 [changes/006-engine-resilience/change.md](../changes/006-engine-resilience/change.md)。
 - 2026-11：ChatService 增加 `listSessions` / `getTranscript` / `createSession`；恢复失败随列表返回，
   历史流水为只读文本视图（§5.4）。复审记录见
   [changes/005-persistence-and-recovery/change.md](../changes/005-persistence-and-recovery/change.md)。

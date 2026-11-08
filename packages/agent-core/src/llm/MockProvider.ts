@@ -24,10 +24,20 @@ import {
   type LLMRequest,
 } from './LLMProvider.js';
 import type { ChatMessage } from '../types.js';
+import type { ErrorKind, LLMErrorData } from '../errors/kinds.js';
 
-/** 剧本条目：静态消息，或按请求动态生成（可检查 params.messages 做有状态剧本） */
+/** 剧本错误条目：驱动九分类 / 重试路径（不发网络） */
+export interface MockErrorTurn {
+  error: string;
+  kind?: ErrorKind;
+  retryable?: boolean;
+  hint?: string;
+}
+
+/** 剧本条目：静态消息、错误条目，或按请求动态生成（可检查 params.messages 做有状态剧本） */
 export type MockTurn =
   | ChatMessage
+  | MockErrorTurn
   | ((params: ChatCompletionParams) => ChatMessage | Promise<ChatMessage>);
 
 export interface MockProviderOptions {
@@ -82,13 +92,24 @@ export class MockProvider extends LLMProvider {
     this.calls.push(params);
 
     if (this.brokenMessage) {
-      yield { type: LLMEventType.Error, data: { message: this.brokenMessage } };
+      yield {
+        type: LLMEventType.Error,
+        data: { message: this.brokenMessage, kind: 'bad_request', retryable: false },
+      };
       return;
     }
 
     const turn = await this.resolveTurn(params);
     if ('error' in turn) {
-      yield { type: LLMEventType.Error, data: { message: turn.error } };
+      yield {
+        type: LLMEventType.Error,
+        data: {
+          message: turn.error.message,
+          ...(turn.error.kind ? { kind: turn.error.kind } : {}),
+          ...(turn.error.retryable !== undefined ? { retryable: turn.error.retryable } : {}),
+          ...(turn.error.hint ? { hint: turn.error.hint } : {}),
+        },
+      };
       return;
     }
 
@@ -98,28 +119,32 @@ export class MockProvider extends LLMProvider {
   /** 取剧本条目：消耗静态/动态条目，耗尽按 onExhausted 处理 */
   private async resolveTurn(
     params: ChatCompletionParams,
-  ): Promise<{ message: ChatMessage } | { error: string }> {
+  ): Promise<{ message: ChatMessage } | { error: LLMErrorData }> {
     if (this.cursor >= this.script.length) {
       if (this.exhaustedMode === 'loop' && this.script.length > 0) {
         return this.materialize(this.script[this.script.length - 1], params);
       }
-      return { error: `Mock 剧本已耗尽（第 ${this.calls.length} 次调用）` };
+      return { error: { message: `Mock 剧本已耗尽（第 ${this.calls.length} 次调用）`, kind: 'bad_request', retryable: false } };
     }
     const turn = this.script[this.cursor++];
     return this.materialize(turn, params);
   }
 
-  /** 静态条目直接使用；动态函数执行（异常转为错误） */
+  /** 静态条目直接使用；错误条目原样返回；动态函数执行（异常转为错误） */
   private async materialize(
     turn: MockTurn,
     params: ChatCompletionParams,
-  ): Promise<{ message: ChatMessage } | { error: string }> {
+  ): Promise<{ message: ChatMessage } | { error: LLMErrorData }> {
     if (typeof turn === 'function') {
       try {
         return { message: await turn(params) };
       } catch (err) {
-        return { error: `Mock 剧本执行失败: ${(err as Error).message}` };
+        return { error: { message: `Mock 剧本执行失败: ${(err as Error).message}` } };
       }
+    }
+    if (isErrorTurn(turn)) {
+      const { error, ...rest } = turn;
+      return { error: { message: error, ...rest } };
     }
     return { message: turn };
   }
@@ -226,6 +251,11 @@ function loadScriptFile(path: string): MockProvider {
   } catch (err) {
     return MockProvider.broken(`Mock 剧本加载失败（${MOCK_SCRIPT_ENV}=${path}）: ${(err as Error).message}`);
   }
+}
+
+/** 剧本错误条目判定（ChatMessage 没有 error 字段） */
+function isErrorTurn(turn: ChatMessage | MockErrorTurn): turn is MockErrorTurn {
+  return typeof (turn as MockErrorTurn).error === 'string' && !('role' in turn);
 }
 
 /** 按 Unicode 码点切分字符串（不截断多字节字符） */

@@ -7,7 +7,6 @@
 
 import type {
   AgentEvent,
-  ChatMessage,
   Logger,
   SendResult,
   ToolCall,
@@ -37,6 +36,12 @@ const ABORTED_RESULT: ToolResult = {
   content: '',
   error: '任务已中断，工具未执行',
 };
+
+/**
+ * 自身已处理取消语义的工具：它们在内部 race 取消信号并返回精确文案，
+ * 外层再竞速会覆盖成通用「可能已产生副作用」，造成误导。
+ */
+const SELF_ABORTING_TOOLS = new Set(['ask_user']);
 
 export interface ToolOrchestratorDeps {
   toolManager: ToolManager;
@@ -125,12 +130,43 @@ export class ToolOrchestrator {
     // 通知：开始执行工具
     yield eventBuilder.start();
 
-    // 执行工具
+    // 执行工具：与取消信号竞速，中断时立即向协议层收口
     const executeStartAt = Date.now();
-    const result = await toolManager.execute(toolCall.name, toolCall.arguments, {
+    const execution = toolManager.execute(toolCall.name, toolCall.arguments, {
       ...this.deps.getToolContext(),
       toolCallId: toolCall.id,
     });
+    // 自身已处理取消的工具（如 ask_user）直接用其结果，不套外层竞速
+    const selfAborting = SELF_ABORTING_TOOLS.has(toolCall.name);
+    const raced = selfAborting
+      ? await execution
+      : await raceAbort(execution, this.deps.getSignal());
+
+    if (raced === ABORTED || (!selfAborting && this.deps.isAborted())) {
+      // 工具可能仍在后台运行：吞掉迟到结果，避免未处理拒绝
+      void execution.catch(() => {});
+      const interruptedResult: ToolResult = {
+        success: false,
+        content: '',
+        error: '工具执行被中断（可能已产生副作用）',
+        interrupted: true,
+      };
+      logger.warn('工具执行被中断', {
+        tool: toolCall.name,
+        durationMs: Date.now() - executeStartAt,
+      });
+      yield eventBuilder.result(interruptedResult);
+      contextManager.addMessage({
+        role: 'tool',
+        content: `Error: ${interruptedResult.error}`,
+        toolCallId: toolCall.id,
+        name: toolCall.name,
+      });
+      answered.add(toolCall.id);
+      return null;
+    }
+
+    const result = raced;
     logger.info('工具执行完成', {
       tool: toolCall.name,
       success: result.success,
@@ -182,17 +218,4 @@ export class ToolOrchestrator {
       });
     }
   }
-}
-
-/** 供循环层复用的观察消息构造（保持与工具结果回灌同构） */
-export function buildToolObservation(
-  toolCall: ToolCall,
-  result: ToolResult,
-): ChatMessage {
-  return {
-    role: 'tool',
-    content: result.success ? result.content : `Error: ${result.error}`,
-    toolCallId: toolCall.id,
-    name: toolCall.name,
-  };
 }

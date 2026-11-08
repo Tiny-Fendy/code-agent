@@ -29,6 +29,7 @@ import type {
 import {
   InMemorySessionStore,
   Session,
+  SessionNotInitializedError,
   defaultIdFactory,
   systemClock,
 } from '@code-agent/agent-core';
@@ -87,6 +88,21 @@ interface PendingConfirm {
   resolve: (ok: boolean) => void;
 }
 
+/**
+ * 早到决议：UI 在宿主登记待决表之前送达的确认结果
+ *
+ * 事件帧与 RPC 决议是两条独立通道，UI 可能在 `awaitConfirm` 注册前就回包；
+ * 暂存后由登记方消费，避免「先到的决议被当成未知 id 丢弃」。
+ */
+interface EarlyDecision {
+  ok: boolean;
+  expiresAt: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+/** 早到决议的存活时间：超过仍无对应确认请求则视为无主条目丢弃 */
+const CONFIRM_DECISION_TTL_MS = 30_000;
+
 /** 确认决议键：sessionId:runId:toolCallId */
 function confirmKey(request: ToolConfirmRequest): string {
   return `${request.sessionId}:${request.runId}:${request.toolCall.id}`;
@@ -99,6 +115,8 @@ export class SessionHost {
   private readonly createSession: SessionFactory;
   private readonly loadSession: SessionLoader;
   private readonly pendingConfirms = new Map<string, PendingConfirm>();
+  /** 早到决议：按 toolCallId 暂存，待内核登记待决表时消费 */
+  private readonly earlyDecisions = new Map<string, EarlyDecision>();
   /** 最近一次启动恢复失败；成功恢复或新建后保持上次失败记录供 UI 查询 */
   private recoveryFailure: RecoveryFailure | null = null;
   /** ask_user 端口；由 ChatServiceImpl 构造时绑定（问答待决表在服务层） */
@@ -138,10 +156,15 @@ export class SessionHost {
     // 注意不能把 startRun 放进 async 生成器体内，否则异常会推迟到首次 next()，
     // 变成协议层 RPC_HANDLER_ERROR，绕过 ChatService 的 chat.BUSY / chat.CLOSED 翻译。
     const session = this.requireSession();
-    return this.run(session.startRun(message));
+    return this.run(session, session.startRun(message));
   }
 
-  /** UI 决议：按 toolCallId 命中当前待决项，first-wins，未知 id 静默忽略 */
+  /**
+   * UI 决议：按 toolCallId 命中当前待决项，first-wins
+   *
+   * 未命中待决表时不直接丢弃：UI 可能先于宿主登记到达，暂存为早到决议，
+   * 由 `awaitConfirm` 在登记时消费；TTL 到期仍无主则自动清理。
+   */
   confirm(toolCallId: string, ok: boolean): void {
     for (const [key, pending] of this.pendingConfirms) {
       if (pending.request.toolCall.id !== toolCallId) continue;
@@ -154,7 +177,30 @@ export class SessionHost {
       pending.resolve(ok);
       return;
     }
-    this.deps.logger.warn('确认决议未命中（未知或已过期）', { toolCallId, ok });
+
+    if (this.earlyDecisions.has(toolCallId)) {
+      this.deps.logger.warn('重复的早到确认决议，忽略', { toolCallId, ok });
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      const entry = this.earlyDecisions.get(toolCallId);
+      if (entry?.timer !== timer) return;
+      this.earlyDecisions.delete(toolCallId);
+      this.deps.logger.warn('早到确认决议过期，已丢弃', { toolCallId });
+    }, CONFIRM_DECISION_TTL_MS);
+    timer.unref?.();
+
+    this.earlyDecisions.set(toolCallId, {
+      ok,
+      expiresAt: Date.now() + CONFIRM_DECISION_TTL_MS,
+      timer,
+    });
+    this.deps.logger.info('确认决议早到，暂存等待登记', {
+      toolCallId,
+      ok,
+      ttlMs: CONFIRM_DECISION_TTL_MS,
+    });
   }
 
   /** 取消当前轮：先解除确认等待，再让内核在检查点停止 */
@@ -166,6 +212,7 @@ export class SessionHost {
   /** 关闭会话（终态只读）；幂等 */
   async close(): Promise<void> {
     this.settleConfirms(false);
+    this.clearEarlyDecisions();
     await this.session?.close();
   }
 
@@ -237,19 +284,44 @@ export class SessionHost {
     return this.session?.id ?? null;
   }
 
-  /** 包装内核生成器：外部强制 return（RPC 取消）时驱动内核走中断收口 */
+  /**
+   * 包装内核生成器：外部强制 return（RPC 取消）时驱动内核走中断收口
+   *
+   * 关键点：不能直接 return 内核生成器（那会跳过后半段收口，留下未配对 tool_call）。
+   * 先置中断，再把内核排空到自然终局——过程事件因流已关闭而被丢弃，
+   * 但固化后的 partial、补齐的 tool 结果会经 Session 记账落盘，会话也能回到 idle。
+   */
   private async *run(
+    session: SessionLike,
     inner: AsyncGenerator<SessionEvent, RunResult>,
   ): AsyncGenerator<SessionEvent, RunResult> {
+    let completed = false;
     try {
       while (true) {
         const next = await inner.next();
-        if (next.done) return next.value;
+        if (next.done) {
+          completed = true;
+          return next.value;
+        }
         yield next.value;
       }
     } finally {
-      this.settleConfirms(false);
-      void inner.return(undefined as unknown as RunResult).catch(() => {});
+      // 只有本层被外部 return（或内层异常）才算中断；正常终局不做收口动作
+      if (!completed) {
+        // 先置中断再收口确认：保证挂起中的确认收到的是「中断」而不是「拒绝」
+        session.abort();
+        this.settleConfirms(false);
+        try {
+          for (;;) {
+            const step = await inner.next();
+            if (step.done) break;
+          }
+        } catch (err) {
+          this.deps.logger.warn('中断收口时内核异常', {
+            error: errorMessage(err),
+          });
+        }
+      }
     }
   }
 
@@ -366,8 +438,25 @@ export class SessionHost {
     return session;
   }
 
-  /** 内核确认端口：登记待决项并挂起，等待 UI 决议或取消收口 */
+  /** 内核确认端口：优先消费早到决议，否则登记待决项并挂起 */
   private awaitConfirm(request: ToolConfirmRequest): Promise<boolean> {
+    const toolCallId = request.toolCall.id;
+    const early = this.earlyDecisions.get(toolCallId);
+    if (early) {
+      clearTimeout(early.timer);
+      this.earlyDecisions.delete(toolCallId);
+      if (early.expiresAt >= Date.now()) {
+        this.deps.logger.info('消费早到确认决议', {
+          toolCallId,
+          tool: request.toolCall.name,
+          ok: early.ok,
+        });
+        return Promise.resolve(early.ok);
+      }
+      // 已过期：按未知 id 处理，走正常登记流程
+      this.deps.logger.warn('早到确认决议已过期，按未知处理', { toolCallId });
+    }
+
     return new Promise<boolean>((resolve) => {
       const key = confirmKey(request);
       const existing = this.pendingConfirms.get(key);
@@ -393,8 +482,17 @@ export class SessionHost {
     for (const entry of pending) entry.resolve(ok);
   }
 
+  /** 清理无主早到决议及其 TTL 定时器 */
+  private clearEarlyDecisions(): void {
+    if (this.earlyDecisions.size === 0) return;
+    const count = this.earlyDecisions.size;
+    for (const entry of this.earlyDecisions.values()) clearTimeout(entry.timer);
+    this.earlyDecisions.clear();
+    this.deps.logger.warn('关闭时清理早到确认决议', { count });
+  }
+
   private requireSession(): SessionLike {
-    if (!this.session) throw new Error('会话尚未初始化');
+    if (!this.session) throw new SessionNotInitializedError();
     return this.session;
   }
 }

@@ -20,7 +20,11 @@ export type TransportErrorCode =
   | 'RPC_HANDLER_ERROR';
 
 /** 终端侧错误码：宿主服务与适配层产出 */
-export type TerminalErrorCode = 'chat.BUSY' | 'chat.CLOSED' | 'internal_error';
+export type TerminalErrorCode =
+  | 'chat.BUSY'
+  | 'chat.CLOSED'
+  | 'chat.NOT_INITIALIZED'
+  | 'internal_error';
 
 /** 线上错误码全集 */
 export type ErrorCode = KernelErrorCode | TransportErrorCode | TerminalErrorCode;

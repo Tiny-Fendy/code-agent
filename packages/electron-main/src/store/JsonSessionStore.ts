@@ -75,6 +75,7 @@ function toChatMessage(message: StoredMessage): ChatMessage {
   if (message.toolCalls) result.toolCalls = message.toolCalls;
   if (message.toolCallId) result.toolCallId = message.toolCallId;
   if (message.name) result.name = message.name;
+  if (message.interrupted !== undefined) result.interrupted = message.interrupted;
   return result;
 }
 

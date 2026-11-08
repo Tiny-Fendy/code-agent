@@ -7,13 +7,13 @@
  * 1. 维护消息列表（system / user / assistant / tool）
  * 2. 提供消息的增删查能力
  * 3. Token 估算（中英分桶）
- * 4. 上下文压缩支持（入口截断、分区切点）——见 openspec/changes/002-context-compaction/
+ * 4. 上下文压缩支持（分区切点）——见 openspec/changes/002-context-compaction/
  *
- * 当前为基础版本，压缩/裁剪能力开发中。
+ * 注意：工具结果截断已上移到 ToolManager 出口（单一截断点），
+ * 本类不再改写消息内容，避免同一个结果被截断两次。
  */
 
-import type { ChatMessage, Logger } from '../types.js';
-import { NullLogger } from '../logging/NullLogger.js';
+import type { ChatMessage } from '../types.js';
 
 /** compact 触发阈值（相对 maxTokens） */
 const COMPACT_THRESHOLD = 0.8;
@@ -25,26 +25,17 @@ const SUMMARY_PREFIX = '[历史摘要]';
 export class ContextManager {
   /** 默认最大 token 数（构造函数缺省值，外部可引用避免魔法数字） */
   static readonly DEFAULT_MAX_TOKENS = 8000;
-  /** 默认 tool 结果截断上限（字符数，构造函数缺省值） */
-  static readonly DEFAULT_TOOL_RESULT_LIMIT = 4000;
 
   private messages: ChatMessage[] = [];
   private maxTokens: number;
-  /** tool 结果截断上限（字符数） */
-  private readonly toolResultLimit: number;
-  private readonly logger: Logger;
-  /** 消息追加观察者（会话轮次记账用；截断后的实际内容） */
+  /** 消息追加观察者（会话轮次记账用） */
   private readonly onMessage?: (message: ChatMessage) => void;
 
   constructor(
     maxTokens = ContextManager.DEFAULT_MAX_TOKENS,
-    toolResultLimit = ContextManager.DEFAULT_TOOL_RESULT_LIMIT,
-    logger: Logger = new NullLogger(),
     onMessage?: (message: ChatMessage) => void,
   ) {
     this.maxTokens = maxTokens;
-    this.toolResultLimit = toolResultLimit;
-    this.logger = logger;
     this.onMessage = onMessage;
   }
 
@@ -53,34 +44,10 @@ export class ContextManager {
     return { role: 'user', content: `${SUMMARY_PREFIX}\n${summary}` };
   }
 
-  /** 添加一条消息；超长的 tool 结果自动截断（头 2/3 + 尾 1/3） */
+  /** 添加一条消息（原样保留，截断由 ToolManager 出口统一负责） */
   addMessage(message: ChatMessage): void {
-    let stored = message;
-    if (message.role === 'tool' && message.content.length > this.toolResultLimit) {
-      this.logger.warn('tool 结果超限截断', {
-        length: message.content.length,
-        limit: this.toolResultLimit,
-      });
-      stored = { ...message, content: this.truncateToolResult(message.content) };
-    }
-    this.messages.push(stored);
-    this.onMessage?.(stored);
-  }
-
-  /**
-   * 截断超长的工具结果
-   *
-   * 头部通常是报错开头/内容起始，尾部通常是退出码、汇总信息，中间是冗余主体。
-   */
-  private truncateToolResult(content: string): string {
-    const headLen = Math.floor(this.toolResultLimit * 2 / 3);
-    const tailLen = this.toolResultLimit - headLen;
-    const removed = content.length - headLen - tailLen;
-    return (
-      content.slice(0, headLen) +
-      `\n...[已截断 ${removed} 字符]...\n` +
-      content.slice(content.length - tailLen)
-    );
+    this.messages.push(message);
+    this.onMessage?.(message);
   }
 
   /** 获取所有消息 */

@@ -41,7 +41,11 @@ export default function MessageItem({ message: msg }: MessageItemProps) {
       {msg.error && (
         <MessageErrorNotice
           error={msg.error}
-          canRetry={!isStreaming && msg.error.kind !== 'aborted'}
+          canRetry={
+            !isStreaming &&
+            msg.error.kind !== 'aborted' &&
+            msg.error.retryable !== false
+          }
           onRetry={retry}
         />
       )}

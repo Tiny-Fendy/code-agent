@@ -33,7 +33,7 @@ Agent 是整个引擎的编排中枢，实现 ReAct（Reasoning + Acting）循�
     → 其他工具：回到循环顶部
 步数耗尽：return { status: 'maxSteps', steps }
 中断：return { status: 'aborted' }
-LLM 失败：return { status: 'llmFailed', message }
+LLM 失败：return { status: 'llmFailed', message, kind, retryable, attempts, hint }
 ```
 
 ### 3.2 事件流契约
@@ -41,12 +41,13 @@ LLM 失败：return { status: 'llmFailed', message }
 | 事件 | 时机 |
 |------|------|
 | text_delta / tool_call_delta | LLM 流式增量透传 |
+| llm_retry | LLM 请求失败但将自动重试（kind / attempt / maxAttempts / delayMs / message） |
 | tool_call_confirm | 高危工具执行前（确认端口必填，缺失即拒绝） |
 | tool_call_start / tool_call_result | 工具执行前后 |
 | message_complete | 一轮 LLM 响应完成（含 step 序号） |
 | context_compact | 上下文压缩应用成功（before/after token） |
 
-事件流**只含过程数据**。成功 / 失败 / 超出步数 / 中断等结束语义不走事件，一律由 `run()` 的生成器返回值 `SendResult` 承载：`completed`（含 steps）、`finished`（含 summary）、`llmFailed`（含 message）、`maxSteps`、`aborted`。
+事件流**只含过程数据**。成功 / 失败 / 超出步数 / 中断等结束语义不走事件，一律由 `run()` 的生成器返回值 `SendResult` 承载：`completed`（含 steps）、`finished`（含 summary）、`llmFailed`（含 `message / kind / retryable / attempts / hint`）、`maxSteps`、`aborted`。
 
 ### 3.3 中断机制
 
@@ -56,10 +57,21 @@ LLM 失败：return { status: 'llmFailed', message }
 - **门控等待**（工具确认 / ask_user）：与 run 级信号 race，立即收口，不依赖宿主把回调 settle 掉
 - **标志位检查点**：循环顶部、LLM 流读取中、工具执行间
 
-中断统一以 `SendResult { status: 'aborted' }` 收尾，不抛异常。两种情况区别处理：
+中断统一以 `SendResult { status: 'aborted' }` 收尾，不抛异常。按中断发生时内核所处位置分三类，三类的**事件流表现**与**终局/落盘结果**不同：
 
-- assistant 消息已落地：先用「任务已中断，工具未执行」补齐所有未回灌的 `tool_call`（同时 yield `tool_call_result`），保证消息对完整，同一会话可在中断后继续使用
-- LLM 流中断（无完整 assistant 消息）：不产生任何补齐
+| 分类 | 触发时刻 | 事件流表现 | 上下文 / 落盘 |
+|------|----------|-----------|--------------|
+| **流式文本中** | LLM 正在输出，尚无完整 assistant 消息 | 若有已输出文本，追加一个 `text_delta`（中断标记）；无输出则无事件 | partial 文本固化为 assistant 消息，末尾追加「（输出被用户中断）」，标记 `interrupted: true` |
+| **已声明未执行** | assistant 已声明 `toolCalls`，工具尚未开始执行（含确认等待中） | 逐条 yield `tool_call_result`（`success:false`） | 每个未执行 `tool_call` 回填一条 tool 消息「任务已中断，工具未执行」 |
+| **工具执行中** | 工具 `execute` 已开始，与 abort 竞速 | yield 对应 `tool_call_result`（`success:false`、`interrupted:true`） | 回填 tool 消息「工具执行被中断（可能已产生副作用）」 |
+
+规则：
+
+- 三类都必须保证 **`tool_call` 与 tool 消息成对**，否则下一轮请求不合法；
+- 第二类使用「中断」而非「拒绝」文案：中断后不会再有下一轮思考，不能诱导模型调整策略；
+- 第三类底层副作用**不回滚、不重放**，只能通过文案提示风险；
+- 自身已处理取消语义的工具（如 `ask_user`）不套外层执行竞速，保留工具自身的精确文案「用户交互已被中断」；
+- 在 RPC 宿主中，取消会立即关闭事件流；内核改为在后台排空收口，把上述固化/回填结果落盘，见 [rpc-communication.md](../../../electron-main/openspec/systems/rpc-communication.md) §5.5。
 
 **职责边界**：中断由外部发起（宿主调 `Agent.abort()`，或经会话内核 `Session.abort()`）。引擎只保证自身不挂起与历史合法；宿主负责清理自己的等待（确认弹窗、待决表、迟到决议），如 Electron 侧 `SessionHost` 的确认收口。当前不存在 agent-core 主动发起的终止源，因此没有向外的中断通知通道；终局的 `SendResult` 即既有回传通道。
 
@@ -85,6 +97,24 @@ LLM 失败：return { status: 'llmFailed', message }
 
 每轮循环开头检查阈值；触发时把摘要区序列化为对话记录文本，交给 LLM 生成五段式结构化摘要（目标/进展/文件/决策/待办），应用后 yield `context_compact`。摘要请求**不携带 tools 定义**，防止压缩轮再次触发工具调用。详见上下文管理文档。
 
+### 3.7 错误九分类与重试
+
+Provider 只负责把失败翻译为 `ErrorKind`（映射表见 [llm-provider.md](./llm-provider.md) §5），**是否重试由 Agent 决定**：
+
+| kind | 自动重试 | 策略 |
+|------|----------|------|
+| `auth` / `bad_request` | 否 | 立即进入 `llmFailed` |
+| `aborted` | 否 | 走中断收口 |
+| `context_limit` | 一次 | 强制压缩后重试 |
+| `stream_broken` / `invalid_output` | 一次 | 立即重试（delay 0） |
+| `rate_limit` / `server` / `network` | 最多 3 次 | 1s / 2s / 4s + 0–250ms 抖动；provider 标记 `retryable:false` 时尊重 |
+
+- 重试是**请求级**：已执行的工具副作用不回滚、不重放；
+- 每次重试前 yield `llm_retry`，UI 丢弃半截输出并展示重试提示；
+- 终局 `llmFailed` 携带 `{ message, kind, retryable, attempts, hint }`：`retryable` 表示 UI 是否可手动重试，`attempts` 为实际尝试次数，`hint` 为面向用户的处置建议；
+- 未带 `kind` 的 Error 事件按 `stream_broken`（可重试一次）兜底，避免未知错误静默终止；
+- 退避睡眠与 run 级信号 race，中断时立即停止重试。
+
 ## 4. 关键设计决策
 
 | 决策 | 理由 |
@@ -97,6 +127,10 @@ LLM 失败：return { status: 'llmFailed', message }
 | 门控等待用 run 级 AbortSignal 收口 | 引擎自洽：不依赖宿主 settle 回调；宿主只负责自己的 UI 与待决表 |
 | 中断补齐未回灌的 tool 消息 | Function Calling 协议要求消息成对；补齐后同一会话可继续，避免宿主重建会话丢上下文 |
 | 中断与拒绝使用不同文案 | 拒绝是用户决策，模型应调整策略；中断是任务终止，不应诱导模型重试 |
+| 错误分类在 provider、重试决策在 Agent | 协议错误翻译与重试策略职责分离；换 Provider 不重写重试，换重试策略不动协议层 |
+| 重试可见用独立 `llm_retry` 事件 | 复用 text_delta / error 会与增量渲染和终局语义混淆；独立事件可让 UI 明确丢弃半截输出 |
+| 工具执行与 abort 竞速、先返回后留存副作用 | 不能让中断挂在长任务上；副作用无法回滚，只能以 `interrupted` 结果和文案提示风险 |
+| `ask_user` 跳过外层执行竞速 | 该工具自身已监听取消信号并有精确文案，外层再竞速会覆盖为通用副作用告警 |
 | 取消信号向内注入 ToolContext，不向外扩宿主契约 | 中断由宿主发起，宿主本就知道；终局 SendResult 已是回传通道，无重复通知的必要 |
 | finish 是标准工具而非硬编码特殊逻辑 | LLM 只能通过工具调用来表达意图；工具机制天然支持 schema 校验、错误回灌、结果回传 |
 
@@ -113,8 +147,8 @@ LLM 失败：return { status: 'llmFailed', message }
 
 - LLM Provider 在构造时固定为 OpenAICompatibleProvider，未开放注入（当前只有一种协议，等出现第二种再抽象）
 - 无子 Agent / 并行工具执行（工具串行执行）
-- 无会话持久化与恢复
-- 运行中的长任务工具（`run_command` 子进程、`web_fetch` 请求）不响应中断，只能等自身超时或自然结束（属后续「长任务取消」议题）；门控等待（确认 / ask_user）已可中断
+- 会话持久化与恢复不在 Agent 引擎层，由 [session.md](./session.md) 的 Session 内核承担
+- 运行中的长任务工具（`run_command` 子进程、`web_fetch` 请求）在 abort 时不再阻塞收口，但底层进程/请求**不会被强制终止**，可能继续产生副作用；长任务取消（进程组 kill）仍属后续议题
 - 自定义工具若不监听 `ToolContext.signal`，中断仍可能在其内部等待
 - 摘要质量依赖模型能力，弱模型可能丢失细节（后续可加"摘要 + 关键消息原文保留"策略）
 
@@ -126,3 +160,4 @@ LLM 失败：return { status: 'llmFailed', message }
 | 2026-10-16 | finish 工具接入：循环内检测 finish 调用后 return { status: 'finished', summary } 退出；系统提示词追加 finish 使用引导 |
 | 2026-10-24 | abort 链路补全：`LLMProvider.chat()` 返回 `LLMRequest` 句柄（events + abort），`Agent.abort()` 经句柄立即中断在途 LLM 请求（此前仅标志位，流挂起时需等下一个事件才生效） |
 | 2026-10-25 | 门控等待可中断：run 级 `AbortController` 作为唯一取消源，确认等待与 ask_user 等待均与信号 race，不依赖宿主 settle；中断后补齐未回灌的 tool 消息保证历史成对；`ToolContext` 新增可选 `signal`（向内注入） |
+| 2026-11-08 | 第四期：错误九分类与重试（`llm_retry` 事件、`llmFailed` 扩展 `kind/retryable/attempts/hint`）；中断细化为三分类（流式固化 / 未执行回填 / 执行中竞速）；拆分为 ReActLoop / ToolOrchestrator / LLMCaller / Compactor 四模块。理由见 [006-engine-resilience/change.md](../../../electron-main/openspec/changes/006-engine-resilience/change.md) |

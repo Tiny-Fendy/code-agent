@@ -7,6 +7,9 @@
 
 import type { ToolCall, ToolResult } from '../tools/types.js';
 import type { Logger, UserInputCallback } from '../capabilities/index.js';
+import type { ErrorKind } from '../errors/kinds.js';
+
+export type { ErrorKind } from '../errors/kinds.js';
 
 // 对话角色
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
@@ -18,6 +21,12 @@ export interface ChatMessage {
   toolCalls?: ToolCall[];
   toolCallId?: string;
   name?: string;
+  /**
+   * 该消息由用户中断固化的部分输出
+   *
+   * 仅本地上下文与落盘使用，发送给模型前会被剥离（见 OpenAICompatible）。
+   */
+  interrupted?: boolean;
 }
 
 /**
@@ -33,6 +42,7 @@ export interface ChatMessage {
  * - tool_call_result: 工具执行完成，返回结果
  * - message_complete: 一轮 LLM 响应完成
  * - context_compact:  上下文压缩完成（历史摘要替换）
+ * - llm_retry:        LLM 调用失败，正在自动重试（UI 应丢弃已收到的部分输出）
  *
  * 注意：事件流只含过程数据。成功 / 失败 / 取消的结束语义不走事件，
  * 由生成器返回值 SendResult（RPC 场景下即流终局帧）承载。
@@ -44,7 +54,8 @@ export type AgentEventType =
   | 'tool_call_confirm'
   | 'tool_call_result'
   | 'message_complete'
-  | 'context_compact';
+  | 'context_compact'
+  | 'llm_retry';
 
 export type AgentEvent =
   | { type: 'text_delta'; data: { delta: string } }
@@ -53,23 +64,19 @@ export type AgentEvent =
   | { type: 'tool_call_confirm'; data: { toolCallId: string; toolName: string; arguments: Record<string, any> } }
   | { type: 'tool_call_result'; data: { toolCallId: string; toolName: string; result: ToolResult } }
   | { type: 'message_complete'; data: { message: ChatMessage; step: number } }
-  | { type: 'context_compact'; data: { before: number; after: number } };
-
-/**
- * LLM 失败的九类错误（蓝图 4.6）
- *
- * 由 provider 层翻译，Agent 层决定是否重试；v1 存储 schema 已按此留位。
- */
-export type ErrorKind =
-  | 'auth'
-  | 'rate_limit'
-  | 'server'
-  | 'network'
-  | 'bad_request'
-  | 'context_limit'
-  | 'stream_broken'
-  | 'invalid_output'
-  | 'aborted';
+  | { type: 'context_compact'; data: { before: number; after: number } }
+  | {
+      type: 'llm_retry';
+      data: {
+        kind: ErrorKind;
+        /** 即将进行的第几次重试（从 1 开始） */
+        attempt: number;
+        /** 本次请求允许的最大重试次数 */
+        maxAttempts: number;
+        delayMs: number;
+        message: string;
+      };
+    };
 
 /**
  * Agent 任务终局结果（Agent.run 的生成器返回值）
@@ -115,6 +122,7 @@ export type ToolConfirmCallback = (toolCall: ToolCall) => Promise<boolean>;
  * - initialMessages：恢复用历史消息，在 system prompt 之后逐条注入
  * - onMessage：消息追加观察者（用于会话轮次记账）
  * - onSummary：上下文压缩完成观察者（用于摘要持久化）
+ * - retry：重试退避的时钟与抖动源（测试注入；默认真实 sleep / Math.random）
  */
 export interface AgentOptions {
   onConfirm?: ToolConfirmCallback;
@@ -123,4 +131,11 @@ export interface AgentOptions {
   initialMessages?: ChatMessage[];
   onMessage?: (message: ChatMessage) => void;
   onSummary?: (summary: string) => void;
+  retry?: RetryHooks;
+}
+
+/** 重试退避依赖（默认实现无需注入） */
+export interface RetryHooks {
+  sleep?: (ms: number) => Promise<void>;
+  random?: () => number;
 }

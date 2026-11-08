@@ -34,10 +34,99 @@ import { mockEnabled, mockRequest } from './MockProvider.js';
 import { SSEClient, type SSEClientError } from 'fetch-sse-client';
 import { OpenAIAccumulator } from './OpenAIAccumulator.js';
 import type { OpenAIStreamChunk } from './openai-types.js';
+import type { LLMErrorData } from '../errors/kinds.js';
 
-/** SSEClientError → LLMEvent(error) 的 message 映射：分类前缀保留诊断信息 */
-function mapError(err: SSEClientError): string {
-  return `[${err.type}] ${err.message}`;
+/** 上下文超限的文案特征（不同服务商措辞不同） */
+const CONTEXT_LIMIT_PATTERN =
+  /context length|maximum context|context_length_exceeded|too many tokens|token limit|prompt is too long/i;
+
+/**
+ * SSEClientError → 九类错误翻译（provider 层职责）
+ *
+ * message 保留分类前缀，方便日志定位；kind / hint 供 Agent 做重试决策与 UI 提示。
+ */
+export function classifySSEError(err: SSEClientError): LLMErrorData {
+  const message = `[${err.type}] ${err.message}`;
+
+  if (err.type === 'timeout') {
+    return {
+      message,
+      kind: 'network',
+      retryable: err.retryable,
+      hint: err.retryable ? '请求超时，正在重试' : '请求总时长超限，请稍后重试',
+    };
+  }
+
+  if (err.type === 'network') {
+    return { message, kind: 'network', retryable: true, hint: '网络连接失败，请检查网络后重试' };
+  }
+
+  if (err.type === 'parse') {
+    return {
+      message,
+      kind: 'invalid_output',
+      retryable: true,
+      hint: '模型输出格式异常，已自动重试',
+    };
+  }
+
+  const status = err.status ?? 0;
+  if (status === 401 || status === 403) {
+    return {
+      message,
+      kind: 'auth',
+      retryable: false,
+      status,
+      hint: '认证失败，请检查 API Key 与模型权限',
+    };
+  }
+  if (status === 429) {
+    return {
+      message,
+      kind: 'rate_limit',
+      retryable: true,
+      status,
+      hint: '请求过于频繁，正在自动重试',
+    };
+  }
+  if (status >= 500) {
+    return {
+      message,
+      kind: 'server',
+      retryable: true,
+      status,
+      hint: '模型服务暂时不可用，正在自动重试',
+    };
+  }
+  if (status === 408) {
+    return { message, kind: 'network', retryable: true, status, hint: '请求超时，正在重试' };
+  }
+  if (status === 400) {
+    if (CONTEXT_LIMIT_PATTERN.test(err.message)) {
+      return {
+        message,
+        kind: 'context_limit',
+        retryable: true,
+        status,
+        hint: '上下文超出模型窗口，已尝试压缩后重试',
+      };
+    }
+    return {
+      message,
+      kind: 'bad_request',
+      retryable: false,
+      status,
+      hint: '请求参数不被模型接受，请检查模型配置',
+    };
+  }
+
+  return {
+    message,
+    kind: 'bad_request',
+    retryable: false,
+    status,
+    hint: '模型请求被拒绝，请检查模型配置',
+  };
 }
 
 export class OpenAICompatibleProvider extends LLMProvider {
@@ -57,7 +146,8 @@ export class OpenAICompatibleProvider extends LLMProvider {
 
     const body: Record<string, any> = {
       model: params.model,
-      messages: params.messages,
+      // interrupted 是本地中断标记，不进入线上请求
+      messages: params.messages.map(({ interrupted: _interrupted, ...message }) => message),
       stream: true,
     };
 
@@ -137,7 +227,7 @@ export class OpenAICompatibleProvider extends LLMProvider {
           const item = queue.shift()!;
 
           if (item.terminal === 'error') {
-            yield { type: LLMEventType.Error, data: { message: mapError(item.error!) } };
+            yield { type: LLMEventType.Error, data: classifySSEError(item.error!) };
             return;
           }
           if (item.terminal === 'done') {
@@ -146,6 +236,17 @@ export class OpenAICompatibleProvider extends LLMProvider {
               yield {
                 type: LLMEventType.MessageComplete,
                 data: { message: accumulator.buildMessage() },
+              };
+            } else {
+              // 连接正常结束却没有任何内容：按输出流断裂处理，由 Agent 决定重试
+              yield {
+                type: LLMEventType.Error,
+                data: {
+                  message: '[stream] 输出流意外结束（无完整消息）',
+                  kind: 'stream_broken',
+                  retryable: true,
+                  hint: '输出流意外结束，已自动重试',
+                },
               };
             }
             return;

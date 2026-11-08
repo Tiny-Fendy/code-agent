@@ -44,7 +44,7 @@ Session (1)
 ├─ id / status / scope / createdAt
 ├─ Run (N)
 │   ├─ runId / input / startedAt / endedAt
-│   ├─ messages[]        ← user / assistant / tool，含 parts
+│   ├─ messages[]        ← user / assistant（可带 interrupted 本地标记）/ tool，含 parts
 │   └─ outcome           ← 沿用 SendResult 终局分类
 ├─ ContextState          ← ContextManager 持有的消息与摘要
 └─ Agent (1)             ← 生命周期随 Session，不跨 Session 复用
@@ -85,6 +85,24 @@ close(): 任意非 closed 状态 → closed（终态，幂等）
 - `abort` 只终止**当前 Run**，Session 回到 `idle` 可继续；Agent 负责回填中断的 tool call，保证历史合法。
 - 失败是 **Run 级**，Session 不进入 `failed`；只有历史损坏等不可恢复情况才 `close`。
 - `closed` 后只读：可加载展示历史，不可继续 `appendRun`；需要续聊时新建 Session（可携带摘要作为上文）。
+
+### 4.1 Run 终局与中断
+
+`Run.outcome` 直接沿用 `SendResult`：
+
+| outcome | 字段 | 说明 |
+|---------|------|------|
+| `completed` | `steps` | 正常完成 |
+| `finished` | `steps / summary` | finish 工具显式结束 |
+| `llmFailed` | `message / kind / retryable / attempts / hint` | 分类后的失败；`retryable` 供 UI 判断能否手动重试 |
+| `maxSteps` | `steps` | 达到步数上限 |
+| `aborted` | — | 用户中断 |
+
+中断三分类（流式固化 / 已声明未执行回填 / 执行中竞速）的上下文与事件差异见 [agent-engine.md](./agent-engine.md) §3.3。会话内核只负责把 Agent 的收口结果**原样记账**：
+
+- 固化后的 assistant 消息带 `interrupted: true`（落盘持久化，发送前由 Provider 剥离该本地标记）；
+- 回填的 tool 消息保证与 `tool_call` 成对，恢复重放时历史合法；
+- `abort` 是**正常终局**：Session 回到 `idle`，可继续下一轮，不进入 `failed`。
 
 ## 5. 身份体系
 
@@ -190,3 +208,9 @@ interface SessionStore {
 - 多客户端同时附着、事件广播、断线补齐
 - 会话分支（fork）、重放历史新建会话
 - 跨设备同步、会话导出与分享
+
+## 12. 变更记录
+
+| 日期 | 变更 | 关联 change |
+|------|------|------------|
+| 2026-11-08 | Run 终局补充 `llmFailed` 九类字段与中断三分类的记账口径；assistant 消息新增 `interrupted` 本地标记（落盘持久化、发送前剥离） | [006-engine-resilience](../../../electron-main/openspec/changes/006-engine-resilience/change.md) |

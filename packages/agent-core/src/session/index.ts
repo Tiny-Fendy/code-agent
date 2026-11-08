@@ -32,7 +32,12 @@ export type {
   ToolConfirmRequest,
 } from './ports.js';
 
-export { SessionBusyError, SessionClosedError, SessionNotFoundError } from './errors.js';
+export {
+  SessionBusyError,
+  SessionClosedError,
+  SessionNotFoundError,
+  SessionNotInitializedError,
+} from './errors.js';
 
 export { systemClock, defaultIdFactory, createSequentialIdFactory } from './ids.js';
 

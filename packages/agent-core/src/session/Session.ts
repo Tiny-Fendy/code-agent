@@ -29,6 +29,7 @@ import {
   SessionBusyError,
   SessionClosedError,
   SessionNotFoundError,
+  SessionNotInitializedError,
 } from './errors.js';
 import type { SessionPorts, ToolConfirmRequest } from './ports.js';
 import type {
@@ -413,4 +414,9 @@ function buildReplayMessages(loaded: LoadedSession): ChatMessage[] {
 }
 
 // 重新导出错误类型，便于宿主从同一入口捕获
-export { SessionBusyError, SessionClosedError, SessionNotFoundError };
+export {
+  SessionBusyError,
+  SessionClosedError,
+  SessionNotFoundError,
+  SessionNotInitializedError,
+};

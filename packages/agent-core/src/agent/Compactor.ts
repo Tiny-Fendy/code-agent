@@ -5,6 +5,7 @@
  * - 压缩后预估仍超触发阈值 → 跳过应用（防抖防御，避免反复压缩）
  * - 摘要请求失败/中断 → 跳过本轮压缩，不中断任务
  * - 应用成功 → yield context_compact 事件
+ * - forceCompact：上下文超限错误触发的强制压缩（跳过阈值检查）
  */
 
 import type { AgentConfig, AgentEvent, Logger } from '../types.js';
@@ -46,15 +47,26 @@ export interface CompactorDeps {
 export class Compactor {
   constructor(private readonly deps: CompactorDeps) {}
 
-  async *maybeCompact(): AsyncGenerator<AgentEvent, void, unknown> {
+  /** 常规触发：仅在逼近窗口阈值时压缩 */
+  async *maybeCompact(): AsyncGenerator<AgentEvent, boolean, unknown> {
+    const cm = this.deps.contextManager;
+    if (!cm.shouldCompact()) return false;
+    return yield* this.compact(false);
+  }
+
+  /** 强制压缩：上下文超限错误后调用，跳过阈值检查，尽量腾出空间 */
+  async *forceCompact(): AsyncGenerator<AgentEvent, boolean, unknown> {
+    return yield* this.compact(true);
+  }
+
+  private async *compact(force: boolean): AsyncGenerator<AgentEvent, boolean, unknown> {
     const cm = this.deps.contextManager;
     const logger = this.deps.logger;
-    if (!cm.shouldCompact()) return;
-
     const range = cm.getCompactableRange();
-    if (range.length === 0) return;
+    if (range.length === 0) return false;
+
     const before = cm.getTokenCount();
-    logger.info('压缩触发', { before, range: range.length });
+    logger.info(force ? '强制压缩触发' : '压缩触发', { before, range: range.length });
     const compactStartAt = Date.now();
 
     // 序列化摘要区为对话记录文本
@@ -80,33 +92,34 @@ export class Compactor {
     this.deps.setCurrentRequest(request);
     try {
       for await (const event of request.events) {
-        if (this.deps.isAborted()) return;
+        if (this.deps.isAborted()) return false;
         if (event.type === LLMEventType.TextDelta) {
           summary += event.data.delta;
         } else if (event.type === LLMEventType.Error) {
           logger.warn('压缩摘要请求失败，跳过本轮压缩', {
             error: event.data.message as string,
           });
-          return; // 摘要请求出错 → 跳过压缩，任务继续
+          return false; // 摘要请求出错 → 跳过压缩，任务继续
         }
       }
     } catch {
       logger.warn('压缩摘要请求异常，跳过本轮压缩');
-      return; // 网络/模型异常 → 跳过压缩，任务继续
+      return false; // 网络/模型异常 → 跳过压缩，任务继续
     } finally {
       this.deps.setCurrentRequest(null);
     }
 
     summary = summary.trim();
-    if (!summary) return;
+    if (!summary) return false;
 
-    // 防抖防御：压缩后仍超触发阈值（摘要体积过大）→ 跳过应用
-    if (cm.estimateAfterCompact(summary) >= cm.getCompactThreshold()) {
+    // 防抖防御：常规压缩后仍超触发阈值（摘要体积过大）→ 跳过应用；
+    // 强制压缩不做此检查：即使仍超限，应用后也一定减少了 token
+    if (!force && cm.estimateAfterCompact(summary) >= cm.getCompactThreshold()) {
       logger.warn('压缩后预估仍超阈值，防抖跳过', {
         estimate: cm.estimateAfterCompact(summary),
         threshold: cm.getCompactThreshold(),
       });
-      return;
+      return false;
     }
 
     cm.compact(summary);
@@ -118,5 +131,6 @@ export class Compactor {
       durationMs: Date.now() - compactStartAt,
     });
     yield AgentEvents.contextCompact(before, after);
+    return true;
   }
 }

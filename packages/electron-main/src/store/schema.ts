@@ -39,6 +39,8 @@ export interface StoredMessage {
   toolCalls?: ToolCall[];
   toolCallId?: string;
   name?: string;
+  /** 用户中断固化的部分输出（本地标记，不进入模型请求） */
+  interrupted?: boolean;
 }
 
 /** 终局结果：RunOutcome 全量 + 错误分类预留字段 */

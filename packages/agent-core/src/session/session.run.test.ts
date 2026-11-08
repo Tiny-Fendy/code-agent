@@ -119,7 +119,10 @@ describe('Session Run 编排', () => {
     h.useProvider(session, new FakeProvider(async function* (callIndex) {
       if (callIndex === 0) {
         yield { type: LLMEventType.TextDelta, data: { delta: '残' } };
-        yield { type: LLMEventType.Error, data: { message: 'API 错误 (401)' } };
+        yield {
+          type: LLMEventType.Error,
+          data: { message: 'API 错误 (401)', kind: 'auth' },
+        };
         return;
       }
       yield {
@@ -129,14 +132,21 @@ describe('Session Run 编排', () => {
     }));
 
     const failed = await collect(session.startRun('第一轮'));
-    expect(failed.result.outcome).toEqual({ status: 'llmFailed', message: 'API 错误 (401)' });
+    expect(failed.result.outcome).toMatchObject({
+      status: 'llmFailed',
+      message: 'API 错误 (401)',
+      kind: 'auth',
+      retryable: false,
+      attempts: 1,
+    });
     expect(session.currentStatus).toBe('idle');
 
     const ok = await collect(session.startRun('第二轮'));
     expect(ok.result.outcome).toEqual({ status: 'completed', steps: 1 });
 
     const loaded = await h.store.load(session.id);
-    expect(loaded.runs[0].outcome).toEqual({ status: 'llmFailed', message: 'API 错误 (401)' });
-    expect(loaded.runs[1].outcome).toEqual({ status: 'completed', steps: 1 });
+    // 落盘往返不丢字段：直接与内存终局整体比对
+    expect(loaded.runs[0].outcome).toEqual(failed.result.outcome);
+    expect(loaded.runs[1].outcome).toEqual(ok.result.outcome);
   });
 });

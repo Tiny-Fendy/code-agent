@@ -210,11 +210,20 @@ describe('Agent.run 终局结果', () => {
     const { events, result } = await collect(
       createAgent(async function* () {
         yield { type: LLMEventType.TextDelta, data: { delta: '残' } };
-        yield { type: LLMEventType.Error, data: { message: 'API 错误 (401): unauthorized' } };
+        yield {
+          type: LLMEventType.Error,
+          data: { message: 'API 错误 (401): unauthorized', kind: 'auth' },
+        };
       }).run('hi'),
     );
 
-    expect(result).toEqual({ status: 'llmFailed', message: 'API 错误 (401): unauthorized' });
+    expect(result).toMatchObject({
+      status: 'llmFailed',
+      message: 'API 错误 (401): unauthorized',
+      kind: 'auth',
+      retryable: false,
+      attempts: 1,
+    });
     expect(events.map((e) => e.type)).toEqual(['text_delta']);
   });
 
@@ -412,7 +421,7 @@ describe('Agent.run 门控中断', () => {
     expect(events.some((e) => e.type === 'tool_call_start')).toBe(false);
   });
 
-  it('LLM 流中断：不产生 assistant/tool 消息，也不补齐', async () => {
+  it('LLM 流中断：固化已输出的部分文本，不产生 tool 消息', async () => {
     const agent = createAgent(async function* () {
       yield { type: LLMEventType.TextDelta, data: { delta: 'x' } };
       await new Promise((r) => setTimeout(r, 30));
@@ -426,8 +435,13 @@ describe('Agent.run 门控中断', () => {
     let r = await gen.next();
     while (!r.done) r = await gen.next();
     expect(r.value).toEqual({ status: 'aborted' });
-    // assistant 消息未落地，无需（也不应）补齐
-    expect(agent.getHistory().some((m) => m.role === 'assistant' || m.role === 'tool')).toBe(false);
+    // 第四期中断语义：部分输出固化为 interrupted assistant，未声明工具则无需补齐
+    const history = agent.getHistory();
+    const assistant = history.filter((m) => m.role === 'assistant');
+    expect(assistant).toHaveLength(1);
+    expect(assistant[0]).toMatchObject({ interrupted: true });
+    expect(assistant[0].content).toContain('（输出被用户中断）');
+    expect(history.some((m) => m.role === 'tool')).toBe(false);
   });
 
   it('中断后同一 Agent 可再次 run（取消源不跨 run 残留）', async () => {
@@ -499,7 +513,10 @@ describe('Agent.run 日志埋点（FakeLogger 注入）', () => {
 
   it('LLM 失败：LLM 调用失败 error + 终局 llmFailed 携带错误信息', async () => {
     const { agent, logger } = createAgentWithLogger(async function* () {
-      yield { type: LLMEventType.Error, data: { message: '[network] boom' } };
+      yield {
+        type: LLMEventType.Error,
+        data: { message: '[network] boom', kind: 'network', retryable: false },
+      };
     });
 
     await collect(agent.run('hi'));

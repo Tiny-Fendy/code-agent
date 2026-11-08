@@ -110,32 +110,8 @@ export class Agent {
     this.maxSteps = config.maxSteps ?? 10;
     this.contextManager = new ContextManager(
       config.contextTokens,
-      ContextManager.DEFAULT_TOOL_RESULT_LIMIT,
-      this.logger,
       options?.onMessage,
     );
-
-    const caller = new LLMCaller({
-      getProvider: () => this.llm,
-      getConfig: () => this.config,
-      contextManager: this.contextManager,
-      toolManager: this.toolManager,
-      logger: this.logger,
-      isAborted: () => this.aborted,
-      setCurrentRequest: (request) => {
-        this.currentRequest = request;
-      },
-    });
-
-    const tools = new ToolOrchestrator({
-      toolManager: this.toolManager,
-      contextManager: this.contextManager,
-      logger: this.logger,
-      isAborted: () => this.aborted,
-      getSignal: () => this.toolContext.signal,
-      onConfirm: options?.onConfirm,
-      getToolContext: () => this.toolContext,
-    });
 
     const compactor = new Compactor({
       getProvider: () => this.llm,
@@ -147,6 +123,38 @@ export class Agent {
         this.currentRequest = request;
       },
       onSummary: options?.onSummary,
+    });
+
+    const retry = {
+      sleep:
+        options?.retry?.sleep ??
+        ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))),
+      random: options?.retry?.random ?? Math.random,
+    };
+
+    const caller = new LLMCaller({
+      getProvider: () => this.llm,
+      getConfig: () => this.config,
+      contextManager: this.contextManager,
+      toolManager: this.toolManager,
+      logger: this.logger,
+      isAborted: () => this.aborted,
+      getSignal: () => this.toolContext.signal,
+      setCurrentRequest: (request) => {
+        this.currentRequest = request;
+      },
+      forceCompact: () => compactor.forceCompact(),
+      retry,
+    });
+
+    const tools = new ToolOrchestrator({
+      toolManager: this.toolManager,
+      contextManager: this.contextManager,
+      logger: this.logger,
+      isAborted: () => this.aborted,
+      getSignal: () => this.toolContext.signal,
+      onConfirm: options?.onConfirm,
+      getToolContext: () => this.toolContext,
     });
 
     this.loop = new ReActLoop({

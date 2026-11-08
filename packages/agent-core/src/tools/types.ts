@@ -27,6 +27,12 @@ export interface ToolResult {
   success: boolean;
   content: string;
   error?: string;
+  /**
+   * 执行因用户中断而收口（工具可能仍在后台运行，存在副作用风险）
+   *
+   * UI 应据此提示「可能已产生副作用」，不要展示为普通失败。
+   */
+  interrupted?: boolean;
 }
 
 /** 工具执行上下文（宿主环境提供给工具的能力） */

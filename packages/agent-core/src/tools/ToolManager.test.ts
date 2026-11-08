@@ -19,6 +19,20 @@ class BombTool extends BaseTool {
   }
 }
 
+class BigContentTool extends BaseTool {
+  name: string;
+  description = 'test';
+  parameters = { type: 'object', properties: {} } as any;
+  requiresConfirmation = false;
+  constructor(private readonly content: string, name = 'big') {
+    super();
+    this.name = name;
+  }
+  protected async run() {
+    return { success: true, content: this.content };
+  }
+}
+
 describe('ToolManager', () => {
   const sandbox = mkdtempSync(join(tmpdir(), 'toolmanager-test-'));
   const tm = new ToolManager(sandbox);
@@ -70,5 +84,24 @@ describe('ToolManager', () => {
     expect(bombResult.success).toBe(false);
     expect(bombResult.error).toContain('boom');
     expect(tm.getDefinitions()).toHaveLength(10);
+  });
+
+  it('超过 100KB 的工具结果在出口截断，保留头部', async () => {
+    const manager = new ToolManager(sandbox);
+    manager.register(new BigContentTool('A'.repeat(120_000) + 'B'.repeat(20_000)));
+    const result = await manager.execute('big', {}, ctx);
+    expect(result.content.length).toBeLessThanOrEqual(100_000);
+    expect(result.content.startsWith('A')).toBe(true);
+    expect(result.content).toContain('已截断');
+    expect(result.content).not.toContain('B');
+  });
+
+  it('run_command 超限时保留尾部（退出码/汇总在末尾）', async () => {
+    const manager = new ToolManager(sandbox);
+    manager.register(new BigContentTool('A'.repeat(120_000) + 'EXIT_CODE=0', 'run_command'));
+    const result = await manager.execute('run_command', {}, ctx);
+    expect(result.content.length).toBeLessThanOrEqual(100_000);
+    expect(result.content.endsWith('EXIT_CODE=0')).toBe(true);
+    expect(result.content).toContain('已截断');
   });
 });

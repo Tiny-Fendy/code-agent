@@ -62,32 +62,12 @@ describe('ContextManager token 估算', () => {
   });
 });
 
-describe('ContextManager tool 结果入口截断', () => {
-  it('恰好等于上限不截断', () => {
+describe('ContextManager 不再改写工具结果', () => {
+  it('超长 tool 结果原样保留（截断已上移到 ToolManager 出口）', () => {
     const cm = new ContextManager();
-    cm.addMessage({ role: 'tool', content: 'x'.repeat(4000), toolCallId: 't1', name: 'run_command' });
-    expect(cm.getLastMessage()!.content).toBe('x'.repeat(4000));
-  });
-
-  it('未超限原样保留', () => {
-    const cm = new ContextManager();
-    cm.addMessage({ role: 'tool', content: 'x'.repeat(3000), toolCallId: 't1', name: 'run_command' });
-    expect(cm.getLastMessage()!.content).toBe('x'.repeat(3000));
-  });
-
-  it('超限截断：头 2/3 + 尾 1/3 + 提示', () => {
-    const original = 'A'.repeat(5000) + 'B'.repeat(5000);
-    const cm = new ContextManager();
+    const original = 'x'.repeat(200_000);
     cm.addMessage({ role: 'tool', content: original, toolCallId: 't1', name: 'run_command' });
-    const stored = cm.getLastMessage()!.content;
-    const headLen = Math.floor(4000 * 2 / 3);
-    const tailLen = 4000 - headLen;
-    const removed = 10000 - headLen - tailLen;
-    const marker = `...[已截断 ${removed} 字符]...`;
-    expect(stored.startsWith('A'.repeat(headLen))).toBe(true);
-    expect(stored.endsWith('B'.repeat(tailLen))).toBe(true);
-    expect(stored).toContain(marker);
-    expect(stored.length).toBeLessThanOrEqual(4000 + marker.length + 2);
+    expect(cm.getLastMessage()!.content).toBe(original);
   });
 
   it('user 消息超限也不截断', () => {
@@ -96,40 +76,12 @@ describe('ContextManager tool 结果入口截断', () => {
     expect(cm.getLastMessage()!.content).toBe('x'.repeat(10000));
   });
 
-  it('自定义上限生效', () => {
-    const cm = new ContextManager(8000, 100);
-    cm.addMessage({ role: 'tool', content: 'y'.repeat(150), toolCallId: 't1', name: 'run_command' });
-    const stored = cm.getLastMessage()!.content;
-    expect(stored.length).toBeLessThan(150);
-    expect(stored).toContain('已截断');
-  });
-
-  it('截断不修改调用方原对象', () => {
-    const original = { role: 'tool' as const, content: 'x'.repeat(10000), toolCallId: 't1', name: 't' };
-    const cm = new ContextManager();
+  it('观察者收到未经改写的内容', () => {
+    const seen: ChatMessage[] = [];
+    const cm = new ContextManager(8000, message => seen.push(message));
+    const original = { role: 'tool' as const, content: 'y'.repeat(150), toolCallId: 't1', name: 't' };
     cm.addMessage(original);
-    expect(original.content.length).toBe(10000);
-  });
-
-  it('超限截断时输出 warn 日志（含原长度与上限），未超限不输出', () => {
-    const logs: Array<{ level: string; message: string; context?: Record<string, unknown> }> = [];
-    const logger = {
-      debug: () => {},
-      info: () => {},
-      warn: (message: string, context?: Record<string, unknown>) => {
-        logs.push({ level: 'warn', message, context });
-      },
-      error: () => {},
-    };
-    const cm = new ContextManager(8000, 100, logger);
-
-    cm.addMessage({ role: 'tool', content: 'y'.repeat(150), toolCallId: 't1', name: 'run_command' });
-    expect(logs).toHaveLength(1);
-    expect(logs[0].message).toBe('tool 结果超限截断');
-    expect(logs[0].context).toMatchObject({ length: 150, limit: 100 });
-
-    cm.addMessage({ role: 'tool', content: 'z'.repeat(50), toolCallId: 't2', name: 'run_command' });
-    expect(logs).toHaveLength(1); // 未超限无日志
+    expect(seen).toEqual([original]);
   });
 });
 

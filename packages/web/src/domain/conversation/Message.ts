@@ -78,6 +78,11 @@ export class Message {
     this.parts.push(part);
   }
 
+  /** 清空已产生的片段（自动重试前丢弃半截输出） */
+  resetContent(): void {
+    this.parts.length = 0;
+  }
+
   /** 收口流式状态 */
   close(): void {
     this.streaming = false;

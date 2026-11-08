@@ -39,3 +39,18 @@ export class SessionNotFoundError extends Error {
     this.name = 'SessionNotFoundError';
   }
 }
+
+/**
+ * 宿主尚未完成会话初始化（init 未完成或创建失败后直接 send）
+ *
+ * 与 busy/closed 同属可恢复业务错误：调用方应提示「会话未就绪」，
+ * 而不是把它当成进程异常。
+ */
+export class SessionNotInitializedError extends Error {
+  readonly code = 'session_not_initialized' as const;
+
+  constructor() {
+    super('会话尚未初始化，请稍后重试');
+    this.name = 'SessionNotInitializedError';
+  }
+}

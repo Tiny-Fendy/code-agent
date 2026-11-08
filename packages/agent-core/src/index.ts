@@ -27,6 +27,7 @@ export {
   SessionBusyError,
   SessionClosedError,
   SessionNotFoundError,
+  SessionNotInitializedError,
   InMemorySessionStore,
   systemClock,
   defaultIdFactory,

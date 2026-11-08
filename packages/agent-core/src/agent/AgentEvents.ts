@@ -6,6 +6,7 @@
  */
 
 import type { AgentEvent, ChatMessage } from '../types.js';
+import type { ErrorKind } from '../errors/kinds.js';
 
 export const AgentEvents = {
   textDelta(delta: string): AgentEvent {
@@ -24,5 +25,15 @@ export const AgentEvents = {
 
   contextCompact(before: number, after: number): AgentEvent {
     return { type: 'context_compact', data: { before, after } };
+  },
+
+  llmRetry(data: {
+    kind: ErrorKind;
+    attempt: number;
+    maxAttempts: number;
+    delayMs: number;
+    message: string;
+  }): AgentEvent {
+    return { type: 'llm_retry', data };
   },
 };

@@ -6,7 +6,11 @@
  */
 
 /** 会话内核错误码 */
-export type SessionErrorCode = 'session_busy' | 'session_closed' | 'session_not_found';
+export type SessionErrorCode =
+  | 'session_busy'
+  | 'session_closed'
+  | 'session_not_found'
+  | 'session_not_initialized';
 
 /** 路径守卫错误码 */
 export type PathGuardErrorCode =

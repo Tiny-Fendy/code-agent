@@ -5,7 +5,7 @@
  * 确认按钮交给 ToolConfirmActions，本组件只负责「卡片长什么样」。
  */
 
-import { Card, Space, Tag, Typography } from 'antd';
+import { Alert, Card, Space, Tag, Typography } from 'antd';
 import {
   CheckCircleOutlined,
   CloseCircleOutlined,
@@ -69,6 +69,13 @@ export default function ToolCallPartView({ toolCall }: ToolCallPartViewProps) {
                   : toolCall.result.error ?? '未知错误'}
               </code>
             </pre>
+            {toolCall.result.interrupted && (
+              <Alert
+                type="warning"
+                showIcon
+                message="工具执行被中断，可能已产生副作用"
+              />
+            )}
           </div>
         )}
       </Space>

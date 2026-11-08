@@ -21,7 +21,12 @@ function messageOf(error: RunError): string {
       return '已停止';
     case 'maxSteps':
       return '已达最大思考步数，任务可能未完成';
-    case 'llmFailed':
+    case 'llmFailed': {
+      const base = error.hint ?? error.message ?? '对话失败';
+      return error.attempts && error.attempts > 1
+        ? `${base}（已尝试 ${error.attempts} 次）`
+        : base;
+    }
     case 'rpcFailed':
       return error.message ?? '对话失败';
   }

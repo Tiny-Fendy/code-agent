@@ -8,9 +8,12 @@
 import type { AgentEvent, SendResult } from '../types.js';
 import type { ContextManager } from '../context/ContextManager.js';
 import { AgentEvents } from './AgentEvents.js';
-import type { LLMCaller } from './LLMCaller.js';
+import type { LLMCallResult, LLMCaller } from './LLMCaller.js';
 import type { ToolOrchestrator } from './ToolOrchestrator.js';
 import type { Compactor } from './Compactor.js';
+
+/** 流式中断时追加到部分输出末尾的标记（同时用于上下文与 UI） */
+const INTERRUPTED_MARKER = '\n\n（输出被用户中断）';
 
 export interface ReActLoopDeps {
   contextManager: ContextManager;
@@ -46,18 +49,36 @@ export class ReActLoop {
       }
 
       // ---- 思考阶段：调用 LLM ----
-      const { message: assistantMessage, error } = yield* this.deps.caller.call();
+      const call = yield* this.deps.caller.call();
 
       if (isAborted()) {
+        // 中断语义：已输出的部分必须固化，已声明的工具必须补齐
+        yield* this.finalizeInterrupted(call);
         return { status: 'aborted' };
       }
-      if (error !== undefined) {
-        return { status: 'llmFailed', message: error };
+      if (call.error !== undefined) {
+        return {
+          status: 'llmFailed',
+          message: call.error,
+          kind: call.kind,
+          retryable: call.retryable,
+          attempts: call.attempts,
+          hint: call.hint,
+        };
       }
-      if (!assistantMessage) {
-        // LLM 流既未给出完整消息也未报错（异常的上游行为）
-        return { status: 'llmFailed', message: 'LLM 响应异常结束（无完整消息）' };
+      if (!call.message) {
+        // 兜底：provider 未给错误也未给完整消息（异常的上游实现）
+        return {
+          status: 'llmFailed',
+          message: 'LLM 响应异常结束（无完整消息）',
+          kind: 'stream_broken',
+          retryable: true,
+          attempts: call.attempts ?? 1,
+          hint: '输出流意外结束',
+        };
       }
+
+      const assistantMessage = call.message;
 
       // 把 assistant 消息加入上下文
       contextManager.addMessage(assistantMessage);
@@ -98,5 +119,37 @@ export class ReActLoop {
 
     // 超出最大步数
     return { status: 'maxSteps', steps: this.deps.maxSteps };
+  }
+
+  /**
+   * 中断收口：按中断发生的阶段固化已经产生的输出
+   *
+   * - 流式中：partial text + 中断标记，作为 interrupted assistant 消息入上下文
+   * - 已声明未执行：补齐每个 tool_call 的「未执行」tool 消息
+   * - 完整消息已产生：正常入上下文，再补齐未执行的工具
+   */
+  private async *finalizeInterrupted(
+    call: LLMCallResult,
+  ): AsyncGenerator<AgentEvent, void, unknown> {
+    const { contextManager } = this.deps;
+
+    if (call.message) {
+      contextManager.addMessage(call.message);
+      const toolCalls = call.message.toolCalls;
+      if (toolCalls && toolCalls.length > 0) {
+        yield* this.deps.tools.backfillAborted(toolCalls);
+      }
+      return;
+    }
+
+    if (call.partialText) {
+      // UI 已显示部分文本，这里只补中断标记，保持两边一致
+      yield AgentEvents.textDelta(INTERRUPTED_MARKER);
+      contextManager.addMessage({
+        role: 'assistant',
+        content: call.partialText + INTERRUPTED_MARKER,
+        interrupted: true,
+      });
+    }
   }
 }

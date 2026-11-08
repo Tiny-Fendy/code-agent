@@ -483,6 +483,15 @@
 | Q6 | 项目记忆写入边界 | `AGENTS.md` 只读；`.agent/` 仅宿主写、模型写工具禁止；首次写验证命令前确认；**不自动修改 `.gitignore`**，只提示并给出可复制片段 | 若改为自动追加 `.gitignore`，体验更顺，但会修改用户仓库文件；若允许模型写 `.agent/`，会引入自我配置漂移，不建议 |
 | Q7 | testkit 目录 | 在第四期拆 `Agent.ts` 时，把 `session.testkit.ts` 迁到独立 `testkit/` 目录，满足基线 §5.4 | 若暂不迁，功能不受影响，但每多一期就多一批用例依赖旧路径；迁移成本约 0.5–1 人日 |
 
+### 7.3 第四期实施决策（L2 增量）
+
+| # | 决策 | 结论 | 理由 | 代价 |
+|---|------|------|------|------|
+| B1 | 重试可见的承载方式 | 新增独立 `llm_retry` 事件 `{kind, attempt, maxAttempts, delayMs, message}`；UI 清空当前半截输出并展示重试提示 | 复用 `text_delta` 会把过程混入内容，复用 `error` 会与终局语义冲突；独立事件让渲染层能明确"丢弃半截、重新开始" | AgentEvent 联合类型扩展，宿主与 UI 都必须处理新事件；漏处理的宿主会显示重复文本 |
+| B2 | 未初始化会话的错误码 | 新增 `chat.NOT_INITIALIZED`（`SessionNotInitializedError`），不再退化为 `RPC_HANDLER_ERROR` | 初始化前 send 属于可预期的状态错误，需可区分、可诊断；与 `chat.BUSY` / `chat.CLOSED` 同族 | 当前 UI 走不到该路径，属于为自动化宿主与日志保留的覆盖；已在 rpc-communication §5.3 写明 |
+| B3 | 用户中断的 assistant 标记 | `ChatMessage.interrupted?: boolean`，随 Run 落盘；发送前由 Provider 剥离 | 历史需要区分"用户主动中断的半成品"与模型正常输出；本地标记不进入模型请求，避免污染上下文 | 落盘 schema 增加可选字段（无 migration）；每个 Provider 都必须记得剥离 |
+| B4 | RPC 取消的收口时序 | 流立即 `end{aborted}`；内核在后台排空到自然终局并落盘（详见 rpc-communication §5.5） | 取消必须即时；内核又必须把回填与固化记账，否则历史不合法 | 中断收口结果不经由该条流回传；UI 本地复位，靠落盘/历史看到结果 |
+
 ---
 
 ## 8. 下一步
@@ -494,7 +503,8 @@
 2. 上述完成后再做 `JsonSessionStore`，逐条对齐 `SessionStore` 的内存实现；然后迁移 `ConfigServiceImpl`，最后接 `SessionHost` 与 apiKey 加密。
 3. 第三期结束前补 `packages/electron-main/openspec/systems/` 的存储设计文档；第四期起按本表推进，每期结束同步缺口计划状态。
 
-> 现有 `packages/electron-main/openspec/changes/` 到 `004-session-host`，第三期从 `005` 起编号。
+> 现有 `packages/electron-main/openspec/changes/` 到 `004-session-host`，第三期从 `005` 起编号，
+> 第四期从 `006` 起编号。
 
 ---
 

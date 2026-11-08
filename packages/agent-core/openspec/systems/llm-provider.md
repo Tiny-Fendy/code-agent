@@ -48,6 +48,24 @@ LLM 接入按职责拆为三层，网络与业务严格分离：
 
 chat() 返回 `LLMRequest` 句柄：`events`（AsyncGenerator\<LLMEvent\>）最后一定以 message_complete 或 error 收尾；`abort()` 立即中断在途请求。发送与取消同属请求生命周期，随句柄一并返回。
 
+### 4.1 错误九分类（provider 侧翻译）
+
+`error` 事件的 data 携带 `LLMErrorData { message, kind, retryable, status?, hint? }`。provider 只负责**翻译**，是否重试由 Agent 决策（策略见 [agent-engine.md](./agent-engine.md) §3.7）。
+
+| kind | 判定来源 | 默认 retryable |
+|------|----------|----------------|
+| `auth` | HTTP 401 / 403 | 否 |
+| `rate_limit` | HTTP 429 | 是 |
+| `server` | HTTP ≥ 500 | 是 |
+| `network` | fetch 拒绝 / 连接失败 / 408 / 超时 | 是（provider 标记 `retryable:false` 时尊重，如总时长超时） |
+| `bad_request` | HTTP 400 且非上下文文案 | 否 |
+| `context_limit` | HTTP 400 且文案命中上下文超限正则 | 是（由 Agent 压缩一次后重试） |
+| `stream_broken` | 流结束但无内容（无 `[DONE]` / `choices` 全空） | 是 |
+| `invalid_output` | SSE data 行 JSON 解析失败 | 是 |
+| `aborted` | 用户取消（不产生 error 事件，走中断收口） | 否 |
+
+未识别的错误保留原文案，`kind` 缺省时由 Agent 按 `stream_broken` 兜底。
+
 ## 5. 关键设计决策
 
 | 决策 | 理由 |
@@ -85,7 +103,9 @@ chat() 返回 `LLMRequest` 句柄：`events`（AsyncGenerator\<LLMEvent\>）最�
 
 - 严格解析策略：畸形 data 行以 error 事件终结流（对齐 fetch-sse-client），不做静默跳过
 - 未开放 reconnect / 自定义超时配置（库默认 connect 10s / read 30s / total 0；重放语义敏感，开放前需单独评估）
-- 未实现重试、限流、token 用量统计
+- provider 不做重试与限流；重试由 Agent 的 LLMCaller 负责（§4.1、agent-engine §3.7）
+- 未实现 token 用量统计
+- 已输出的 partial 文本在重试时由 Agent 侧丢弃，provider 不做续传
 - 仅支持 OpenAI 兼容流式协议（`/chat/completions` + SSE）
 - Mock 不做录制/回放、不模拟 token 用量
 
@@ -97,3 +117,4 @@ chat() 返回 `LLMRequest` 句柄：`events`（AsyncGenerator\<LLMEvent\>）最�
 | 2026-10-17 | 三层拆分方案定稿：fetch-sse-client API v2（类 + 事件驱动）设计完成；本文档补录，填掉 systems README 中"LLM 接入—待记录"占位 | libs/fetch-sse-client API 重设计讨论 |
 | 2026-10-18 | MockProvider 落地：剧本驱动 + 双入口切换（chat() 入口委托），新增 §6 MockProvider 与已知限制小节 | mock-provider |
 | 2026-10-19 | 三层拆分落地：chat() 接入 SSEClient（push-pull 队列桥接）、OpenAIAccumulator 独立成类；畸形 data 从静默跳过改为 error 终结，新增超时能力；错误 message 统一 `[type]` 前缀 | sse-client-integration |
+| 2026-11-08 | 错误九分类：error 事件携带 `kind/retryable/status/hint`，新增 §4.1 映射表；空流（无 `[DONE]` 且无内容）由静默结束改为 `stream_broken`；请求体剥离 `interrupted` 本地标记 | 006-engine-resilience |

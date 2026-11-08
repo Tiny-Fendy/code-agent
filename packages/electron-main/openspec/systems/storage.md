@@ -94,6 +94,9 @@
   - 增量追加消息会带来写放大，并引入"哪些部分消息算数、与终局补全如何竞态"的复杂失败语义。
   用户可见表现：历史中该轮显示原始输入与中断状态，没有部分助手输出；下一轮从干净上下文开始。
   若未来要求保留半截输出，需按变更机制另立方案并评估写放大，不能直接在恢复逻辑里补。
+- **`StoredMessage.interrupted` 是本地标记**：用户主动中断时由 Agent 写入 assistant 消息，
+  加载时原样恢复；发送给模型前由 Provider 剥离，不进入请求体。与崩溃恢复的 `status:'interrupted'` 不是同一概念：
+  前者是"这一轮已正常记账，但内容被用户中断"，后者是"这一轮没有终局记录"。
 - **meta 自愈**：`runCount` 取 meta 与全部 Run `index` 的最大值；`updatedAt` 取 meta、Run、摘要三者的最大值。
   因此"header 已写、meta 未写"的崩溃不会造成计数漂移。
 - 运行时消息在落盘时带稳定 id（`<runId>:m<序号>`），加载时去掉 id 还原为 `ChatMessage`。
@@ -197,6 +200,9 @@
 
 ## 10. 变更记录
 
+- 2026-11：第四期接入：`StoredMessage` 增加可选 `interrupted` 本地标记并随加载恢复；
+  用户中断与崩溃中断的语义区分见 §5。复审记录见
+  [changes/006-engine-resilience/change.md](../changes/006-engine-resilience/change.md)。
 - 2026-11：第三期持久化与恢复落地（`JsonFileStore` / `JsonSessionStore` / config 加密）；
   apiKey 明文残留核查结论见 §8.4。期次复审与偏差清单见
   [changes/005-persistence-and-recovery/change.md](../changes/005-persistence-and-recovery/change.md)。
