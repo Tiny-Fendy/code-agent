@@ -7,10 +7,10 @@
 export type {
   SessionScope,
   SessionMeta,
-  TurnHeader,
-  TurnRecord,
+  RunHeader,
+  RunRecord,
   SummaryRecord,
-  TurnResult,
+  RunResult,
   LoadedSession,
 } from './types.js';
 

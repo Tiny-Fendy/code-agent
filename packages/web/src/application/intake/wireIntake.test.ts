@@ -18,7 +18,7 @@ function toolCallOf(conv: Conversation, index: number) {
 describe('applyWireEvent', () => {
   it('text_delta：增量归并到同一文本片段', () => {
     const conv = new Conversation();
-    conv.beginTurn('hi');
+    conv.beginRun('hi');
     applyWireEvent(conv, { type: 'text_delta', data: { delta: '你' } });
     applyWireEvent(conv, { type: 'text_delta', data: { delta: '好' } });
 
@@ -27,7 +27,7 @@ describe('applyWireEvent', () => {
 
   it('tool_call_delta：同 id 增量拼接，多个工具各自成卡片', () => {
     const conv = new Conversation();
-    conv.beginTurn('hi');
+    conv.beginRun('hi');
     applyWireEvent(conv, {
       type: 'tool_call_delta',
       data: { toolCalls: [{ id: 'a', name: 'read_file', arguments: '{"pa' }] },
@@ -43,7 +43,7 @@ describe('applyWireEvent', () => {
 
   it('tool_call_start：完整参数对象覆盖此前增量', () => {
     const conv = new Conversation();
-    conv.beginTurn('hi');
+    conv.beginRun('hi');
     applyWireEvent(conv, {
       type: 'tool_call_delta',
       data: { toolCalls: [{ id: 'a', name: 'read_file', arguments: '{"pa' }] },
@@ -58,7 +58,7 @@ describe('applyWireEvent', () => {
 
   it('tool_call_confirm：卡片挂起并进入 awaitingConfirm', () => {
     const conv = new Conversation();
-    conv.beginTurn('hi');
+    conv.beginRun('hi');
     applyWireEvent(conv, {
       type: 'tool_call_confirm',
       data: { toolCallId: 'a', toolName: 'write_file', arguments: { path: '/x' } },
@@ -71,7 +71,7 @@ describe('applyWireEvent', () => {
 
   it('tool_call_result：按 success 收口；拒绝后的迟到结果不覆盖', () => {
     const conv = new Conversation();
-    conv.beginTurn('hi');
+    conv.beginRun('hi');
     applyWireEvent(conv, {
       type: 'tool_call_confirm',
       data: { toolCallId: 'a', toolName: 'write_file', arguments: {} },
@@ -87,7 +87,7 @@ describe('applyWireEvent', () => {
 
   it('message_complete：收口当前消息，后续文本新开一条', () => {
     const conv = new Conversation();
-    conv.beginTurn('hi');
+    conv.beginRun('hi');
     applyWireEvent(conv, { type: 'text_delta', data: { delta: '第一步' } });
     applyWireEvent(conv, {
       type: 'message_complete',
@@ -103,7 +103,7 @@ describe('applyWireEvent', () => {
 
   it('context_compact：界面不消费，状态不变', () => {
     const conv = new Conversation();
-    conv.beginTurn('hi');
+    conv.beginRun('hi');
     const before = conv.getSnapshot();
     applyWireEvent(conv, { type: 'context_compact', data: { before: 10, after: 3 } });
     expect(conv.getSnapshot()).toEqual(before);
@@ -113,7 +113,7 @@ describe('applyWireEvent', () => {
 describe('endTurnFromWire', () => {
   it('completed / finished 视为正常完成', () => {
     const conv = new Conversation();
-    conv.beginTurn('hi');
+    conv.beginRun('hi');
     endTurnFromWire(conv, { status: 'completed', result: { status: 'completed', steps: 1 } });
     expect(conv.status).toBe('idle');
     expect(conv.getSnapshot().messages[1].error).toBeUndefined();
@@ -121,7 +121,7 @@ describe('endTurnFromWire', () => {
 
   it('业务失败映射为对应错误', () => {
     const conv = new Conversation();
-    conv.beginTurn('hi');
+    conv.beginRun('hi');
     endTurnFromWire(conv, {
       status: 'completed',
       result: { status: 'llmFailed', message: '上游失败' },
@@ -134,7 +134,7 @@ describe('endTurnFromWire', () => {
 
   it('RPC 失败与中断分别映射为 rpcFailed / aborted', () => {
     const conv = new Conversation();
-    conv.beginTurn('hi');
+    conv.beginRun('hi');
     endTurnFromWire(conv, { status: 'failed', error: { code: 'RPC_X', message: '通道断开' } });
     expect(conv.getSnapshot().messages[1].error).toEqual({
       kind: 'rpcFailed',
@@ -142,7 +142,7 @@ describe('endTurnFromWire', () => {
     });
 
     const conv2 = new Conversation();
-    conv2.beginTurn('hi');
+    conv2.beginRun('hi');
     endTurnFromWire(conv2, { status: 'aborted' });
     expect(conv2.getSnapshot().messages[1].error).toEqual({ kind: 'aborted' });
   });

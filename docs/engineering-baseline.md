@@ -65,7 +65,7 @@ src/
 
 ```text
 src/
-├─ domain/         # 领域模型与规则（Conversation / Turn / Message）
+├─ domain/         # 领域模型与规则（Conversation / Run / Message）
 ├─ application/    # 用例编排、gateway 端口、事件翻译
 ├─ infrastructure/ # RPC 客户端与 mock transport
 └─ presentation/   # React 组件、hooks、store（薄）
@@ -114,7 +114,7 @@ electron-main / web
 | `ChatMessage` / `ChatRole` | agent-core |
 | `ToolCall` / `ToolDefinition` / `ToolResult` / `ToolContext` | agent-core |
 | `AgentEvent` / `SendResult` | agent-core |
-| `SessionId` / `TurnId` / `SessionStatus` / `SessionScope` / `TurnOutcome` | agent-core |
+| `SessionId` / `RunId` / `SessionStatus` / `SessionScope` / `RunOutcome` | agent-core |
 | `Logger` / `LogLevel` / `UserInputCallback`（端口） | agent-core |
 | `AppConfig` / `TestConnResult` / `FileNode` / `SessionInfo` / RPC 契约 | contracts |
 
@@ -317,14 +317,11 @@ export const chatSchemas = {
 
 ### 3.2 测试文件位置统一
 
-现状分歧：
+现状：五个包（agent-core / electron-main / web / rpc / fetch-sse-client）的测试均已与源码同目录（colocate），原 `test/` 目录已移除。
 
-- `agent-core` 用独立 `test/` 目录镜像 `src/`
-- `web` 与 `electron-main` 与被测文件同目录（colocate）
+决策依据：**统一为 colocate**。理由：重命名与移动文件时测试跟着走，不会漏；镜像目录结构靠人维护，早晚漂移。
 
-决策：**统一为 colocate**。理由：重命名与移动文件时测试跟着走，不会漏；镜像目录结构靠人维护，早晚漂移。
-
-连带调整：`tsc` 构建的包必须在 `tsconfig` 中 `exclude: ["**/*.test.ts"]`，否则测试会被编译进 `dist`。这是 colocate 的唯一代价，配置一次即可。
+连带调整：`tsc` 构建的包必须在 `tsconfig` 中 `exclude: ["src/**/*.test.ts", "src/**/*.testkit.ts"]`，并另建 `tsconfig.test.json`（`rootDir: "."`、`noEmit`、`composite: false`）把测试纳入类型检查，否则测试会被编译进 `dist`。
 
 ### 3.3 模块规模
 
@@ -521,7 +518,7 @@ RPC 层只做映射，不做判断——"哪些 code 该提示什么"属于 rend
 
 ### 5.3 测试写在接缝上
 
-分期重构（`Turn` → `Run`、agent-core 脱依赖、schema 化）会让绑在内部类型上的测试大面积返工。因此：
+已发生与计划中的重构（`Turn` → `Run`、agent-core 脱依赖、schema 化）会让绑在内部类型上的测试大面积返工。因此：
 
 - 测公开 API 的**行为**，不测内部类型的**形状**
 - 测**端口契约**（给定输入，产出什么事件 / 结果），不测实现调用顺序

@@ -16,16 +16,16 @@ import type {
   LoadedSession,
   SessionMeta,
   SummaryRecord,
-  TurnHeader,
-  TurnRecord,
+  RunHeader,
+  RunRecord,
 } from '../types.js';
 
 interface SessionEntry {
   meta: SessionMeta;
   /** 按开始顺序保存的 header（含尚未终局的轮次） */
-  headers: TurnHeader[];
-  /** 已终局的记录，按 turnId 索引 */
-  records: Map<string, TurnRecord>;
+  headers: RunHeader[];
+  /** 已终局的记录，按 runId 索引 */
+  records: Map<string, RunRecord>;
   summaries: SummaryRecord[];
 }
 
@@ -44,16 +44,16 @@ export class InMemorySessionStore implements SessionStore {
     });
   }
 
-  async appendTurnHeader(sessionId: SessionId, header: TurnHeader): Promise<void> {
+  async appendRunHeader(sessionId: SessionId, header: RunHeader): Promise<void> {
     const entry = this.require(sessionId);
     entry.headers.push(structuredClone(header));
-    entry.meta.turnCount = Math.max(entry.meta.turnCount, header.index);
+    entry.meta.runCount = Math.max(entry.meta.runCount, header.index);
     entry.meta.updatedAt = Math.max(entry.meta.updatedAt, header.startedAt);
   }
 
-  async finalizeTurn(sessionId: SessionId, record: TurnRecord): Promise<void> {
+  async finalizeRun(sessionId: SessionId, record: RunRecord): Promise<void> {
     const entry = this.require(sessionId);
-    entry.records.set(record.turnId, structuredClone(record));
+    entry.records.set(record.runId, structuredClone(record));
     entry.meta.updatedAt = Math.max(entry.meta.updatedAt, record.endedAt);
   }
 
@@ -75,13 +75,13 @@ export class InMemorySessionStore implements SessionStore {
 
   async load(sessionId: SessionId): Promise<LoadedSession> {
     const entry = this.require(sessionId);
-    const turns = entry.headers
+    const runs = entry.headers
       .map((header) => this.materialize(header, entry))
       .sort((a, b) => a.index - b.index);
     const summaries = [...entry.summaries].sort((a, b) => a.createdAt - b.createdAt);
     return {
       meta: structuredClone(entry.meta),
-      turns,
+      runs,
       summaries: structuredClone(summaries),
     };
   }
@@ -93,12 +93,12 @@ export class InMemorySessionStore implements SessionStore {
   }
 
   /**
-   * header → TurnRecord：已终局的取记录，未终局的按 `interrupted` 终局
+   * header → RunRecord：已终局的取记录，未终局的按 `interrupted` 终局
    *
    * 未终局轮次的时间与消息均按最小可用值返回，恢复时据此得知"该轮不可信"。
    */
-  private materialize(header: TurnHeader, entry: SessionEntry): TurnRecord {
-    const record = entry.records.get(header.turnId);
+  private materialize(header: RunHeader, entry: SessionEntry): RunRecord {
+    const record = entry.records.get(header.runId);
     if (record) return structuredClone(record);
     return {
       ...structuredClone(header),

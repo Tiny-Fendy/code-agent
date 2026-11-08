@@ -12,7 +12,7 @@ import { TextPart, ToolCallPart } from './parts';
 import type { Part } from './parts';
 import { newMessageId } from './ids';
 import type { MessageSnapshot, PartSnapshot } from './snapshot';
-import type { TurnError } from './outcome';
+import type { RunError } from './outcome';
 
 export type MessageRole = 'user' | 'assistant';
 
@@ -22,7 +22,7 @@ export class Message {
   readonly parts: Part[] = [];
   /** 是否仍在流式输出中 */
   streaming: boolean;
-  error?: TurnError;
+  error?: RunError;
 
   private constructor(role: MessageRole, streaming: boolean, id?: string) {
     this.id = id ?? newMessageId();
@@ -84,7 +84,7 @@ export class Message {
   }
 
   /** 挂载消息级错误；传 null 清除 */
-  setError(error: TurnError | null): void {
+  setError(error: RunError | null): void {
     if (error) {
       this.error = error;
     } else {

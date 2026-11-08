@@ -33,9 +33,12 @@
 | ID | 缺口 | 影响 | 动作 | 来源 | 阻塞启动 |
 |----|------|------|------|------|----------|
 | G04 | `libs/rpc` 用 `tsx --test`，不在 `pnpm -r test` 覆盖内（12 个文件） | 违反"统一 Vitest"硬约束；检查闸门不完整 | 迁到 Vitest，删 `tsx` 依赖与 `--test` 参数 | 基线 §5.8 | 否 |
-| G05 | 测试目录不一致：agent-core 用独立 `test/`，web/electron-main colocate | 搬迁成本随文件增长 | 统一 colocate；`tsc` 包补 `exclude: ["**/*.test.ts"]` | 基线 §3.2 | 否 |
-| G06 | 代码仍是 `Turn`（`TurnId` / `turns/` / `startTurn`），蓝图已定名 `Run` | A 期若按 `turns/` 落盘，之后改名要做 migration | 与 G05 合并成一次搬迁：`Turn*` → `Run*` | 蓝图 §8、基线 §3.2 | **是** |
+| G05 ✅ | 测试目录不一致：agent-core 用独立 `test/`，web/electron-main colocate | 搬迁成本随文件增长 | 已完成：56 个测试文件迁入 `src/`，五个包统一 colocate；`tsc` 包补 `exclude` 与 `tsconfig.test.json` | 基线 §3.2 | 否 |
+| G06 ✅ | 代码仍是 `Turn`（`TurnId` / `turns/` / `startTurn`），蓝图已定名 `Run` | A 期若按 `turns/` 落盘，之后改名要做 migration | 已完成：`Turn*` → `Run*`，含 `RunId` / `startRun` / `nextRunId` / `toRunOutcome` | 蓝图 §8、基线 §3.2 | **是** |
 | G07 | `agent-core` 仍依赖 `@code-agent/contracts`（25 个文件，全是 `import type`） | 违反 §1.7；阻塞 contracts schema-first | 内核自持 `ChatMessage` / `AgentEvent` / `SendResult`，contracts 改为 re-export | 基线 §1.7 §2.7 | 否 |
+
+> G05 / G06 已完成并验证：全量 615 测试通过（agent-core 270 / electron-main 72 / rpc 93 / sse 110 / web 70），
+> 五个包 typecheck 通过，`build:packages` 通过。
 
 ### 2.3 收口（依赖 2.1–2.2 完成）
 

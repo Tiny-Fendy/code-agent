@@ -10,15 +10,15 @@ import type {
   SessionId,
   SessionStatus,
   ToolCall,
-  TurnId,
+  RunId,
   UserInputCallback,
 } from '@code-agent/contracts';
 import type {
   LoadedSession,
   SessionMeta,
   SummaryRecord,
-  TurnHeader,
-  TurnRecord,
+  RunHeader,
+  RunRecord,
 } from './types.js';
 
 /** 时钟端口（可注入，便于测试与回放） */
@@ -29,13 +29,13 @@ export interface Clock {
 /** ID 生成端口（默认 UUID；测试可注入固定值） */
 export interface IdFactory {
   nextSessionId(): SessionId;
-  nextTurnId(): TurnId;
+  nextRunId(): RunId;
 }
 
-/** 工具确认请求：决议键由 sessionId + turnId + toolCall.id 共同构成 */
+/** 工具确认请求：决议键由 sessionId + runId + toolCall.id 共同构成 */
 export interface ToolConfirmRequest {
   sessionId: SessionId;
-  turnId: TurnId;
+  runId: RunId;
   toolCall: ToolCall;
 }
 
@@ -43,15 +43,15 @@ export interface ToolConfirmRequest {
 export interface SessionStore {
   create(meta: SessionMeta): Promise<void>;
   /** 轮次开始时写 header（write-ahead） */
-  appendTurnHeader(sessionId: SessionId, header: TurnHeader): Promise<void>;
+  appendRunHeader(sessionId: SessionId, header: RunHeader): Promise<void>;
   /** 终局后补全记录 */
-  finalizeTurn(sessionId: SessionId, record: TurnRecord): Promise<void>;
+  finalizeRun(sessionId: SessionId, record: RunRecord): Promise<void>;
   appendSummary(sessionId: SessionId, summary: SummaryRecord): Promise<void>;
   updateStatus(sessionId: SessionId, status: SessionStatus, updatedAt: number): Promise<void>;
   /**
    * 加载会话
    *
-   * 契约：只有 header、未终局的 Turn 必须以 `interrupted` 终局返回（endedAt = startedAt，
+   * 契约：只有 header、未终局的 Run 必须以 `interrupted` 终局返回（endedAt = startedAt，
    * messages 为空），由内核直接按"该轮未完成"重放。
    */
   load(sessionId: SessionId): Promise<LoadedSession>;

@@ -11,8 +11,8 @@ import type {
   SessionId,
   SessionScope,
   SessionStatus,
-  TurnId,
-  TurnOutcome,
+  RunId,
+  RunOutcome,
 } from '@code-agent/contracts';
 
 export type { SessionScope };
@@ -24,13 +24,13 @@ export interface SessionMeta {
   status: SessionStatus;
   createdAt: number;
   updatedAt: number;
-  /** 已开始的 Turn 数量（header 落盘即计数，含未终局） */
-  turnCount: number;
+  /** 已开始的 Run 数量（header 落盘即计数，含未终局） */
+  runCount: number;
 }
 
-/** Turn 开始时的写前记录（write-ahead） */
-export interface TurnHeader {
-  turnId: TurnId;
+/** Run 开始时的写前记录（write-ahead） */
+export interface RunHeader {
+  runId: RunId;
   /** 轮次序号，从 1 开始单调递增 */
   index: number;
   /** 本轮用户输入 */
@@ -38,10 +38,10 @@ export interface TurnHeader {
   startedAt: number;
 }
 
-/** Turn 的完整记录（终局后补全） */
-export interface TurnRecord extends TurnHeader {
+/** Run 的完整记录（终局后补全） */
+export interface RunRecord extends RunHeader {
   endedAt: number;
-  outcome: TurnOutcome;
+  outcome: RunOutcome;
   /** 本轮新增的消息（不含恢复注入与压缩替换） */
   messages: ChatMessage[];
 }
@@ -58,15 +58,15 @@ export interface SummaryRecord {
   createdAt: number;
 }
 
-/** 一轮的终局结果（`startTurn` 事件流的生成器返回值） */
-export interface TurnResult {
-  turnId: TurnId;
-  outcome: TurnOutcome;
+/** 一轮的终局结果（`startRun` 事件流的生成器返回值） */
+export interface RunResult {
+  runId: RunId;
+  outcome: RunOutcome;
 }
 
-/** 存储加载结果；`turns` 按 index 升序，`summaries` 按 createdAt 升序 */
+/** 存储加载结果；`runs` 按 index 升序，`summaries` 按 createdAt 升序 */
 export interface LoadedSession {
   meta: SessionMeta;
-  turns: TurnRecord[];
+  runs: RunRecord[];
   summaries: SummaryRecord[];
 }

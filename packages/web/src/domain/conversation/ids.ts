@@ -1,7 +1,7 @@
 /**
  * 领域 id 生成
  *
- * 会话内唯一即可，无持久化需求；turn id 保留为将来落盘主键。
+ * 会话内唯一即可，无持久化需求；run id 保留为将来落盘主键。
  */
 
 let seq = 0;
@@ -17,6 +17,6 @@ export function newMessageId(): string {
 }
 
 /** 轮次 id（History 落盘主键的预留位） */
-export function newTurnId(): string {
-  return next('turn');
+export function newRunId(): string {
+  return next('run');
 }

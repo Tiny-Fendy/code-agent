@@ -76,14 +76,14 @@ export class ChatSessionService {
     const trimmed = text.trim();
     if (!trimmed || this.activeStream) return;
 
-    this.conversation.beginTurn(trimmed);
+    this.conversation.beginRun(trimmed);
 
     let stream: ChatStreamPort;
     try {
       stream = this.gateway.send(trimmed);
     } catch (err) {
       // 同步建流失败（IPC 不可用等）：直接按 RPC 失败收口，界面可重试
-      this.conversation.endTurn({
+      this.conversation.endRun({
         kind: 'rpcFailed',
         message: err instanceof Error ? err.message : '发送失败',
       });
@@ -100,7 +100,7 @@ export class ChatSessionService {
     if (!stream) return;
     this.activeStream = null;
     stream.abort();
-    this.conversation.endTurn({ kind: 'aborted' });
+    this.conversation.endRun({ kind: 'aborted' });
   };
 
   /**

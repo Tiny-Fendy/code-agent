@@ -5,7 +5,7 @@
  * 组件只读快照、只调应用服务，不触碰实体。
  */
 
-import type { ConversationStatus, ToolCallState, ToolOutcome, TurnError } from './outcome';
+import type { ConversationStatus, ToolCallState, ToolOutcome, RunError } from './outcome';
 
 export type PartKind = 'text' | 'toolCall';
 
@@ -36,11 +36,11 @@ export interface MessageSnapshot {
   parts: PartSnapshot[];
   /** 是否仍在流式输出中 */
   streaming: boolean;
-  error?: TurnError;
+  error?: RunError;
 }
 
 export interface ConversationSnapshot {
-  /** 全部消息，按 turn 顺序展开（user 在前，其后为该轮各条 assistant） */
+  /** 全部消息，按 run 顺序展开（user 在前，其后为该轮各条 assistant） */
   messages: MessageSnapshot[];
   /** 当前挂起的工具确认 id（仅活动轮次内有效） */
   pendingConfirmId: string | null;

@@ -62,7 +62,7 @@ E. RPC Inspector（可观测性，归属 libs/rpc）—— 已完成
 ```
 
 测试基建（e2e 全链路、LLM mock server）穿插在 S/A/B/C/D 中，不单独占阶段。
-S 必须先于 A：持久化 schema 依赖 Session/Turn 的字段结构。
+S 必须先于 A：持久化 schema 依赖 Session/Run 的字段结构。
 
 ---
 
@@ -74,11 +74,11 @@ S 必须先于 A：持久化 schema 依赖 Session/Turn 的字段结构。
 
 **包**：`packages/agent-core` + `packages/contracts`（宿主接入在 electron-main）
 
-**目标**：把"会话"从三处隐式实现提升为跨宿主的一等概念。Session 拥有状态机、Turn 编排、身份与持久化端口；Agent 保持无会话，宿主只提供能力。设计见 [session.md](../packages/agent-core/openspec/systems/session.md)。
+**目标**：把"会话"从三处隐式实现提升为跨宿主的一等概念。Session 拥有状态机、Run 编排、身份与持久化端口；Agent 保持无会话，宿主只提供能力。设计见 [session.md](../packages/agent-core/openspec/systems/session.md)。
 
 **范围**：
-- contracts：`SessionId` / `TurnId` / `SessionStatus` / `SessionEvent` / `SessionScope` / `SessionInfo`
-- agent-core `session/`：Session 内核（状态机 + Turn 编排 + 事件盖戳）、`SessionPorts` / `SessionStore`、错误类型
+- contracts：`SessionId` / `RunId` / `SessionStatus` / `SessionEvent` / `SessionScope` / `SessionInfo`
+- agent-core `session/`：Session 内核（状态机 + Run 编排 + 事件盖戳）、`SessionPorts` / `SessionStore`、错误类型
 - 1:1 持有 Agent；Agent 增加 `initialMessages`（恢复）、`onMessage`（轮次记账）、`onSummary`（摘要持久化）
 - 确认端口必填且 **fail closed**（修掉现有"确认回调缺失即放行"）
 - scope（workspace + configSnapshot）创建时固定
@@ -196,7 +196,7 @@ S 必须先于 A：持久化 schema 依赖 Session/Turn 的字段结构。
 
 | 功能点 | 方案 | 归属 | 状态 |
 |--------|------|------|------|
-| 执行生命周期（Turn / LLM / 压缩 边界锚点） | [012-execution-lifecycle](../packages/agent-core/openspec/changes/012-execution-lifecycle/design.md) | agent-core | 待讨论 |
+| 执行生命周期（Run / LLM / 压缩 边界锚点） | [012-execution-lifecycle](../packages/agent-core/openspec/changes/012-execution-lifecycle/design.md) | agent-core | 待讨论 |
 
 判定原则是克制：只补"现有事件完全无法推断的时刻"。工具与确认等待已可从 `tool_call_start/result` 与 `confirm` 端口获得，故不额外开口。
 

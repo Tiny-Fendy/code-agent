@@ -2,7 +2,7 @@
  * 领域结果与状态词汇
  *
  * web 自有语义，不与传输协议（contracts）对齐：
- * - TurnOutcome 比 SendResult 多 rpcFailed、少 completed/finished 区分
+ * - RunOutcome 比 SendResult 多 rpcFailed、少 completed/finished 区分
  * - ToolCallState 是 web 的展示状态机，上游没有对应概念
  * - ToolOutcome 是 ToolResult 的领域投影
  *
@@ -25,7 +25,7 @@ export interface ToolOutcome {
 }
 
 /** 一轮对话的终局 */
-export type TurnOutcome =
+export type RunOutcome =
   | { kind: 'done' }
   | { kind: 'llmFailed'; message: string }
   | { kind: 'maxSteps' }
@@ -42,14 +42,14 @@ export type TurnOutcome =
 export type ConversationStatus = 'idle' | 'streaming' | 'awaitingConfirm';
 
 /** 消息级错误（由终局派生，done 无错误） */
-export interface TurnError {
+export interface RunError {
   kind: 'llmFailed' | 'maxSteps' | 'rpcFailed' | 'aborted';
   /** 人类可读原因（aborted 无） */
   message?: string;
 }
 
 /** 终局 → 消息级错误；正常完成返回 null */
-export function toTurnError(outcome: TurnOutcome): TurnError | null {
+export function toRunError(outcome: RunOutcome): RunError | null {
   switch (outcome.kind) {
     case 'done':
       return null;

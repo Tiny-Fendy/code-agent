@@ -2,7 +2,7 @@
  * 会话宿主：electron 主进程侧的会话适配
  *
  * 职责边界（见 openspec/changes/004-session-host/design.md D2）：
- * - 会话内核（状态机 / Turn 编排 / 流水记账）全部在 agent-core 的 Session；
+ * - 会话内核（状态机 / Run 编排 / 流水记账）全部在 agent-core 的 Session；
  * - 本类只做三件事：把宿主的配置/工作区快照成 SessionScope、桥接工具确认、
  *   维护待决确认表并把 UI 决议送回内核。
  *
@@ -32,7 +32,7 @@ import type {
   SessionScope,
   SessionStore,
   ToolConfirmRequest,
-  TurnResult,
+  RunResult,
 } from '@code-agent/agent-core';
 
 /** 配置来源（ConfigServiceImpl 结构满足） */
@@ -70,9 +70,9 @@ interface PendingConfirm {
   resolve: (ok: boolean) => void;
 }
 
-/** 确认决议键：sessionId:turnId:toolCallId */
+/** 确认决议键：sessionId:runId:toolCallId */
 function confirmKey(request: ToolConfirmRequest): string {
-  return `${request.sessionId}:${request.turnId}:${request.toolCall.id}`;
+  return `${request.sessionId}:${request.runId}:${request.toolCall.id}`;
 }
 
 export class SessionHost {
@@ -93,7 +93,7 @@ export class SessionHost {
   }
 
   /** 开始一轮；忙锁 / closed 由内核抛错，本层不吞 */
-  send(message: string): AsyncGenerator<SessionEvent, TurnResult> {
+  send(message: string): AsyncGenerator<SessionEvent, RunResult> {
     // 同步取会话：未初始化 / 忙锁都在调用点立即抛错，便于 RPC 层映射业务码
     const session = this.requireSession();
     return this.run(session, message);
@@ -143,8 +143,8 @@ export class SessionHost {
   private async *run(
     session: SessionLike,
     message: string,
-  ): AsyncGenerator<SessionEvent, TurnResult> {
-    const inner = session.startTurn(message);
+  ): AsyncGenerator<SessionEvent, RunResult> {
+    const inner = session.startRun(message);
     try {
       while (true) {
         const next = await inner.next();
@@ -153,7 +153,7 @@ export class SessionHost {
       }
     } finally {
       this.settleConfirms(false);
-      void inner.return(undefined as unknown as TurnResult).catch(() => {});
+      void inner.return(undefined as unknown as RunResult).catch(() => {});
     }
   }
 

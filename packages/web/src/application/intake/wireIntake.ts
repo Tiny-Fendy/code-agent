@@ -10,7 +10,7 @@
  */
 
 import type { AgentEvent, SendResult, ToolResult } from '@code-agent/contracts';
-import type { Conversation, ToolOutcome, TurnOutcome } from '@/domain/conversation';
+import type { Conversation, ToolOutcome, RunOutcome } from '@/domain/conversation';
 
 /** 流终局：与 RPC 协议的 StreamEnd 结构一致，但只保留 web 需要的字段 */
 export type ChatStreamEnd =
@@ -28,7 +28,7 @@ export function toToolOutcome(result: ToolResult): ToolOutcome {
 }
 
 /** SendResult → 轮次终局（completed / finished 都算正常完成） */
-export function toTurnOutcome(result: SendResult): TurnOutcome {
+export function toRunOutcome(result: SendResult): RunOutcome {
   switch (result.status) {
     case 'llmFailed':
       return { kind: 'llmFailed', message: result.message };
@@ -91,13 +91,13 @@ export function applyWireEvent(conv: Conversation, event: AgentEvent): void {
 export function endTurnFromWire(conv: Conversation, end: ChatStreamEnd): void {
   switch (end.status) {
     case 'completed':
-      conv.endTurn(toTurnOutcome(end.result));
+      conv.endRun(toRunOutcome(end.result));
       break;
     case 'failed':
-      conv.endTurn({ kind: 'rpcFailed', message: end.error.message });
+      conv.endRun({ kind: 'rpcFailed', message: end.error.message });
       break;
     case 'aborted':
-      conv.endTurn({ kind: 'aborted' });
+      conv.endRun({ kind: 'aborted' });
       break;
   }
 }

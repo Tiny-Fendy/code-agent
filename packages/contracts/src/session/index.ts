@@ -11,15 +11,15 @@ import type { AgentEvent, SendResult } from '../agent-events/events.js';
 export type SessionId = string;
 
 /** 单轮往返的唯一标识 */
-export type TurnId = string;
+export type RunId = string;
 
 /**
  * 会话状态
  *
  * - idle：空闲，可开始新一轮
- * - running：Turn 执行中
+ * - running：Run 执行中
  * - awaiting_confirm：等待高危工具确认
- * - aborting：正在中止当前 Turn
+ * - aborting：正在中止当前 Run
  * - closed：终态，只读
  */
 export type SessionStatus =
@@ -51,13 +51,13 @@ export interface SessionInfo {
 
 
 /**
- * Turn 终局结果
+ * Run 终局结果
  *
  * 在 SendResult 基础上补充两种与引擎无关的终局：
  * - failed：内核侧异常（非 LLM 错误）
  * - interrupted：进程崩溃后恢复时发现的未完成轮次
  */
-export type TurnOutcome =
+export type RunOutcome =
   | SendResult
   | { status: 'failed'; message: string }
   | { status: 'interrupted' };
@@ -69,5 +69,5 @@ export type TurnOutcome =
  */
 export type SessionEvent = AgentEvent & {
   sessionId: SessionId;
-  turnId: TurnId;
+  runId: RunId;
 };

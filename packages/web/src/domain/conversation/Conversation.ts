@@ -8,21 +8,21 @@
  * - 快照按消息级缓存：未变更的消息复用旧快照对象，配合 React.memo 做到只重渲变更消息
  */
 
-import { Turn } from './Turn';
+import { Run } from './Run';
 import { ToolCallPart } from './parts';
 import type { Message } from './Message';
 import type { ConversationSnapshot, MessageSnapshot } from './snapshot';
 import {
-  toTurnError,
+  toRunError,
   type ConversationStatus,
   type ToolOutcome,
-  type TurnOutcome,
+  type RunOutcome,
 } from './outcome';
 
 export interface ConversationInit {
   id?: string;
   /** History 预留：从持久化轮次恢复（当前恒为空） */
-  initialTurns?: Turn[];
+  initialRuns?: Run[];
 }
 
 export class Conversation {
@@ -33,14 +33,14 @@ export class Conversation {
     return this.sessionId;
   }
 
-  private readonly turns: Turn[] = [];
+  private readonly runs: Run[] = [];
   private readonly listeners = new Set<() => void>();
   /** 消息级快照缓存：touch 后失效 */
   private readonly messageSnapshots = new Map<string, MessageSnapshot>();
 
   constructor(init: ConversationInit = {}) {
     this.sessionId = init.id ?? 'default';
-    if (init.initialTurns) this.turns.push(...init.initialTurns);
+    if (init.initialRuns) this.runs.push(...init.initialRuns);
   }
 
   /**
@@ -49,7 +49,7 @@ export class Conversation {
    * 只允许在首轮开始前绑定：轮次开始后 id 参与消息缓存键，变更会破坏快照一致性。
    */
   bindSessionId(sessionId: string): void {
-    if (this.turns.length > 0 || this.sessionId === sessionId) return;
+    if (this.runs.length > 0 || this.sessionId === sessionId) return;
     this.sessionId = sessionId;
     this.emit();
   }
@@ -57,14 +57,14 @@ export class Conversation {
   // ---- 查询 ----
 
   /** 当前活动轮次（无终局的那一轮） */
-  private get currentTurn(): Turn | null {
-    const last = this.turns[this.turns.length - 1];
+  private get currentRun(): Run | null {
+    const last = this.runs[this.runs.length - 1];
     return last && last.isActive ? last : null;
   }
 
   /** 是否有在途轮次 */
   get isStreaming(): boolean {
-    return this.currentTurn !== null;
+    return this.currentRun !== null;
   }
 
   /**
@@ -82,9 +82,9 @@ export class Conversation {
    * 轮次结束后自然归零（历史卡片残留 awaitingConfirm 态但不可决议）。
    */
   get pendingConfirmId(): string | null {
-    const turn = this.currentTurn;
-    if (!turn) return null;
-    for (const msg of turn.assistants) {
+    const run = this.currentRun;
+    if (!run) return null;
+    for (const msg of run.assistants) {
       for (const part of msg.parts) {
         if (part instanceof ToolCallPart && part.isAwaitingConfirm) return part.id;
       }
@@ -94,7 +94,7 @@ export class Conversation {
 
   /** 重试目标：最后一轮的用户输入（无则 null） */
   get retryTarget(): string | null {
-    const last = this.turns[this.turns.length - 1];
+    const last = this.runs[this.runs.length - 1];
     return last ? last.user.text : null;
   }
 
@@ -112,19 +112,19 @@ export class Conversation {
    *
    * 不变量：同一时刻只允许一轮在途。
    */
-  beginTurn(userText: string): void {
-    if (this.currentTurn) {
+  beginRun(userText: string): void {
+    if (this.currentRun) {
       throw new Error('已有在途轮次，不能重复开始');
     }
-    this.turns.push(new Turn(userText));
+    this.runs.push(new Run(userText));
     this.emit();
   }
 
   /** 追加文本增量到当前流式助手消息 */
   appendText(delta: string): void {
-    const turn = this.currentTurn;
-    if (!turn) return; // 终局后的迟到事件，安全忽略
-    const msg = turn.currentAssistant ?? turn.startAssistant();
+    const run = this.currentRun;
+    if (!run) return; // 终局后的迟到事件，安全忽略
+    const msg = run.currentAssistant ?? run.startAssistant();
     msg.appendText(delta);
     this.touch(msg);
     this.emit();
@@ -132,9 +132,9 @@ export class Conversation {
 
   /** 工具参数增量（首次出现时新建卡片，状态 running） */
   appendToolCallArguments(toolCallId: string, toolName: string, delta: string): void {
-    const turn = this.currentTurn;
-    if (!turn) return;
-    const target = this.locate(toolCallId) ?? this.createToolCall(turn, toolCallId, toolName);
+    const run = this.currentRun;
+    if (!run) return;
+    const target = this.locate(toolCallId) ?? this.createToolCall(run, toolCallId, toolName);
     target.part.appendArguments(delta);
     this.touch(target.msg);
     this.emit();
@@ -142,9 +142,9 @@ export class Conversation {
 
   /** 工具开始执行：参数为权威全量，覆盖此前拼接的增量 */
   openToolCall(toolCallId: string, toolName: string, argumentsText: string): void {
-    const turn = this.currentTurn;
-    if (!turn) return;
-    const target = this.locate(toolCallId) ?? this.createToolCall(turn, toolCallId, toolName);
+    const run = this.currentRun;
+    if (!run) return;
+    const target = this.locate(toolCallId) ?? this.createToolCall(run, toolCallId, toolName);
     target.part.open(toolName, argumentsText);
     this.touch(target.msg);
     this.emit();
@@ -152,9 +152,9 @@ export class Conversation {
 
   /** 高危工具请求确认：落卡片并挂起 */
   awaitToolConfirm(toolCallId: string, toolName: string, argumentsText: string): void {
-    const turn = this.currentTurn;
-    if (!turn) return;
-    const target = this.locate(toolCallId) ?? this.createToolCall(turn, toolCallId, toolName);
+    const run = this.currentRun;
+    if (!run) return;
+    const target = this.locate(toolCallId) ?? this.createToolCall(run, toolCallId, toolName);
     target.part.awaitConfirm(toolName, argumentsText);
     this.touch(target.msg);
     this.emit();
@@ -184,9 +184,9 @@ export class Conversation {
 
   /** 收口当前流式助手消息（下个事件会新开一条） */
   closeMessage(): void {
-    const turn = this.currentTurn;
-    if (!turn) return;
-    const msg = turn.currentAssistant;
+    const run = this.currentRun;
+    if (!run) return;
+    const msg = run.currentAssistant;
     if (!msg) return;
     msg.close();
     this.touch(msg);
@@ -194,22 +194,22 @@ export class Conversation {
   }
 
   /** 结束本轮：收口消息，失败/中断时挂载错误 */
-  endTurn(outcome: TurnOutcome): void {
-    const turn = this.currentTurn;
-    if (!turn) return;
-    const msg = turn.currentAssistant ?? turn.lastAssistant;
+  endRun(outcome: RunOutcome): void {
+    const run = this.currentRun;
+    if (!run) return;
+    const msg = run.currentAssistant ?? run.lastAssistant;
     if (msg) {
       msg.close();
-      msg.setError(toTurnError(outcome));
+      msg.setError(toRunError(outcome));
       this.touch(msg);
     }
-    turn.finish(outcome);
+    run.finish(outcome);
     this.emit();
   }
 
   /** 清空全部轮次 */
   clear(): void {
-    this.turns.length = 0;
+    this.runs.length = 0;
     this.messageSnapshots.clear();
     this.emit();
   }
@@ -218,9 +218,9 @@ export class Conversation {
 
   getSnapshot(): ConversationSnapshot {
     const messages: MessageSnapshot[] = [];
-    for (const turn of this.turns) {
-      messages.push(this.snapshotOf(turn.user));
-      for (const msg of turn.assistants) messages.push(this.snapshotOf(msg));
+    for (const run of this.runs) {
+      messages.push(this.snapshotOf(run.user));
+      for (const msg of run.assistants) messages.push(this.snapshotOf(msg));
     }
     return {
       messages,
@@ -245,11 +245,11 @@ export class Conversation {
 
   /** 在当前流式助手消息末尾新建工具调用片段 */
   private createToolCall(
-    turn: Turn,
+    run: Run,
     toolCallId: string,
     toolName: string,
   ): { msg: Message; part: ToolCallPart } {
-    const msg = turn.currentAssistant ?? turn.startAssistant();
+    const msg = run.currentAssistant ?? run.startAssistant();
     const part = new ToolCallPart({ id: toolCallId, name: toolName });
     msg.addPart(part);
     return { msg, part };
@@ -257,8 +257,8 @@ export class Conversation {
 
   /** 跨轮次定位工具调用片段（迟到的结果可能指向已收口的消息） */
   private locate(toolCallId: string): { msg: Message; part: ToolCallPart } | null {
-    for (const turn of this.turns) {
-      for (const msg of turn.assistants) {
+    for (const run of this.runs) {
+      for (const msg of run.assistants) {
         const part = msg.findToolCall(toolCallId);
         if (part) return { msg, part };
       }

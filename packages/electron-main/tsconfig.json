@@ -5,6 +5,7 @@
     "types": ["node", "vite/client"]
   },
   "include": ["src/**/*.ts", "electron.vite.config.ts", "vitest.config.ts"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.testkit.ts"],
   "references": [
     { "path": "../contracts" },
     { "path": "../../libs/rpc" },

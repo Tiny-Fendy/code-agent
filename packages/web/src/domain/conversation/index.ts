@@ -7,7 +7,7 @@
 
 export { Conversation } from './Conversation';
 export type { ConversationInit } from './Conversation';
-export { Turn } from './Turn';
+export { Run } from './Run';
 export { Message } from './Message';
 export type { MessageRole } from './Message';
 export { Part, TextPart, ToolCallPart } from './parts';
@@ -25,7 +25,7 @@ export type {
   ConversationStatus,
   ToolCallState,
   ToolOutcome,
-  TurnError,
-  TurnOutcome,
+  RunError,
+  RunOutcome,
 } from './outcome';
-export { toTurnError } from './outcome';
+export { toRunError } from './outcome';

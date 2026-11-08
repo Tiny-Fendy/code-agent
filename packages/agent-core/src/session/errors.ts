@@ -7,7 +7,7 @@
 
 import type { SessionId, SessionStatus } from '@code-agent/contracts';
 
-/** 非 idle 状态下尝试开始新 Turn */
+/** 非 idle 状态下尝试开始新 Run */
 export class SessionBusyError extends Error {
   constructor(
     readonly sessionId: SessionId,

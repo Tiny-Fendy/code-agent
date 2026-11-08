@@ -15,7 +15,7 @@
 // Agent
 export { Agent } from './agent/Agent.js';
 
-// 会话内核（状态机 / Turn 编排 / 端口契约，见 openspec/systems/session.md）
+// 会话内核（状态机 / Run 编排 / 端口契约，见 openspec/systems/session.md）
 export {
   Session,
   SessionBusyError,
@@ -31,10 +31,10 @@ export type {
   SessionLike,
   SessionScope,
   SessionMeta,
-  TurnHeader,
-  TurnRecord,
+  RunHeader,
+  RunRecord,
   SummaryRecord,
-  TurnResult,
+  RunResult,
   LoadedSession,
   Clock,
   IdFactory,

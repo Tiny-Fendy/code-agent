@@ -6,16 +6,16 @@
 
 import { Alert, Button } from 'antd';
 import { RedoOutlined } from '@ant-design/icons';
-import type { TurnError } from '@/domain/conversation';
+import type { RunError } from '@/domain/conversation';
 
 interface MessageErrorNoticeProps {
-  error: TurnError;
+  error: RunError;
   /** 在途或中断类错误不提供重试 */
   canRetry: boolean;
   onRetry: () => void;
 }
 
-function messageOf(error: TurnError): string {
+function messageOf(error: RunError): string {
   switch (error.kind) {
     case 'aborted':
       return '已停止';
