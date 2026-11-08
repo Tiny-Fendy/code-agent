@@ -134,9 +134,11 @@ export class SessionHost {
 
   /** 开始一轮；忙锁 / closed 由内核抛错，本层不吞 */
   send(message: string): AsyncGenerator<SessionEvent, RunResult> {
-    // 同步取会话：未初始化 / 忙锁都在调用点立即抛错，便于 RPC 层映射业务码
+    // 同步取会话并同步占锁：未初始化 / 忙锁都在调用点立即抛错，便于 RPC 层映射业务码。
+    // 注意不能把 startRun 放进 async 生成器体内，否则异常会推迟到首次 next()，
+    // 变成协议层 RPC_HANDLER_ERROR，绕过 ChatService 的 chat.BUSY / chat.CLOSED 翻译。
     const session = this.requireSession();
-    return this.run(session, message);
+    return this.run(session.startRun(message));
   }
 
   /** UI 决议：按 toolCallId 命中当前待决项，first-wins，未知 id 静默忽略 */
@@ -237,10 +239,8 @@ export class SessionHost {
 
   /** 包装内核生成器：外部强制 return（RPC 取消）时驱动内核走中断收口 */
   private async *run(
-    session: SessionLike,
-    message: string,
+    inner: AsyncGenerator<SessionEvent, RunResult>,
   ): AsyncGenerator<SessionEvent, RunResult> {
-    const inner = session.startRun(message);
     try {
       while (true) {
         const next = await inner.next();
