@@ -208,7 +208,8 @@ export class SessionHost {
         if (message.role !== 'user' && message.role !== 'assistant') return;
         if (!message.content) return;
         messages.push({
-          id: `${run.runId}:m${index}`,
+          // 与落盘稳定 id（`<runId>:m<序号>`，从 1 起）保持一致
+          id: `${run.runId}:m${index + 1}`,
           role: message.role,
           text: message.content,
         });

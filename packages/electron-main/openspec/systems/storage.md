@@ -192,3 +192,11 @@
 - config 加密使用注入的假 `SecretCodec`，不接触系统钥匙串；必须覆盖三种场景：
   旧明文配置被接管（读得出、原地改写密文、`.bak` 不残留明文）、加密不可用回退明文（状态显式可见）、
   密文损坏（apiKey 置空、`unreadable`、不覆盖原文件）。
+
+---
+
+## 10. 变更记录
+
+- 2026-11：第三期持久化与恢复落地（`JsonFileStore` / `JsonSessionStore` / config 加密）；
+  apiKey 明文残留核查结论见 §8.4。期次复审与偏差清单见
+  [changes/005-persistence-and-recovery/change.md](../changes/005-persistence-and-recovery/change.md)。

@@ -539,10 +539,10 @@ describe('SessionHost 历史列表与流水', () => {
       sessionId: 's-1',
       status: 'closed',
       messages: [
-        { id: 'r1:m0', role: 'user', text: '你好' },
-        { id: 'r1:m2', role: 'assistant', text: '你好，我是助手' },
-        { id: 'r2:m0', role: 'user', text: '第二轮' },
-        { id: 'r2:m1', role: 'assistant', text: '回答' },
+        { id: 'r1:m1', role: 'user', text: '你好' },
+        { id: 'r1:m3', role: 'assistant', text: '你好，我是助手' },
+        { id: 'r2:m1', role: 'user', text: '第二轮' },
+        { id: 'r2:m2', role: 'assistant', text: '回答' },
       ],
     });
   });

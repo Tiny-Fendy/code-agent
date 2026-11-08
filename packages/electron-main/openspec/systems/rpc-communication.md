@@ -66,9 +66,11 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 
 | 服务（契约键） | 模式 | 说明 |
 | --- | --- | --- |
-| `config.get/set` | Unary | 应用配置读写 |
+| `config.get/set/status` | Unary | 应用配置读写与 apiKey 存储状态（§5.4 的设置页提示依据） |
 | `file.*` | Unary | 目录树等文件能力 |
 | `chat.send` | Server Streaming | Agent 事件流（机制第一个深接入使用方，见 §5） |
+| `chat.confirmTool` / `chat.answerUserInput` | Unary | 工具确认与 ask_user 回答回传 |
+| `chat.listSessions` / `chat.getTranscript` / `chat.createSession` | Unary | 历史列表、只读流水与新建会话（§5.4） |
 
 机制支持的全部模式（含未落地的 client-stream / bidi 演进路径）见 rpc 包文档。
 远期：terminal 服务接入时复用同一套流标识、终局与取消原语。
@@ -118,6 +120,19 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 - 上一轮流未终局时再次 `send`：返回立即失败的流，业务码 `chat.BUSY`
   （直接 throw 会被 Router 包成 `RPC_HANDLER_ERROR`，丢失业务码）
 
+### 5.4 历史会话
+
+- `listSessions` 返回全部会话摘要（按 `updatedAt` 倒序），并随结果携带启动恢复失败信息
+  `recoveryFailure`；不新增独立 RPC，避免 getter 悬空。
+- `getTranscript` 打开历史会话的只读流水，**不切换主进程活动会话**；只有 `createSession`
+  会 abort 当前轮并切换活动会话，渲染侧随之复位主对话区。
+- 历史流水只包含 `user` / `assistant` 文本，工具调用、工具结果与空消息不进入该视图。
+  这是 v1 的有意取舍：历史视图用于回看对话，不是运行轨迹审阅；完整 Run 数据仍在
+  `sessions/<id>/runs/<runId>.json`，工具轨迹审阅属于第七期 diff/审阅面板。
+  若未来要在历史中展示工具调用，需扩展 `TranscriptMessage` 的判别联合并同步渲染侧，
+  按变更机制另立记录，不能在当前文本视图里临时拼接。
+- 流水消息 id 与落盘稳定 id 对齐（`<runId>:m<序号>`，序号从 1 起），便于后续评测按 id 断言。
+
 ---
 
 ## 6. 错误模型应用约定
@@ -156,5 +171,8 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 
 ## 9. 变更记录
 
+- 2026-11：ChatService 增加 `listSessions` / `getTranscript` / `createSession`；恢复失败随列表返回，
+  历史流水为只读文本视图（§5.4）。复审记录见
+  [changes/005-persistence-and-recovery/change.md](../changes/005-persistence-and-recovery/change.md)。
 - 2026-10：机制设计内容迁出至 [libs/rpc/openspec/systems/rpc.md](../../../../libs/rpc/openspec/systems/rpc.md)，
   本文档瘦身保留应用组装视图（服务清单 / 装配 / 业务语义接入 / 变更历史）。
