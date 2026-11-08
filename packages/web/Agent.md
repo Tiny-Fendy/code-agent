@@ -44,10 +44,11 @@ src/
     │   │   ├── partRenderers.tsx       # parts → 组件映射
     │   │   └── parts/       # TextPartView / ToolCallPartView / ToolConfirmActions
     │   ├── FileTree/        # FileTreePanel / FilePreviewDrawer
+    │   ├── History/         # SessionHistoryDrawer（历史列表 / 只读流水 / 新建会话）
     │   ├── Settings/        # SettingsModal（5 字段配置 + 连接测试）
-    │   └── TopBar/          # 环境标签 / 项目名 / 模型名 / 设置入口
+    │   └── TopBar/          # 环境标签 / 项目名 / 模型名 / 历史入口 / 设置入口
     ├── hooks/               # 副作用接线（useChatStream / useAutoScroll / useProjectActions）
-    ├── store/               # Zustand 镜像（chatStore / projectStore / settingsStore）
+    ├── store/               # Zustand 镜像（chatStore / projectStore / settingsStore / sessionHistoryStore）
     └── styles/global.css
 ```
 
@@ -74,6 +75,7 @@ rpc 流（infrastructure）
 - `wireIntake` 是 web 中唯一 import `AgentEvent` / `SendResult` 的地方，负责抹平协议与领域语义差异
 - `ChatSessionService` 持有流句柄、管理「至多一条在途流」；`Conversation` 只做同步状态变更，不认识 RPC
 - `chatStore` 是纯镜像，不含业务逻辑，状态变更只能经 `ChatSessionService`
+- `sessionHistoryStore` 只读取历史列表与流水，抽屉内预览不切换主进程活动会话；「新建会话」才调用 `chat.createSession` 并复位主对话区
 
 ## Bridge 层设计
 

@@ -475,6 +475,101 @@ describe('SessionHost 启动恢复', () => {
   });
 });
 
+describe('SessionHost 历史列表与流水', () => {
+  it('listSessions 按 updatedAt 倒序返回摘要，并带出恢复失败信息', async () => {
+    const h = createRecoveryHarness({
+      metas: [
+        { ...makeMeta('s-old', 1), updatedAt: 10 },
+        makeMeta('s-broken', 3),
+        { ...makeMeta('s-new', 2), updatedAt: 20, runCount: 4 },
+      ],
+      loadError: new Error('meta 损坏'),
+    });
+    await h.host.init();
+
+    const result = await h.host.listSessions();
+
+    expect(result.activeSessionId).toBe('s-fake');
+    expect(result.recoveryFailure).toEqual({ sessionId: 's-broken', message: 'meta 损坏' });
+    expect(result.sessions.map((session) => session.sessionId)).toEqual([
+      's-new',
+      's-old',
+      's-broken',
+    ]);
+    expect(result.sessions[0]).toMatchObject({
+      workspace: '/tmp/project',
+      model: 'fake-model',
+      runCount: 4,
+    });
+  });
+
+  it('getTranscript 只保留用户与助手文本，跳过工具与空消息', async () => {
+    const host = new SessionHost({
+      config: { getCached: () => structuredClone(APP_CONFIG) },
+      project: { projectPath: '/tmp/project' },
+      logger: new FakeLogger(),
+      store: {
+        list: async () => [],
+        load: async () => ({
+          meta: makeMeta('s-1', 1, 'closed'),
+          runs: [
+            {
+              runId: 'r1',
+              messages: [
+                { role: 'user', content: '你好' },
+                { role: 'tool', content: 'tool output' },
+                { role: 'assistant', content: '你好，我是助手' },
+                { role: 'assistant', content: '' },
+              ],
+            },
+            {
+              runId: 'r2',
+              messages: [
+                { role: 'user', content: '第二轮' },
+                { role: 'assistant', content: '回答' },
+              ],
+            },
+          ],
+          summaries: [],
+        }),
+      } as unknown as SessionStore,
+    });
+
+    await expect(host.getTranscript('s-1')).resolves.toEqual({
+      sessionId: 's-1',
+      status: 'closed',
+      messages: [
+        { id: 'r1:m0', role: 'user', text: '你好' },
+        { id: 'r1:m2', role: 'assistant', text: '你好，我是助手' },
+        { id: 'r2:m0', role: 'user', text: '第二轮' },
+        { id: 'r2:m1', role: 'assistant', text: '回答' },
+      ],
+    });
+  });
+
+  it('newSession 新建并切换活动会话，旧会话被 abort', async () => {
+    const sessions: FakeSession[] = [];
+    let seq = 0;
+    const host = new SessionHost({
+      config: { getCached: () => structuredClone(APP_CONFIG) },
+      project: { projectPath: '/tmp/project' },
+      logger: new FakeLogger(),
+      createSession: async (options) => {
+        const session = new FakeSession(options, `s-${++seq}`);
+        sessions.push(session);
+        return session;
+      },
+    });
+    await host.init();
+
+    await expect(host.newSession()).resolves.toMatchObject({ sessionId: 's-2' });
+
+    expect(host.sessionId).toBe('s-2');
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0]!.aborted).toBe(true);
+  });
+});
+
 describe('SessionHost ask_user 绑定', () => {
   it('绑定后的回调写入会话 ports', async () => {
     const h = createHarness();

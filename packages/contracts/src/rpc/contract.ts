@@ -13,7 +13,7 @@ import type { AgentEvent, SendResult } from '../agent-events/events.js';
 import type { AppConfig, ConfigStatus, TestConnResult } from '../app-config/config.js';
 import type { UserInputResponse } from '../capabilities/index.js';
 import type { FileNode } from '../file/node.js';
-import type { SessionInfo } from '../session/index.js';
+import type { SessionInfo, SessionId, SessionListResult, SessionTranscript } from '../session/index.js';
 import type { RpcStream } from '@code-agent/rpc/protocol';
 
 // ---- 服务元定义 ----
@@ -61,6 +61,12 @@ export interface ChatService extends ServiceDef<'chat'> {
   answerUserInput(toolCallId: string, response: UserInputResponse): Promise<void>;
   /** 读取当前会话信息（sessionId / 状态 / 固定作用域） */
   getSession(): Promise<SessionInfo>;
+  /** 历史列表；恢复失败信息随列表返回，渲染侧据此提示 */
+  listSessions(): Promise<SessionListResult>;
+  /** 读取指定会话的只读流水；不切换当前活动会话 */
+  getTranscript(sessionId: SessionId): Promise<SessionTranscript>;
+  /** 新建并切换到新会话 */
+  createSession(): Promise<SessionInfo>;
 }
 
 export interface FileService extends ServiceDef<'file'> {

@@ -19,6 +19,8 @@ import {
   type AgentEvent,
   type AppConfig,
   type FileNode,
+  type SessionSummary,
+  type TranscriptMessage,
   type UserInputResponse,
 } from '@code-agent/contracts';
 
@@ -163,6 +165,40 @@ export function createMockTransport(): Transport {
   let configStore: AppConfig = structuredClone(DEFAULT_CONFIG);
   let pendingConfirm: ConfirmDecision | null = null;
   let pendingAsk: AskDecision | null = null;
+
+  // 历史会话假数据：验证列表、只读流水与新建会话交互
+  let activeSessionId = 'mock-session-1';
+  let sessionSeq = 1;
+  const mockSessions: SessionSummary[] = [
+    {
+      sessionId: 'mock-session-1',
+      status: 'idle',
+      workspace: DEMO_ROOT,
+      model: 'mock',
+      createdAt: Date.now() - 3_600_000,
+      updatedAt: Date.now() - 120_000,
+      runCount: 2,
+    },
+    {
+      sessionId: 'mock-session-0',
+      status: 'closed',
+      workspace: DEMO_ROOT,
+      model: 'mock-old',
+      createdAt: Date.now() - 86_400_000,
+      updatedAt: Date.now() - 7_200_000,
+      runCount: 7,
+    },
+  ];
+  const mockTranscripts: Record<string, TranscriptMessage[]> = {
+    'mock-session-1': [
+      { id: 'm1', role: 'user', text: '帮我看看这个项目的入口文件' },
+      { id: 'm2', role: 'assistant', text: '入口在 packages/web/src/main.tsx，负责挂载 App。' },
+    ],
+    'mock-session-0': [
+      { id: 'm1', role: 'user', text: '上次那个存储迁移做到哪了？' },
+      { id: 'm2', role: 'assistant', text: 'JsonSessionStore 已接上，ConfigServiceImpl 也已迁移。' },
+    ],
+  };
 
   const listeners = new Set<(frame: StreamFrame) => void>();
   /** streamId → 是否已取消 */
@@ -367,7 +403,62 @@ export function createMockTransport(): Transport {
           return {
             ok: true,
             data: {
-              sessionId: 'mock-session-1',
+              sessionId: activeSessionId,
+              status: 'idle',
+              scope: { workspace: DEMO_ROOT, configSnapshot: { model: 'mock' } },
+            },
+          };
+        }
+
+        // ---- chat.listSessions ----
+        if (service === 'chat' && method === 'listSessions') {
+          return {
+            ok: true,
+            data: {
+              sessions: structuredClone(mockSessions),
+              activeSessionId,
+              // 常驻一条假失败，便于在浏览器里验证提示链路
+              recoveryFailure: {
+                sessionId: 'mock-session-broken',
+                message: 'mock：模拟上次启动恢复失败（会话文件损坏）',
+              },
+            },
+          };
+        }
+
+        // ---- chat.getTranscript ----
+        if (service === 'chat' && method === 'getTranscript') {
+          const sessionId = String(args[0]);
+          const session = mockSessions.find((item) => item.sessionId === sessionId);
+          return {
+            ok: true,
+            data: {
+              sessionId,
+              status: session?.status ?? 'closed',
+              messages: structuredClone(mockTranscripts[sessionId] ?? []),
+            },
+          };
+        }
+
+        // ---- chat.createSession ----
+        if (service === 'chat' && method === 'createSession') {
+          const now = Date.now();
+          const sessionId = `mock-session-${++sessionSeq}`;
+          activeSessionId = sessionId;
+          mockSessions.unshift({
+            sessionId,
+            status: 'idle',
+            workspace: DEMO_ROOT,
+            model: 'mock',
+            createdAt: now,
+            updatedAt: now,
+            runCount: 0,
+          });
+          mockTranscripts[sessionId] = [];
+          return {
+            ok: true,
+            data: {
+              sessionId,
               status: 'idle',
               scope: { workspace: DEMO_ROOT, configSnapshot: { model: 'mock' } },
             },

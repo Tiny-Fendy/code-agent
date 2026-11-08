@@ -5,6 +5,8 @@
  * 由内核定义，这里只提供给终端消费。
  */
 
+import type { SessionId, SessionStatus } from '@code-agent/agent-core';
+
 export type {
   SessionId,
   RunId,
@@ -14,3 +16,44 @@ export type {
   RunOutcome,
   SessionEvent,
 } from '@code-agent/agent-core';
+
+/** 启动恢复失败的可观测信息（随历史列表一起返回，不单独开 RPC） */
+export interface RecoveryFailure {
+  /** 尝试恢复的会话；列表读取失败时为 null */
+  sessionId: SessionId | null;
+  message: string;
+}
+
+/** 历史列表条目（只含列表展示所需的非敏感字段） */
+export interface SessionSummary {
+  sessionId: SessionId;
+  status: SessionStatus;
+  workspace: string;
+  model?: string;
+  createdAt: number;
+  updatedAt: number;
+  /** 已开始的轮次数量（含未终局） */
+  runCount: number;
+}
+
+/** 历史列表响应：恢复失败信息随列表一起送达渲染侧 */
+export interface SessionListResult {
+  sessions: SessionSummary[];
+  /** 主进程当前会话 id；未初始化时为 null */
+  activeSessionId: SessionId | null;
+  recoveryFailure: RecoveryFailure | null;
+}
+
+/** 只读历史消息（工具调用与系统消息不进入基础历史视图） */
+export interface TranscriptMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+/** 单个会话的只读流水 */
+export interface SessionTranscript {
+  sessionId: SessionId;
+  status: SessionStatus;
+  messages: TranscriptMessage[];
+}

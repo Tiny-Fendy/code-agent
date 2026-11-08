@@ -19,7 +19,8 @@ src/
 ├── capabilities/         # 运行时能力（叶子）：LogLevel / Logger / UserInputCallback
 ├── tools/                # 工具契约：ToolCall / ToolDefinition / ToolResult / ToolContext
 ├── agent-events/         # Agent 过程事件与终局：ChatMessage / AgentEvent / SendResult / AgentOptions
-├── app-config/           # 可序列化配置：AppConfig / TestConnResult
+├── app-config/           # 可序列化配置：AppConfig / TestConnResult / ConfigStatus
+├── session/              # 会话历史数据：SessionSummary / SessionTranscript / RecoveryFailure
 ├── file/                 # 文件树数据：FileNode
 ├── rpc/                  # 跨进程服务契约：ServiceDef / 服务接口 / MainServices
 └── constants/            # 全局常量：APP_NAME / DEFAULT_CONFIG
@@ -29,7 +30,7 @@ src/
 
 ```
 capabilities（叶子） ← tools ← agent-events ← rpc
-app-config / file / constants  为独立叶子
+app-config / session / file / constants  为独立叶子
 ```
 
 ## 核心类型
@@ -55,7 +56,8 @@ app-config / file / constants  为独立叶子
 
 ### 可序列化数据
 
-- `AppConfig` / `TestConnResult`（app-config/）— 应用配置与连接测试结果
+- `AppConfig` / `TestConnResult` / `ApiKeyStorage` / `ConfigStatus`（app-config/）— 应用配置、连接测试结果与 apiKey 存储状态
+- `SessionSummary` / `SessionTranscript` / `RecoveryFailure`（session/）— 历史会话摘要、只读流水与启动恢复失败信息
 - `FileNode`（file/）— 文件树节点
 
 ### RPC 服务契约（rpc/contract.ts）
@@ -63,6 +65,7 @@ app-config / file / constants  为独立叶子
 - `ServiceDef<N>` — 服务基础接口，显式声明注册名 `serviceName`
 - `ServiceNameMismatch<S>` — 键与 `serviceName` 不一致时的编译期错误提示
 - `ConfigService` / `ChatService` / `FileService` — 三个服务契约
+- `ChatService` 的历史方法：`listSessions`（结果携带 `recoveryFailure`）/ `getTranscript` / `createSession`
 - `MainServices` — 聚合根，客户端与服务端注册的共同类型依据
 - 编译期断言 `_assertServiceNames`：`MainServices` 键与各服务 `serviceName` 漂移即报错
 

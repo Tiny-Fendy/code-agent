@@ -15,10 +15,15 @@ import type {
   AgentConfig,
   AppConfig,
   Logger,
+  RecoveryFailure,
   SessionEvent,
   SessionInfo,
   SessionId,
+  SessionListResult,
   SessionStatus,
+  SessionSummary,
+  SessionTranscript,
+  TranscriptMessage,
   UserInputCallback,
 } from '@code-agent/contracts';
 import {
@@ -63,12 +68,8 @@ export type SessionLoader = (
   options: SessionCreateOptions,
 ) => Promise<SessionLike>;
 
-/** 启动恢复失败的可观测信息（不阻塞启动，供日志与后续 UI 展示） */
-export interface RecoveryFailure {
-  /** 尝试恢复的会话；列表读取失败时为 null */
-  sessionId: SessionId | null;
-  message: string;
-}
+/** 启动恢复失败的可观测信息（契约定义，随历史列表返回） */
+export type { RecoveryFailure } from '@code-agent/contracts';
 
 export interface SessionHostDeps {
   config: ConfigSource;
@@ -168,6 +169,61 @@ export class SessionHost {
 
   getSessionInfo(): SessionInfo {
     return this.requireSession().getSessionInfo();
+  }
+
+  /**
+   * 历史列表
+   *
+   * 恢复失败信息随列表一起返回（不新增独立 RPC），渲染侧在历史面板提示。
+   */
+  async listSessions(): Promise<SessionListResult> {
+    const metas = await this.store.list();
+    const sessions: SessionSummary[] = metas
+      .map((meta) => {
+        const model = meta.scope.configSnapshot.model;
+        return {
+          sessionId: meta.id,
+          status: meta.status,
+          workspace: meta.scope.workspace,
+          ...(typeof model === 'string' ? { model } : {}),
+          createdAt: meta.createdAt,
+          updatedAt: meta.updatedAt,
+          runCount: meta.runCount,
+        };
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
+    return {
+      sessions,
+      activeSessionId: this.sessionId,
+      recoveryFailure: this.recoveryFailure,
+    };
+  }
+
+  /** 读取指定会话的只读流水；不切换当前活动会话 */
+  async getTranscript(sessionId: SessionId): Promise<SessionTranscript> {
+    const loaded = await this.store.load(sessionId);
+    const messages: TranscriptMessage[] = [];
+    for (const run of loaded.runs) {
+      run.messages.forEach((message, index) => {
+        if (message.role !== 'user' && message.role !== 'assistant') return;
+        if (!message.content) return;
+        messages.push({
+          id: `${run.runId}:m${index}`,
+          role: message.role,
+          text: message.content,
+        });
+      });
+    }
+    return { sessionId, status: loaded.meta.status, messages };
+  }
+
+  /** 新建并切换活动会话；旧会话保持原状态（不强制关闭） */
+  async newSession(): Promise<SessionInfo> {
+    this.abort();
+    const session = await this.createFromSnapshot();
+    this.session = session;
+    this.sessionPromise = null;
+    return session.getSessionInfo();
   }
 
   get currentStatus(): SessionStatus | null {

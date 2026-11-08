@@ -6,11 +6,12 @@
  */
 
 import { useEffect } from 'react';
-import { Button, Space, Tag, Typography } from 'antd';
-import { CodeOutlined, SettingOutlined } from '@ant-design/icons';
+import { Badge, Button, Space, Tag, Typography } from 'antd';
+import { CodeOutlined, HistoryOutlined, SettingOutlined } from '@ant-design/icons';
 import { IS_MOCK } from '@/infrastructure/bridge';
 import { useSettingsStore } from '@/presentation/store/settingsStore';
 import { useProjectStore } from '@/presentation/store/projectStore';
+import { useSessionHistoryStore } from '@/presentation/store/sessionHistoryStore';
 import { basename } from '@/domain/file/tree';
 
 const { Text, Title } = Typography;
@@ -21,12 +22,20 @@ export default function TopBar() {
   const loadConfig = useSettingsStore((s) => s.loadConfig);
   const openSettings = useSettingsStore((s) => s.openSettings);
   const projectPath = useProjectStore((s) => s.projectPath);
+  const openHistory = useSessionHistoryStore((s) => s.openHistory);
+  const loadSessions = useSessionHistoryStore((s) => s.loadSessions);
+  const recoveryFailure = useSessionHistoryStore((s) => s.recoveryFailure);
 
   useEffect(() => {
     loadConfig().catch((err: unknown) => {
       console.error('读取配置失败', err);
     });
   }, [loadConfig]);
+
+  // 启动即拉一次历史列表：恢复失败信息需要尽早可见，不能等打开抽屉才出现
+  useEffect(() => {
+    void loadSessions();
+  }, [loadSessions]);
 
   const model = config?.api.model;
   const modelText = model ? `模型：${model}` : loading ? '模型加载中…' : '未配置模型';
@@ -50,6 +59,15 @@ export default function TopBar() {
           </Tag>
         )}
         <Text type="secondary">{modelText}</Text>
+        <Badge dot={Boolean(recoveryFailure)} offset={[-2, 2]}>
+          <Button
+            type="text"
+            icon={<HistoryOutlined />}
+            aria-label="历史会话"
+            title={recoveryFailure ? '上次启动恢复失败，点击查看详情' : '历史会话'}
+            onClick={openHistory}
+          />
+        </Badge>
         <Button type="text" icon={<SettingOutlined />} aria-label="设置" onClick={openSettings} />
       </Space>
     </header>

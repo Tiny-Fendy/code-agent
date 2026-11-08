@@ -66,6 +66,11 @@ export class ChatSessionService {
     return this.conversation.getSnapshot();
   }
 
+  /** 当前绑定的主进程 sessionId（供历史切换与测试断言） */
+  get sessionId(): string {
+    return this.conversation.id;
+  }
+
   subscribe(listener: () => void): () => void {
     return this.conversation.subscribe(listener);
   }
@@ -156,6 +161,18 @@ export class ChatSessionService {
     this.activeStream = null;
     stream?.abort();
     this.conversation.clear();
+  };
+
+  /**
+   * 切换到新建会话：取消在途流、清空领域状态并绑定新 sessionId。
+   * 主进程已完成新建；这里只做本地复位，失败重试由调用方处理。
+   */
+  newSession = (sessionId: string): void => {
+    const stream = this.activeStream;
+    this.activeStream = null;
+    stream?.abort();
+    this.conversation.clear();
+    this.conversation.bindSessionId(sessionId);
   };
 
   // ---- 内部 ----

@@ -76,6 +76,22 @@ describe('ChatSessionService', () => {
     expect(getSession).toHaveBeenCalledTimes(1);
   });
 
+  it('newSession 取消在途流、清空轮次并绑定新的会话 id', async () => {
+    const { service, streams } = createHarness();
+    // getSession 是异步绑定，等一拍再断言初始 id
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(service.sessionId).toBe('web-session-1');
+
+    service.send('hi');
+    expect(streams).toHaveLength(1);
+
+    service.newSession('web-session-2');
+
+    expect(streams[0]!.aborted).toBe(true);
+    expect(service.sessionId).toBe('web-session-2');
+    expect(service.getSnapshot().messages).toHaveLength(0);
+  });
+
   it('send 建立轮次并把流事件写入聚合', () => {
     const { service, streams, send } = createHarness();
     service.send('你好');

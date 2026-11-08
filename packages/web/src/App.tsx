@@ -11,6 +11,7 @@ import TopBar from '@/presentation/components/TopBar';
 import FileTreePanel from '@/presentation/components/FileTree/FileTreePanel';
 import ChatArea from '@/presentation/components/Chat/ChatArea';
 import SettingsModal from '@/presentation/components/Settings/SettingsModal';
+import SessionHistoryDrawer from '@/presentation/components/History/SessionHistoryDrawer';
 
 const { Sider, Content } = Layout;
 
@@ -31,6 +32,8 @@ function App() {
 
       {/* 全局弹层：入口在顶栏，开关状态在 settingsStore */}
       <SettingsModal />
+      {/* 历史会话抽屉：列表 + 恢复失败提示 + 新建会话 */}
+      <SessionHistoryDrawer />
     </>
   );
 }

@@ -13,7 +13,10 @@ import type {
   ChatService,
   SendResult,
   SessionEvent,
+  SessionId,
   SessionInfo,
+  SessionListResult,
+  SessionTranscript,
   RunOutcome,
   TerminalErrorCode,
   UserInputCallback,
@@ -116,6 +119,20 @@ export class ChatServiceImpl implements ChatService {
 
   async getSession(): Promise<SessionInfo> {
     return this.sessionHost.getSessionInfo();
+  }
+
+  async listSessions(): Promise<SessionListResult> {
+    return this.sessionHost.listSessions();
+  }
+
+  async getTranscript(sessionId: SessionId): Promise<SessionTranscript> {
+    return this.sessionHost.getTranscript(sessionId);
+  }
+
+  /** 新建会话：先收口旧会话的待答项，避免回调悬空 */
+  async createSession(): Promise<SessionInfo> {
+    this.settleAsks();
+    return this.sessionHost.newSession();
   }
 
   /** 内核事件流 → 契约事件流，终局做形态翻译 */

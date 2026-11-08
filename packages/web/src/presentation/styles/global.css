@@ -164,6 +164,106 @@ body {
   margin-bottom: 0;
 }
 
+/* ---- 历史会话抽屉 ---- */
+
+.session-history-recovery,
+.session-history-error {
+  margin-bottom: 12px;
+}
+
+.session-history-center {
+  display: flex;
+  justify-content: center;
+  padding: 48px 0;
+}
+
+.session-history-body {
+  display: flex;
+  gap: 16px;
+  height: calc(100vh - 180px);
+  min-height: 320px;
+}
+
+.session-history-list {
+  width: 280px;
+  flex-shrink: 0;
+  overflow: auto;
+  padding-right: 4px;
+  border-right: 1px solid #f0f0f0;
+}
+
+.session-history-item {
+  padding: 10px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.session-history-item.is-active {
+  background: #e6f4ff;
+}
+
+.session-history-item-body {
+  width: 100%;
+  min-width: 0;
+}
+
+.session-history-item-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.session-history-item-meta {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.session-history-transcript {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding-left: 4px;
+}
+
+.session-history-transcript-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.session-history-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.session-history-message {
+  max-width: 86%;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f5f5f5;
+}
+
+.session-history-message.is-user {
+  align-self: flex-end;
+  background: #e6f4ff;
+}
+
+.session-history-message-role {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: #8c8c8c;
+}
+
+.session-history-message-text {
+  margin: 0 !important;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* ---- 对话区 ---- */
 
 .chat-area {
