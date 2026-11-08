@@ -35,7 +35,7 @@ import type {
   ToolCall,
   ToolContext,
   ToolResult,
-} from '@code-agent/contracts';
+} from '../types.js';
 import { LLMProvider, LLMEventType, type LLMRequest } from '../llm/LLMProvider.js';
 import { OpenAICompatibleProvider } from '../llm/OpenAICompatible.js';
 import { ToolManager } from '../tools/ToolManager.js';

@@ -23,7 +23,7 @@ import {
   type LLMEvent,
   type LLMRequest,
 } from './LLMProvider.js';
-import type { ChatMessage } from '@code-agent/contracts';
+import type { ChatMessage } from '../types.js';
 
 /** 剧本条目：静态消息，或按请求动态生成（可检查 params.messages 做有状态剧本） */
 export type MockTurn =

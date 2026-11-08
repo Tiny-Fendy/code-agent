@@ -1,14 +1,11 @@
 /**
  * contracts 桶导出
  *
- * 分层约定（依赖方向严格单向）：
- *   capabilities（运行时能力，叶子）
- *     ← tools（工具契约）
- *     ← agent-events（Agent 执行事件）
- *     ← rpc（跨进程服务契约）
- *   app-config / file（可序列化数据，独立叶子）
+ * 依赖方向：`agent-core ← contracts ← 终端`。
+ * 内核词汇（能力 / 工具 / 事件 / 会话 / AgentConfig）由 agent-core 定义，
+ * 本包只做类型 re-export；本包自持的只有终端侧的持久化形状与 RPC 契约。
  *
- * 本包只定义「跨包发布语言」，不含行为与不变量 —— 领域层在各消费包内。
+ * 本包不含行为与不变量 —— 领域层在各消费包内。
  */
 
 // 运行时能力（Logger / 用户输入回调）

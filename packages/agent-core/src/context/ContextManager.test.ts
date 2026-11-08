@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ContextManager } from './ContextManager.js';
-import type { ChatMessage } from '@code-agent/contracts';
+import type { ChatMessage } from '../types.js';
 
 function countOf(messages: ChatMessage[]): number {
   const cm = new ContextManager();

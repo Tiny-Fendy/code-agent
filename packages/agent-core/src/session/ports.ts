@@ -12,7 +12,7 @@ import type {
   ToolCall,
   RunId,
   UserInputCallback,
-} from '@code-agent/contracts';
+} from '../types.js';
 import type {
   LoadedSession,
   SessionMeta,

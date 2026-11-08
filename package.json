@@ -4,9 +4,9 @@
   "private": true,
   "description": "AI code agent desktop app (learning project)",
   "scripts": {
-    "dev": "pnpm run build:packages && pnpm -r --parallel --filter @code-agent/rpc --filter @code-agent/contracts --filter @code-agent/agent-core --filter fetch-sse-client --filter @code-agent/electron-main run dev",
+    "dev": "pnpm run build:packages && pnpm -r --parallel --filter @code-agent/rpc --filter fetch-sse-client --filter @code-agent/agent-core --filter @code-agent/contracts --filter @code-agent/electron-main run dev",
     "build": "pnpm run build:packages && pnpm run build:electron",
-    "build:packages": "pnpm run build:rpc && pnpm run build:contracts && pnpm run build:sse && pnpm run build:agent",
+    "build:packages": "pnpm run build:rpc && pnpm run build:sse && pnpm run build:agent && pnpm run build:contracts",
     "build:rpc": "pnpm --filter @code-agent/rpc run build",
     "build:contracts": "pnpm --filter @code-agent/contracts run build",
     "build:sse": "pnpm --filter fetch-sse-client run build",

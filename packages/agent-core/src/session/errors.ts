@@ -5,7 +5,7 @@
  * 而不是当作进程异常。错误信息只含 ID/状态，不携带会话内容（敏感数据）。
  */
 
-import type { SessionId, SessionStatus } from '@code-agent/contracts';
+import type { SessionId, SessionStatus } from '../types.js';
 
 /** 非 idle 状态下尝试开始新 Run */
 export class SessionBusyError extends Error {

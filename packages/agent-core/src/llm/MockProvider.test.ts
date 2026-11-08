@@ -19,7 +19,7 @@ import {
 import { LLMEventType } from './LLMProvider.js';
 import { OpenAICompatibleProvider } from './OpenAICompatible.js';
 import type { ChatCompletionParams, LLMEvent, LLMRequest } from './LLMProvider.js';
-import type { ChatMessage } from '@code-agent/contracts';
+import type { ChatMessage } from '../types.js';
 
 afterEach(() => {
   // 全局状态清理：显式单例 + env 惰性缓存 + 环境变量

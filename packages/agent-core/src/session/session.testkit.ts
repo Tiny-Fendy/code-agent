@@ -5,7 +5,7 @@
  */
 
 import { vi } from 'vitest';
-import type { AgentConfig, AgentEvent, SessionEvent, SessionId, SessionStatus } from '@code-agent/contracts';
+import type { AgentConfig, AgentEvent, SessionEvent, SessionId, SessionStatus } from '../types.js';
 import { Agent } from '../agent/Agent.js';
 import { LLMProvider, LLMEventType } from '../llm/LLMProvider.js';
 import type { ChatCompletionParams, LLMEvent, LLMRequest } from '../llm/LLMProvider.js';

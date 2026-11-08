@@ -8,7 +8,7 @@
  * 宿主要启用日志：new Agent(config, path, { logger: new ConsoleLogger('debug') })
  */
 
-import type { Logger, LogLevel } from '@code-agent/contracts';
+import type { Logger, LogLevel } from '../types.js';
 
 /** 级别权重：数值越大越严重 */
 const LEVEL_WEIGHT: Record<LogLevel, number> = {

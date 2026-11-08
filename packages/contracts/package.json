@@ -17,6 +17,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@code-agent/agent-core": "workspace:*",
     "@code-agent/rpc": "workspace:*"
   }
 }

@@ -5,7 +5,13 @@
  */
 
 export type {
+  SessionId,
+  RunId,
+  SessionStatus,
   SessionScope,
+  SessionInfo,
+  RunOutcome,
+  SessionEvent,
   SessionMeta,
   RunHeader,
   RunRecord,

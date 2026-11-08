@@ -6,7 +6,7 @@ import type {
   ToolContext,
   UserInputOption,
   UserInputRequest,
-} from '@code-agent/contracts';
+} from '../../types.js';
 
 /** 选项数量下限 */
 const MIN_OPTIONS = 2;

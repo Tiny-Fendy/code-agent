@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { WebFetchTool } from './index.js';
-import type { Logger, ToolContext } from '@code-agent/contracts';
+import type { Logger, ToolContext } from '../../types.js';
 
 /** 记录日志调用，供埋点断言 */
 class FakeLogger implements Logger {

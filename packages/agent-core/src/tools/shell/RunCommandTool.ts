@@ -15,7 +15,7 @@
 import { spawn } from 'node:child_process';
 import Type from 'typebox';
 import { BaseTool } from '../base.js';
-import type { ToolResult, ToolContext } from '@code-agent/contracts';
+import type { ToolResult, ToolContext } from '../../types.js';
 import { PathGuard, PathGuardError } from '../support/PathGuard.js';
 
 /** 输出上限（字符数），超出部分丢弃并提示 */

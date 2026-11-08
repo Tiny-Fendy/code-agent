@@ -1,4 +1,4 @@
-import type { AgentEvent, ToolCall, ToolResult } from '@code-agent/contracts';
+import type { AgentEvent, ToolCall, ToolResult } from '../types.js';
 
 /**
  * 工具调用事件构建器

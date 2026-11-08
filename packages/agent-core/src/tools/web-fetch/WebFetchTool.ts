@@ -23,7 +23,7 @@
 import TurndownService from 'turndown';
 import Type from 'typebox';
 import { BaseTool } from '../base.js';
-import type { ToolResult, ToolContext, Logger } from '@code-agent/contracts';
+import type { ToolResult, ToolContext, Logger } from '../../types.js';
 
 /** URL 长度上限（对齐 Claude Code 的约 2k 限制） */
 const MAX_URL_CHARS = 2_000;

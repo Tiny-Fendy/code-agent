@@ -9,7 +9,7 @@
  * 避免调用方修改内部状态造成隐性共享。
  */
 
-import type { SessionId, SessionStatus } from '@code-agent/contracts';
+import type { SessionId, SessionStatus } from '../../types.js';
 import { SessionNotFoundError } from '../errors.js';
 import type { SessionStore } from '../ports.js';
 import type {

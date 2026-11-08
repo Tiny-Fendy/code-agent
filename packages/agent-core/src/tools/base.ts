@@ -14,7 +14,7 @@ import type { TSchema, Static } from 'typebox';
 import Schema from 'typebox/schema';
 import type { Validator } from 'typebox/schema';
 import type { TLocalizedValidationError } from 'typebox/error';
-import type { ToolDefinition, ToolResult, ToolContext } from '@code-agent/contracts';
+import type { ToolDefinition, ToolResult, ToolContext } from '../types.js';
 
 /**
  * Tool 接口

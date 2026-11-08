@@ -105,7 +105,8 @@ contracts（线上格式 + 应用级 DTO）
 electron-main / web
 ```
 
-在此之前 `agent-core` 有 25 个文件从 contracts 导入（全部为 `import type`，运行时零耦合），属于已识别待偿还的债，不是可接受形态。
+G07 已完成：`agent-core` 的 25 个文件原先从 contracts 导入（全部 `import type`，运行时零耦合），
+现改为内核自持类型、contracts 类型 re-export，依赖方向回到上图。
 
 归属划分：
 
@@ -662,23 +663,17 @@ RPC 层只做映射，不做判断——"哪些 code 该提示什么"属于 rend
 
 ### 7.3 构建顺序
 
-当前顺序（G07 完成前）：
-
-```text
-rpc → contracts → fetch-sse-client → agent-core → electron-main
-```
-
-`agent-core` 仍 `import type` contracts，所以 contracts 必须先建。
-
-G07 脱依赖完成后，顺序切换为：
+G07 完成后（当前状态）：
 
 ```text
 rpc → fetch-sse-client → agent-core → contracts → electron-main
 ```
 
-切换不是可选项：脱依赖后 contracts 反过来依赖 agent-core，顺序不同步就会从旧的 `dist` 读类型。
+`agent-core` 已不依赖 contracts，反过来 contracts 依赖 agent-core（re-export 内核词汇），
+顺序不同步就会从旧的 `dist` 读类型。四个库包的 `dev` 均为 `tsc --watch`，保留。
 
-四个库包的 `dev` 均为 `tsc --watch`，保留。
+> 历史：G07 完成前 agent-core 仍 `import type` contracts，顺序为
+> `rpc → contracts → fetch-sse-client → agent-core → electron-main`。
 
 ### 7.4 开发期必须 watch
 
@@ -689,7 +684,7 @@ rpc → fetch-sse-client → agent-core → contracts → electron-main
 不引入 `concurrently` 等额外依赖，用 pnpm 自身的并行能力：
 
 ```json
-"dev": "pnpm run build:packages && pnpm -r --parallel --filter @code-agent/rpc --filter @code-agent/contracts --filter @code-agent/agent-core --filter fetch-sse-client --filter @code-agent/electron-main run dev"
+"dev": "pnpm run build:packages && pnpm -r --parallel --filter @code-agent/rpc --filter fetch-sse-client --filter @code-agent/agent-core --filter @code-agent/contracts --filter @code-agent/electron-main run dev"
 ```
 
 两个易错点：
@@ -733,7 +728,7 @@ main 与 agent-core 的代码视为可信。**真正的危险面只有两个：�
 
 **缺口一：`.agent/` 未受保护。** 蓝图 4.4 定过 `.agent/` 是工具维护、模型不可写的状态目录，但 PathGuard 目前只拦 `.git`。需扩展为"受保护目录清单"，`.agent/` 与 `.git` 同级。
 
-**缺口二：PathGuard 自己违反了 1.2。** 它 import 了 `node:fs`（`realpath`），是 agent-core 里唯一碰 fs 的位置。第 6 章的边界脚本一落地，这里会是第一个报错点。
+**缺口二：PathGuard 曾直接 import `node:fs`（`realpath`）。** G08 已改：`realpath` 抽成 `RealPathPort` 注入，PathGuard 本身不再触碰 fs，Node 适配器隔离在 `support/realPathPort.ts`；测试可注入假端口验证逃逸判定。
 
 处理方式：把 `realpath` 抽成端口注入，`node:path` 保留（纯计算，不涉 IO）。这样既维持 1.2 的零宿主依赖，又保证"每个文件工具都过守卫"这条不变量留在内核手里。
 

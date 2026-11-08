@@ -19,7 +19,7 @@ import type {
   ChatMessage,
   SendResult,
   UserInputCallback,
-} from '@code-agent/contracts';
+} from '../types.js';
 
 /** 假 LLM：每次 chat 调用都按脚本重新生成事件，并记录请求参数与 abort 调用 */
 class FakeProvider extends LLMProvider {

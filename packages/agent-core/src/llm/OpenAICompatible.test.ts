@@ -12,7 +12,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { OpenAICompatibleProvider } from './OpenAICompatible.js';
 import { LLMEventType, type LLMEvent, type LLMRequest, type ChatCompletionParams } from './LLMProvider.js';
-import type { ChatMessage } from '@code-agent/contracts';
+import type { ChatMessage } from '../types.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();

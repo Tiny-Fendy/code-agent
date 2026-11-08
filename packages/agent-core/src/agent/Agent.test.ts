@@ -16,7 +16,7 @@
  */
 
 import { Agent } from '../index.js';
-import type { SendResult } from '@code-agent/contracts';
+import type { SendResult } from '../types.js';
 
 async function main() {
   const apiKey = process.env.OPENAI_API_KEY;

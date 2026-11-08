@@ -64,3 +64,28 @@ describe('PathGuard', () => {
     expect(inside).toBe(join(guard.getProjectRoot(), 'a.txt'));
   });
 });
+
+describe('PathGuard 真实路径端口', () => {
+  it('realpath 由注入端口提供，端口判定的逃逸会生效', async () => {
+    const calls: string[] = [];
+    const fake = {
+      realpathSync: (p: string) => {
+        calls.push(`sync:${p}`);
+        return '/repo';
+      },
+      realpath: async (p: string) => {
+        calls.push(`async:${p}`);
+        // 模拟任意路径都被解析到项目外
+        return '/outside/evil';
+      },
+    };
+
+    const injected = new PathGuard('/repo', fake);
+    expect(injected.getProjectRoot()).toBe('/repo');
+    await expect(injected.resolveAndValidate('a.txt')).rejects.toThrowError(
+      expect.objectContaining({ message: expect.stringContaining('符号链接指向项目外') }),
+    );
+    expect(calls[0]).toBe('sync:/repo');
+    expect(calls).toContain(`async:${join('/repo', 'a.txt')}`);
+  });
+});

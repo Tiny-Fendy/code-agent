@@ -9,7 +9,7 @@
 
 import Type from 'typebox';
 import { BaseTool } from '../base.js';
-import type { ToolResult, ToolContext } from '@code-agent/contracts';
+import type { ToolResult, ToolContext } from '../../types.js';
 import { PathGuard, PathGuardError } from '../support/PathGuard.js';
 import { FsService, FILE_CONFIG } from '../support/FsService.js';
 

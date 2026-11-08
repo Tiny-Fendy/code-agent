@@ -12,7 +12,7 @@
  * 当前为基础版本，压缩/裁剪能力开发中。
  */
 
-import type { ChatMessage, Logger } from '@code-agent/contracts';
+import type { ChatMessage, Logger } from '../types.js';
 import { NullLogger } from '../logging/NullLogger.js';
 
 /** compact 触发阈值（相对 maxTokens） */

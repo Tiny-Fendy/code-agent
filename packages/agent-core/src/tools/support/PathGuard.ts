@@ -8,7 +8,8 @@
  */
 
 import path from 'node:path';
-import { promises as fs, realpathSync } from 'node:fs';
+import { nodeRealPathPort } from './realPathPort.js';
+import type { RealPathPort } from './realPathPort.js';
 
 export class PathGuardError extends Error {
   constructor(message: string) {
@@ -19,13 +20,15 @@ export class PathGuardError extends Error {
 
 export class PathGuard {
   private readonly projectRoot: string;
+  private readonly realPath: RealPathPort;
 
-  constructor(projectRoot: string) {
+  constructor(projectRoot: string, realPath: RealPathPort = nodeRealPathPort) {
+    this.realPath = realPath;
     const absRoot = path.resolve(projectRoot);
     // 项目根也必须归一化：否则目标路径 realpath 后（如 /var/folders → /private/var/folders）
     // 与未解析的根前缀比对会误判为符号链接逃逸
     try {
-      this.projectRoot = realpathSync(absRoot);
+      this.projectRoot = this.realPath.realpathSync(absRoot);
     } catch {
       this.projectRoot = absRoot; // 根目录尚不存在时退回 resolve 结果
     }
@@ -57,7 +60,7 @@ export class PathGuard {
 
     // 如果路径存在，解析符号链接后再次校验
     try {
-      const realPath = await fs.realpath(absPath);
+      const realPath = await this.realPath.realpath(absPath);
       if (!this.isWithinProject(realPath)) {
         throw new PathGuardError(`路径 "${relativePath}" 的符号链接指向项目外`);
       }
@@ -68,7 +71,7 @@ export class PathGuard {
         const parentDir = path.dirname(absPath);
         // 如果父目录存在，解析它的真实路径
         try {
-          const realParent = await fs.realpath(parentDir);
+          const realParent = await this.realPath.realpath(parentDir);
           if (!this.isWithinProject(realParent)) {
             throw new PathGuardError(`路径 "${relativePath}" 的父目录指向项目外`);
           }

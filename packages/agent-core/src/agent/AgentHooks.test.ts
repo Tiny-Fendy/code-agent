@@ -11,7 +11,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Agent } from './Agent.js';
 import { LLMProvider, type ChatCompletionParams, type LLMEvent, type LLMRequest, LLMEventType } from '../llm/LLMProvider.js';
-import type { AgentEvent, ChatMessage, SendResult } from '@code-agent/contracts';
+import type { AgentEvent, ChatMessage, SendResult } from '../types.js';
 
 class FakeProvider extends LLMProvider {
   readonly calls: ChatCompletionParams[] = [];

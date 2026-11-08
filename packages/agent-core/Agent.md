@@ -116,7 +116,7 @@ LLM 接入的抽象层，采用适配器模式。
 
 ## 事件流协议
 
-Agent 通过 AsyncGenerator 向外推送事件，事件类型定义在 `@code-agent/contracts` 中：
+Agent 通过 AsyncGenerator 向外推送事件，事件类型由本包 `src/agent/events.ts` 定义：
 
 | 事件 | 触发时机 |
 | --- | --- |
@@ -177,7 +177,6 @@ pnpm --filter @code-agent/agent-core test
 
 ## 依赖
 
-- `@code-agent/contracts` — 共享类型与业务契约
 - `fetch-sse-client` — SSE 流式请求（超时 / 取消 / 重连 / 错误分类）
 - `typebox` — 工具参数 schema 与校验
 - `ignore` — `.gitignore` 规则解析

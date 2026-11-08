@@ -10,14 +10,14 @@
 - **硬契约**：Logger 实现必须自行消化异常，任何情况下不得向调用方抛出；埋点处不做逐点防御
 - **最小自研**：通用 Logger 接口 + Console 实现，后续按需求扩展（不引入第三方日志库）
 
-## 2. 类型契约（@code-agent/contracts）
+## 2. 类型契约（agent-core 定义，contracts re-export）
 
 | 类型 | 位置 | 说明 |
 |------|------|------|
-| `LogLevel` | types/logger.ts | `'debug' \| 'info' \| 'warn' \| 'error'` |
-| `Logger` | types/logger.ts | `debug/info/warn/error(message, context?)` 四方法接口，context 为可选键值对 |
-| `AgentOptions` | types/agent.ts | `{ onConfirm?, logger? }` —— Agent 构造第三参 options 对象 |
-| `ToolContext.logger` | types/tool.ts | 可选 logger，工具内诊断信息经此输出 |
+| `LogLevel` | src/capabilities/index.ts | `'debug' \| 'info' \| 'warn' \| 'error'` |
+| `Logger` | src/capabilities/index.ts | `debug/info/warn/error(message, context?)` 四方法接口，context 为可选键值对 |
+| `AgentOptions` | src/agent/events.ts | `{ onConfirm?, logger? }` —— Agent 构造第三参 options 对象 |
+| `ToolContext.logger` | src/tools/types.ts | 可选 logger，工具内诊断信息经此输出 |
 
 ## 3. 实现（agent-core src/logging/）
 

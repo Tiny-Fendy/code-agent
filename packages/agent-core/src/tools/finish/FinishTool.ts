@@ -1,6 +1,6 @@
 import Type from 'typebox';
 import { BaseTool } from '../base.js';
-import type { ToolResult, ToolContext } from '@code-agent/contracts';
+import type { ToolResult, ToolContext } from '../../types.js';
 
 /** 参数 schema：唯一事实来源 */
 const finishParams = Type.Object({

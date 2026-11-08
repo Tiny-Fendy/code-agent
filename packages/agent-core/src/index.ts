@@ -3,6 +3,9 @@
  *
  * 核心学习目标：Agent 引擎、工具系统、LLM 接入、上下文管理
  *
+ * 依赖方向：`agent-core ← contracts ← 终端`。本包自持全部内核词汇，
+ * contracts 只做类型 re-export；agent-core 不依赖 contracts。
+ *
  * 使用示例：
  *   import { Agent } from '@code-agent/agent-core';
  *
@@ -11,6 +14,9 @@
  *     console.log(event);
  *   }
  */
+
+// 内核词汇（供内部相对导入与 contracts re-export）
+export type * from './types.js';
 
 // Agent
 export { Agent } from './agent/Agent.js';

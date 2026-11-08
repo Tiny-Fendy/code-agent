@@ -22,7 +22,7 @@ import type {
   SessionStatus,
   ToolCall,
   RunId,
-} from '@code-agent/contracts';
+} from '../types.js';
 import { Agent } from '../agent/Agent.js';
 import { ContextManager } from '../context/ContextManager.js';
 import {

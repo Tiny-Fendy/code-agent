@@ -5,7 +5,7 @@
  * 不同模型提供商（OpenAI 兼容、Anthropic 等）继承此类实现具体逻辑。
  */
 
-import type { ChatMessage, ToolDefinition } from '@code-agent/contracts';
+import type { ChatMessage, ToolDefinition } from '../types.js';
 
 /** 聊天补全参数 */
 export interface ChatCompletionParams {

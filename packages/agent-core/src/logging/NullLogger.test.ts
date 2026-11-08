@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import type { Logger } from '@code-agent/contracts';
+import type { Logger } from '../types.js';
 import { NullLogger } from './NullLogger.js';
 
 describe('NullLogger 调用无副作用', () => {

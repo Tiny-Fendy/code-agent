@@ -5,7 +5,7 @@
  * agent-core 是库不是应用，缺省不污染宿主 stdout。
  */
 
-import type { Logger } from '@code-agent/contracts';
+import type { Logger } from '../types.js';
 
 export class NullLogger implements Logger {
   debug(): void {}

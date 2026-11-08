@@ -12,7 +12,7 @@
  * 纯同步无 IO，可独立单测。
  */
 
-import type { ChatMessage, ToolCall } from '@code-agent/contracts';
+import type { ChatMessage, ToolCall } from '../types.js';
 import type { OpenAIStreamToolCall } from './openai-types.js';
 
 /**

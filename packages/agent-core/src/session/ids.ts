@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { SessionId, RunId } from '@code-agent/contracts';
+import type { SessionId, RunId } from '../types.js';
 import type { Clock, IdFactory } from './ports.js';
 
 /** 默认时钟（真实时间，毫秒） */

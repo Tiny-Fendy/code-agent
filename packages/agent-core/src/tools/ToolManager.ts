@@ -8,7 +8,7 @@
  */
 
 import type { Tool } from './base.js';
-import type { ToolDefinition, ToolResult, ToolContext, Logger } from '@code-agent/contracts';
+import type { ToolDefinition, ToolResult, ToolContext, Logger } from '../types.js';
 import { NullLogger } from '../logging/NullLogger.js';
 import {
   ListDirTool,

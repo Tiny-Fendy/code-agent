@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { AskUserTool } from './index.js';
-import type { Logger, ToolContext, UserInputCallback, UserInputRequest } from '@code-agent/contracts';
+import type { Logger, ToolContext, UserInputCallback, UserInputRequest } from '../../types.js';
 
 /** 记录日志调用，供埋点断言 */
 class FakeLogger implements Logger {
