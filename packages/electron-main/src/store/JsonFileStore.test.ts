@@ -51,6 +51,7 @@ function realFs(overrides: Partial<FileSystemLike> = {}): FileSystemLike {
     copyFile: (src, dest) => fs.copyFile(src, dest),
     rm: (target, options) => fs.rm(target, options),
     readdir: (target) => fs.readdir(target),
+    stat: (target) => fs.stat(target),
     open: (target, flags) => fs.open(target, flags),
   };
   return { ...base, ...overrides };

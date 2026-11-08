@@ -12,12 +12,15 @@ export {
   StoreWriteError,
 } from './errors.js';
 export type { StoreErrorCode } from './errors.js';
-export { JsonFileStore } from './JsonFileStore.js';
+export { JsonFileStore, nodeFileSystem } from './JsonFileStore.js';
 export type {
   FileSystemLike,
   JsonFileStoreOptions,
   JsonReadResult,
 } from './JsonFileStore.js';
+export { JsonSessionStore } from './JsonSessionStore.js';
+export type { JsonSessionStoreOptions } from './JsonSessionStore.js';
+export { Mutex } from './Mutex.js';
 export { StoragePaths } from './StoragePaths.js';
 export {
   STORAGE_SCHEMA_VERSION,

@@ -24,6 +24,7 @@ import {
   StoreReadError,
   StoreWriteError,
 } from './errors.js';
+import { Mutex } from './Mutex.js';
 
 /** JsonFileStore 用到的最小文件系统能力（测试可注入故障） */
 export interface FileSystemLike {
@@ -34,10 +35,11 @@ export interface FileSystemLike {
   copyFile(src: string, dest: string): Promise<void>;
   rm(filePath: string, options: { force: boolean; recursive?: boolean }): Promise<void>;
   readdir(dir: string): Promise<string[]>;
+  stat(filePath: string): Promise<{ isDirectory(): boolean }>;
   open(filePath: string, flags: 'r'): Promise<{ sync(): Promise<void>; close(): Promise<void> }>;
 }
 
-const nodeFileSystem: FileSystemLike = {
+export const nodeFileSystem: FileSystemLike = {
   mkdir: (dir, options) => nodeFs.mkdir(dir, options),
   readFile: (filePath, encoding) => nodeFs.readFile(filePath, encoding),
   writeFile: (filePath, data, encoding) => nodeFs.writeFile(filePath, data, encoding),
@@ -45,6 +47,7 @@ const nodeFileSystem: FileSystemLike = {
   copyFile: (src, dest) => nodeFs.copyFile(src, dest),
   rm: (filePath, options) => nodeFs.rm(filePath, options),
   readdir: (dir) => nodeFs.readdir(dir),
+  stat: (filePath) => nodeFs.stat(filePath),
   open: (filePath, flags) => nodeFs.open(filePath, flags),
 };
 
@@ -71,8 +74,8 @@ function isEnoent(err: unknown): boolean {
 export class JsonFileStore {
   private readonly fs: FileSystemLike;
   private readonly onRecovered?: JsonFileStoreOptions['onRecovered'];
-  /** 每个路径一条串行链；链上只有已 resolve 的 gate，不会污染后续写入 */
-  private readonly locks = new Map<string, Promise<void>>();
+  /** 每个路径一条串行链，避免同一文件的写入交错 */
+  private readonly mutex = new Mutex();
 
   constructor(options: JsonFileStoreOptions = {}) {
     this.fs = options.fs ?? nodeFileSystem;
@@ -114,7 +117,7 @@ export class JsonFileStore {
       throw new StoreWriteError(filePath, 'serialize', err);
     }
 
-    await this.withLock(filePath, async () => {
+    await this.mutex.run(filePath, async () => {
       const tmpPath = `${filePath}.tmp-${process.pid}-${randomUUID()}`;
       try {
         await this.fs.mkdir(path.dirname(filePath), { recursive: true });
@@ -230,24 +233,6 @@ export class JsonFileStore {
       );
     } catch {
       // 清理失败不影响本次写入结果
-    }
-  }
-
-  private async withLock<T>(key: string, task: () => Promise<T>): Promise<T> {
-    const previous = this.locks.get(key) ?? Promise.resolve();
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const tail = previous.then(() => gate);
-    this.locks.set(key, tail);
-
-    await previous;
-    try {
-      return await task();
-    } finally {
-      release();
-      if (this.locks.get(key) === tail) this.locks.delete(key);
     }
   }
 }
