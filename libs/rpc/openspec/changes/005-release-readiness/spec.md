@@ -3,7 +3,7 @@
 > 所属系统：[RPC 通信机制包](../../systems/rpc.md)
 > 状态：**已实现（发布就绪，2026-11-04）**。
 > 设计决策见 [design.md](./design.md) D23–D28；任务拆解见 [tasks.md](./tasks.md)。
-> 上游计划：[rpc-communication.md Phase 2](../../../../packages/electron-main/openspec/systems/rpc-communication.md)
+> 上游计划：[rpc-communication.md Phase 2](../../../../../packages/electron-main/openspec/systems/rpc-communication.md)
 > （独立构建 / 最小示例 / 版本与 CHANGELOG / 具备发 npm 条件）。
 
 ## 1. 背景

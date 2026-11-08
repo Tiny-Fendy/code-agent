@@ -142,7 +142,7 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 
 - **rpc-communication-v2（Phase 0）✅ 已完成**：Server Streaming 终局机制重写（帧二态 / 终局三态 /
   双形态工厂 / 终局锁）+ 错误结构单源化 + 注册收口；Agent 主流程为第一个使用方（深接入）。
-  规格与决策记录：[changes/rpc-communication-v2/](../changes/rpc-communication-v2/spec.md)
+  规格与决策记录：[changes/rpc-communication-v2/](../changes/002-rpc-communication-v2/spec.md)
 - **Phase 1 ✅ 已完成**：RPC 机制抽离为独立 workspace 包 `libs/rpc`（`@code-agent/rpc`，
   protocol / main / preload / renderer / mock 五个 subpath），`packages/shared` → `packages/contracts`
   （`@code-agent/contracts`）更名同批完成；行为零变化，Router 测试随包迁移。
@@ -150,7 +150,7 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 - **Phase 2 ✅ 已完成**：rpc 包独立构建（ESM + CJS 双格式 + 单份 dts）、最小示例工程
   （`libs/rpc/examples/electron-basic`）、版本与 CHANGELOG、README 英文/中文与发布元数据
   （包名中性化与去 `private` 留待实际发布前执行），见
-  [005-release-readiness](../../../libs/rpc/openspec/changes/005-release-readiness/spec.md)。
+  [005-release-readiness](../../../../libs/rpc/openspec/changes/005-release-readiness/spec.md)。
 - **chat-session ✅ 已完成**：会话保持（Agent 复用 / 重建条件 / 忙锁）+ 工具确认门控桥接
   （onConfirm ↔ confirmTool）+ 取消收口，见 [changes/003-chat-session/](../changes/003-chat-session/spec.md)。
 
