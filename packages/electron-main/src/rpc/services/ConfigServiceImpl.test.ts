@@ -9,7 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DEFAULT_CONFIG, type AppConfig } from '@code-agent/contracts';
@@ -36,6 +36,18 @@ async function writeConfigFile(content: string): Promise<void> {
 
 async function readConfigFile(): Promise<Record<string, unknown>> {
   return JSON.parse(await readFile(paths.configFile(), 'utf-8')) as Record<string, unknown>;
+}
+
+/** 递归列目录内所有文件，用于核查明文残留 */
+async function listFiles(root: string): Promise<string[]> {
+  const entries = await readdir(root, { withFileTypes: true });
+  const files = await Promise.all(
+    entries.map((entry) => {
+      const target = path.join(root, entry.name);
+      return entry.isDirectory() ? listFiles(target) : Promise.resolve([target]);
+    }),
+  );
+  return files.flat();
 }
 
 /** 可识别的假密文：解码后必须以 `enc:` 开头，便于区分损坏密文 */
@@ -175,6 +187,25 @@ describe('ConfigServiceImpl apiKey 存储', () => {
     ) as Record<string, unknown>;
     expect(backup.api).toMatchObject({ apiKey: expectedKey });
     expect(JSON.stringify({ onDisk, backup })).not.toContain('legacy-key');
+  });
+
+  it('迁移完成后配置目录内不存在 apiKey 明文副本（含 .bak 与 tmp 残留）', async () => {
+    const legacyKey = 'legacy-plain-secret';
+    const legacyDoc = JSON.stringify({ api: { apiKey: legacyKey, model: 'old' } });
+
+    await writeConfigFile(legacyDoc);
+    // 旧实现不会写 .bak/tmp，但迁移必须覆盖这两种可能存在的残留
+    await writeFile(`${paths.configFile()}.bak`, legacyDoc, 'utf-8');
+    await writeFile(`${paths.configFile()}.tmp-9999-stale`, legacyDoc, 'utf-8');
+
+    const service = createService();
+    await service.load();
+
+    const files = await listFiles(dir);
+    for (const file of files) {
+      expect(await readFile(file, 'utf-8')).not.toContain(legacyKey);
+    }
+    expect(files.some((file) => file.includes('.tmp-'))).toBe(false);
   });
 
   it('加密不可用时回退明文，并通过状态显式暴露', async () => {

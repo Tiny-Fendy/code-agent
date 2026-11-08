@@ -140,7 +140,8 @@ new BrowserWindow({
 
 ## 10. 数据与隐私
 
-- API Key 存于主进程 `userData`，文件权限最小化（类 Unix `0600`；Windows 依赖用户目录 ACL）；不进入渲染进程内存。
+- API Key 存于主进程 `userData`，文件权限最小化（类 Unix `0600`；Windows 依赖用户目录 ACL）；渲染进程仅在设置表单中短暂持有，可经 `config.get` 回显，但不得写入 `localStorage` / `sessionStorage` / `indexedDB`。
+- 加密可用时 `config.json` 及其 `.bak` / tmp 不保留 apiKey 明文（已验证，见 `electron-main/openspec/systems/storage.md` §8.4）；`safeStorage` 不可用时按显式降级保留明文，并在设置页告警。
 - 会话内容、文件内容、命令输出属于敏感数据：日志默认截断，导出/上报需显式开启。
 - 不采集遥测；确需统计时必须匿名化并默认关闭。
 

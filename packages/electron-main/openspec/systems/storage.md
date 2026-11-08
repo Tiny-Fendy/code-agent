@@ -161,6 +161,25 @@
 - `getStatus()` 随 `ConfigService` 契约暴露，Web 设置页据此显示三类提示：
   密文不可读（error）> 加密不可用（warning）> 明文待加密（info）。
 
+### 8.4 apiKey 明文残留核查（已验证）
+
+结论：**加密可用时，迁移完成后 `userData` 下不存在 apiKey 明文副本**；
+仅当 `safeStorage` 不可用时，按显式降级保留 `scheme: 'plain'` 明文，并由设置页告警。
+
+| 位置 | 是否可能残留明文 | 依据 |
+| --- | --- | --- |
+| `config.json` | 否 | 旧文件读入内存后编码为密文，再以 tmp + rename 原子覆盖；旧版只写这一个文件（`fs.writeFile`，无 `.bak` / tmp） |
+| `config.json.bak` | 否 | `persist()` 每次先以同一份密文文档写 `.bak`，且两次写入都关闭自动轮转，旧明文不会被轮转进备份 |
+| `config.json.tmp-*` | 否 | tmp 内容来自已编码文档（密文）；进程异常残留由下一次写入的 tmp 清理逻辑删除 |
+| `config.json.bak.tmp-*` | 否 | 同上，内容为密文 |
+| `permissions.json` | 否 | `StoragePaths.permissionsFile()` 当前无任何写入方 |
+| 会话目录 | 否 | `SessionHost.buildOptions()` 的 `configSnapshot` 只含 model / baseUrl / 温度等非敏感字段，apiKey 明确剔除；消息只含用户主动输入的内容 |
+| 渲染进程持久化 | 否 | Web 侧无 `localStorage` / `sessionStorage` / `indexedDB` 写入；API Key 只在设置表单内短暂持有 |
+| 系统层旧数据块 | 不在应用控制范围 | APFS 快照、Time Machine、文件系统日志可能保留被删除的旧块；应用目录内无可访问副本 |
+
+自动化守护：`ConfigServiceImpl.test.ts` 的「迁移完成后配置目录内不存在 apiKey 明文副本」
+会递归扫描临时目录，覆盖主文件、`.bak` 与人为放置的 tmp 残留。
+
 ---
 
 ## 9. 测试策略
