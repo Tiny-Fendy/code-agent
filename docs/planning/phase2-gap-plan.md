@@ -1,6 +1,6 @@
 # 二期缺口与期次排布
 
-配套文档：[功能蓝图](./agent-v1-blueprint.md)（做什么）、[工程基线](./engineering-baseline.md)（代码到什么程度算合格）。
+配套文档：[功能蓝图](../blueprint/agent-v1-blueprint.md)（做什么）、[工程基线](../engineering/engineering-baseline.md)（代码到什么程度算合格）。
 
 ## 0. 结论
 

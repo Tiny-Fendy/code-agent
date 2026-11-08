@@ -1,6 +1,6 @@
 # 工程基线（Engineering Baseline）
 
-> 功能蓝图 [agent-v1-blueprint.md](./agent-v1-blueprint.md) 回答“做什么”，本文档回答“代码到什么程度算合格”。
+> 功能蓝图 [agent-v1-blueprint.md](../blueprint/agent-v1-blueprint.md) 回答“做什么”，本文档回答“代码到什么程度算合格”。
 > 每期验收同时检查功能完成度与本文档的硬约束；两者冲突时，先保结构，再加功能。
 
 ## 1. 分层与依赖治理
@@ -161,7 +161,7 @@ export type WireChatMessage = Omit<ChatMessage, 'internalFlag'>;
 
 **不引入 zod / valibot / arktype。** 理由：
 
-- TypeBox 已在 [base.ts](../packages/agent-core/src/tools/base.ts) 形成正确范式（schema 是唯一事实来源，`Static<S>` 推导参数类型，`execute` 统一校验后分发）；
+- TypeBox 已在 [base.ts](../../packages/agent-core/src/tools/base.ts) 形成正确范式（schema 是唯一事实来源，`Static<S>` 推导参数类型，`execute` 统一校验后分发）；
 - 同一形状存在两套 schema 声明，长期必然漂移，而漂移的后果是"校验通过但类型不符"或反之；
 - TypeBox schema 本身就是 JSON Schema，可直接作为 LLM 工具定义下发，天然复用。
 
@@ -234,7 +234,7 @@ export const chatSchemas = {
 ### 2.5 `any` 禁区
 
 - 导出签名中禁止出现 `any`。未校验的数据一律用 `unknown` 承载，校验后再收窄。
-- 现存第一个清理目标：[base.ts](../packages/agent-core/src/tools/base.ts) 的 `Tool.parameters: Record<string, any>` 与 `execute(params: Record<string, any>)`，应收为 `TSchema` 与 `unknown`。
+- 现存第一个清理目标：[base.ts](../../packages/agent-core/src/tools/base.ts) 的 `Tool.parameters: Record<string, any>` 与 `execute(params: Record<string, any>)`，应收为 `TSchema` 与 `unknown`。
 - `as` 断言只允许出现在适配层（边界映射），且必须附注释说明"为什么此处断言成立"。
 - `@ts-expect-error` 必须带原因文字，禁止裸用；`@ts-ignore` 一律禁止。
 
@@ -285,7 +285,7 @@ export const chatSchemas = {
 
 **`sideEffects: false` 是护栏，不是补救**
 
-[bridge/index.ts](../packages/web/src/infrastructure/bridge/index.ts) 无条件 `import { createMockTransport } from './mock'`，而 mock 从 contracts 根取 `DEFAULT_CONFIG`；`IS_MOCK` 是运行时判断，rollup 无法静态剔除 mock 模块。由于 `DEFAULT_CONFIG` 与 `AppConfigSchema` 同处 `app-config/config.ts`，该模块必然被求值，**typebox 运行时与 `AppConfig` schema 会进入 renderer 产物**。这是保留 `DEFAULT_CONFIG` 于 contracts 的固定代价，体积小且不再增长。
+[bridge/index.ts](../../packages/web/src/infrastructure/bridge/index.ts) 无条件 `import { createMockTransport } from './mock'`，而 mock 从 contracts 根取 `DEFAULT_CONFIG`；`IS_MOCK` 是运行时判断，rollup 无法静态剔除 mock 模块。由于 `DEFAULT_CONFIG` 与 `AppConfigSchema` 同处 `app-config/config.ts`，该模块必然被求值，**typebox 运行时与 `AppConfig` schema 会进入 renderer 产物**。这是保留 `DEFAULT_CONFIG` 于 contracts 的固定代价，体积小且不再增长。
 
 `sideEffects: false` 的作用是防止未来把其它未被消费的 contracts 模块拖进 renderer，而非消除上述这一处。
 
@@ -336,7 +336,7 @@ export const chatSchemas = {
 
 判据不是行数本身，而是**能否用一句话描述职责且不出现"并且"**。行数只是触发复查的信号。
 
-当前超标项：[Agent.ts](../packages/agent-core/src/agent/Agent.ts)（589 行），同时承担 ReAct 循环、工具编排、事件发送、压缩触发四件事，应拆分。`Session.ts`（416）与 `Router.ts`（404）在阈值内，但属重点观察对象。
+当前超标项：[Agent.ts](../../packages/agent-core/src/agent/Agent.ts)（589 行），同时承担 ReAct 循环、工具编排、事件发送、压缩触发四件事，应拆分。`Session.ts`（416）与 `Router.ts`（404）在阈值内，但属重点观察对象。
 
 ### 3.4 模块的完整形态
 
@@ -472,7 +472,7 @@ ENOENT: no such file or directory, open '/Users/tiny/...'
 2. 转成返回值并记录
 3. 显式忽略，并注释说明为何安全
 
-**空 `catch` 一律不允许**，除非带注释说明忽略的安全依据。[PathGuard.ts](../packages/agent-core/src/tools/support/PathGuard.ts) 的两处空 catch 属于第 3 类（目录不存在时的回退），但只有行内暗示，需补明确注释。
+**空 `catch` 一律不允许**，除非带注释说明忽略的安全依据。[PathGuard.ts](../../packages/agent-core/src/tools/support/PathGuard.ts) 的两处空 catch 属于第 3 类（目录不存在时的回退），但只有行内暗示，需补明确注释。
 
 ### 4.8 跨进程边界
 
@@ -722,7 +722,7 @@ main 与 agent-core 的代码视为可信。**真正的危险面只有两个：�
 
 ### 8.2 路径边界
 
-现有 [PathGuard.ts](../packages/agent-core/src/tools/support/PathGuard.ts) 已经做得比较扎实：`resolve` → 越界判断 → `.git` 拦截 → `realpath` 二次校验（含符号链接与父目录回退）。`resolveAndValidate` 是文件类工具的唯一入口，这条要守住。
+现有 [PathGuard.ts](../../packages/agent-core/src/tools/support/PathGuard.ts) 已经做得比较扎实：`resolve` → 越界判断 → `.git` 拦截 → `realpath` 二次校验（含符号链接与父目录回退）。`resolveAndValidate` 是文件类工具的唯一入口，这条要守住。
 
 两个缺口：
 
@@ -753,7 +753,7 @@ main 与 agent-core 的代码视为可信。**真正的危险面只有两个：�
 
 ### 8.4 密钥
 
-现状：`apiKey` 明文存放在 `userData/config.json`（[ConfigServiceImpl.ts](../packages/electron-main/src/rpc/services/ConfigServiceImpl.ts#L53)）。
+现状：`apiKey` 明文存放在 `userData/config.json`（[ConfigServiceImpl.ts](../../packages/electron-main/src/rpc/services/ConfigServiceImpl.ts#L53)）。
 
 决策：用 Electron `safeStorage` 加密后存储，写入时判断 `isEncryptionAvailable()`；不可用时退回明文，并在设置页显式提示。macOS 上即 Keychain，成本很低，没有理由不做。
 
@@ -765,7 +765,7 @@ main 与 agent-core 的代码视为可信。**真正的危险面只有两个：�
 
 ### 8.5 渲染进程
 
-现状：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: false`（[MainWindow.ts](../packages/electron-main/src/window/MainWindow.ts#L29-L31)）。
+现状：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: false`（[MainWindow.ts](../../packages/electron-main/src/window/MainWindow.ts#L29-L31)）。
 
 前两项是硬底线，不得回退。`sandbox: false` 是既成事实而非决定——preload 由 electron-vite 打成单文件、只依赖 `electron` 内置模块，具备开启 `sandbox: true` 的条件。作为待验证改进项，验证通过就开启。
 

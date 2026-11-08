@@ -74,7 +74,7 @@ S 必须先于 A：持久化 schema 依赖 Session/Run 的字段结构。
 
 **包**：`packages/agent-core` + `packages/contracts`（宿主接入在 electron-main）
 
-**目标**：把"会话"从三处隐式实现提升为跨宿主的一等概念。Session 拥有状态机、Run 编排、身份与持久化端口；Agent 保持无会话，宿主只提供能力。设计见 [session.md](../packages/agent-core/openspec/systems/session.md)。
+**目标**：把"会话"从三处隐式实现提升为跨宿主的一等概念。Session 拥有状态机、Run 编排、身份与持久化端口；Agent 保持无会话，宿主只提供能力。设计见 [session.md](../../packages/agent-core/openspec/systems/session.md)。
 
 **范围**：
 - contracts：`SessionId` / `RunId` / `SessionStatus` / `SessionEvent` / `SessionScope` / `SessionInfo`
@@ -196,7 +196,7 @@ S 必须先于 A：持久化 schema 依赖 Session/Run 的字段结构。
 
 | 功能点 | 方案 | 归属 | 状态 |
 |--------|------|------|------|
-| 执行生命周期（Run / LLM / 压缩 边界锚点） | [012-execution-lifecycle](../packages/agent-core/openspec/changes/012-execution-lifecycle/design.md) | agent-core | 待讨论 |
+| 执行生命周期（Run / LLM / 压缩 边界锚点） | [012-execution-lifecycle](../../packages/agent-core/openspec/changes/012-execution-lifecycle/design.md) | agent-core | 待讨论 |
 
 判定原则是克制：只补"现有事件完全无法推断的时刻"。工具与确认等待已可从 `tool_call_start/result` 与 `confirm` 端口获得，故不额外开口。
 

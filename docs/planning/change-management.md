@@ -1,6 +1,6 @@
 # 变更管理机制
 
-> 定位：补充 [目标蓝图](./agent-v1-blueprint.md)、[交付分期](./v1-delivery-plan.md)、[工程基线](./engineering-baseline.md) 与根 [Agent.md](../Agent.md) 的文档规范，不替代其中任何一条。
+> 定位：补充 [目标蓝图](../blueprint/agent-v1-blueprint.md)、[交付分期](./v1-delivery-plan.md)、[工程基线](../engineering/engineering-baseline.md) 与根 [Agent.md](../../Agent.md) 的文档规范，不替代其中任何一条。
 > 前提：实现不会 100% 按方案推进。机制的目的不是阻止偏离，而是让偏离**可解释、可复审、可收敛**。
 > 一句话：偏离只有两条路——改实现回到方案，或改方案并留下记录；**没有第三种状态**。
 
@@ -19,9 +19,9 @@
 
 | 层级 | 文档 | 回答的问题 | 变更要求 |
 |------|------|-----------|----------|
-| 1 | [目标蓝图](./agent-v1-blueprint.md) | 做什么、为什么做、v1 的验收基准 | 任何修改都要记录（L2） |
+| 1 | [目标蓝图](../blueprint/agent-v1-blueprint.md) | 做什么、为什么做、v1 的验收基准 | 任何修改都要记录（L2） |
 | 2 | [交付分期](./v1-delivery-plan.md) | 何时做、什么顺序、每期交付与结束判定 | 任何修改都要记录（L2） |
-| 3 | [工程基线](./engineering-baseline.md) | 做到什么程度算合格、硬约束 | 任何修改都要记录（L2） |
+| 3 | [工程基线](../engineering/engineering-baseline.md) | 做到什么程度算合格、硬约束 | 任何修改都要记录（L2） |
 | 4 | `packages/*/openspec/systems/*.md` | 子系统当前的设计事实 | 设计变更走 L1/L2；纯事实纠错走 L0 |
 | 5 | `packages/*/openspec/changes/NNN-*/` | 单次需求立项时的设计（历史） | 已完成的包不改写；偏离另立记录 |
 | 6 | 代码与测试 | 实际行为 | 与 systems 不一致时，先判断谁对 |

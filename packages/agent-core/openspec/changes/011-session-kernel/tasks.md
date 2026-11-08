@@ -87,7 +87,7 @@
 **文件**
 - `openspec/systems/session.md`（落地情况）
 - `openspec/systems/agent-engine.md`（Agent 新钩子）
-- 根 `docs/phase2-outline.md`（S 状态）
+- 根 `docs/planning/phase2-outline.md`（S 状态）
 
 **验收**
 - `pnpm typecheck`、`pnpm -F @code-agent/agent-core test` 全绿

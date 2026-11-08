@@ -3,7 +3,7 @@
 > 本文是长远目标的锚点：定义"一个初步完整、成熟可用的 Electron 编程 Agent"到底要能做到什么，
 > 以及由此推导出的架构决策。后续每一期的任务拆分都应以本文为出处，而不是临时想到什么做什么。
 >
-> 与 [phase2-outline.md](./phase2-outline.md) 的关系：phase2-outline 是当前阶段的工程计划，
+> 与 [phase2-outline.md](../planning/phase2-outline.md) 的关系：phase2-outline 是当前阶段的工程计划，
 > 本文是它之上的目标层。两者冲突时，以本文的目标定义为准，phase2-outline 随之调整。
 
 ## 1. 验收基准
@@ -148,7 +148,7 @@
 - 内核提供执行阶段的**锚点**，不是日志、不是链路：不带 traceId、不带级别、不采样、不落地。
 - 粒度只到"阶段成对边界"，不到增量：`turn.start/end`、`llm.start/end`、`compact.start/end`。
 - 工具、确认、Step 边界由既有事件还原，不重复开口。
-- 方案见 [012-execution-lifecycle](../packages/agent-core/openspec/changes/012-execution-lifecycle/design.md)，待排期。
+- 方案见 [012-execution-lifecycle](../../packages/agent-core/openspec/changes/012-execution-lifecycle/design.md)，待排期。
 - 内核自身的 debug 日志独立存在，保持轻量，不承担可观测职责。
 
 ### 4.9 评测
