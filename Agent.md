@@ -18,6 +18,8 @@
 | [PRD 需求文档](./docs/phase1/prd.html) | 第一期产品需求、功能范围、竞品分析 |
 | [技术方案](./docs/phase1/tech-design.html) | 第一期架构设计、包结构、技术选型 |
 | [第二期规划](./docs/phase2-outline.md) | 第二期地基任务 A–E 的目标、范围与推进顺序 |
+| [v1 交付分期](./docs/v1-delivery-plan.md) | 第三期起的期次、依赖顺序、结束判定与决策记录 |
+| [变更管理机制](./docs/change-management.md) | 偏离方案时的记录、期次复审、后续前提复盘与双同步规则 |
 | [安全编码规范](./docs/security-guidelines.md) | 安全红线、Electron/IPC/文件/命令/Agent/网络/前端安全细则与合入清单 |
 
 ## 安全红线（最高优先级）
@@ -185,6 +187,7 @@ pnpm --filter @code-agent/rpc test
 2. **单次需求不追更**：`changes/` 下的文档服务于单次开发，完成后不随后续代码演进更新，避免与 `systems/` 职责混淆
 3. **changes 目录命名规范**：目录格式为 `NNN-需求内容`（如 `001-file-tools`），序号按各自 `changes/` 目录内的创建顺序递增（001、002、003…），内部文件按逻辑顺序排列。序号用于直观体现需求的开发顺序，方便回溯
 4. **systems 索引**：每个包的 `systems/README.md` 是该包系统文档的索引，新增子系统文档时同步更新索引
+5. **变更记录**：偏离既定方案时，按 [变更管理机制](./docs/change-management.md) 在 `changes/NNN-*/change.md` 记录；它是临时的过程记录，变更并入 `systems/` 后删除，`changes/` 仍作为单次需求的历史归档
 
 ## 版本管理原则
 
