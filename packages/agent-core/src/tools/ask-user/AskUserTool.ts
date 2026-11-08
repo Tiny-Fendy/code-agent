@@ -91,7 +91,12 @@ export class AskUserTool extends BaseTool<typeof askUserParams> {
       return this.error('用户交互已被中断');
     }
 
-    const request: UserInputRequest = { question, options, allowMultiple };
+    const request: UserInputRequest = {
+      ...(context.toolCallId ? { toolCallId: context.toolCallId } : {}),
+      question,
+      options,
+      allowMultiple,
+    };
     logger?.info('ask_user 请求', {
       optionCount: options?.length ?? 0,
       allowMultiple,

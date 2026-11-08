@@ -13,6 +13,7 @@
 export type ToolCallState =
   | 'running' // 已开始执行
   | 'awaitingConfirm' // 等待用户确认（高危工具）
+  | 'awaitingInput' // 等待用户回答（ask_user）
   | 'success' // 执行成功
   | 'failed' // 执行失败
   | 'denied'; // 用户拒绝执行
@@ -38,8 +39,9 @@ export type RunOutcome =
  * - idle：无在途轮次（可发新消息 / 可重试）
  * - streaming：轮次进行中
  * - awaitingConfirm：轮次进行中且停在工具确认上
+ * - awaitingInput：轮次进行中且停在 ask_user 回答上
  */
-export type ConversationStatus = 'idle' | 'streaming' | 'awaitingConfirm';
+export type ConversationStatus = 'idle' | 'streaming' | 'awaitingConfirm' | 'awaitingInput';
 
 /** 消息级错误（由终局派生，done 无错误） */
 export interface RunError {

@@ -19,6 +19,7 @@ import {
   type AgentEvent,
   type AppConfig,
   type FileNode,
+  type UserInputResponse,
 } from '@code-agent/contracts';
 
 type SendResult =
@@ -46,6 +47,12 @@ function buildFakeEvents(userMessage: string): AgentEvent[] {
 interface ConfirmDecision {
   resolve: (ok: boolean) => void;
   promise: Promise<boolean>;
+}
+
+/** ask_user 流的挂起决策 */
+interface AskDecision {
+  resolve: (response: UserInputResponse) => void;
+  promise: Promise<UserInputResponse>;
 }
 
 // ---- 假项目（纯浏览器调试文件树与预览） ----
@@ -146,9 +153,16 @@ function makeConfirmDecision(): ConfirmDecision {
   return { resolve, promise };
 }
 
+function makeAskDecision(): AskDecision {
+  let resolve!: (response: UserInputResponse) => void;
+  const promise = new Promise<UserInputResponse>((r) => (resolve = r));
+  return { resolve, promise };
+}
+
 export function createMockTransport(): Transport {
   let configStore: AppConfig = structuredClone(DEFAULT_CONFIG);
   let pendingConfirm: ConfirmDecision | null = null;
+  let pendingAsk: AskDecision | null = null;
 
   const listeners = new Set<(frame: StreamFrame) => void>();
   /** streamId → 是否已取消 */
@@ -247,6 +261,63 @@ export function createMockTransport(): Transport {
     })();
   };
 
+  /** 泵送 ask_user 流：问题随 tool_call_start 送达，挂起等待 answerUserInput */
+  const pumpAskUser = (streamId: string, decision: AskDecision) => {
+    void (async () => {
+      const push = (event: AgentEvent) => {
+        if (aborted.get(streamId)) return;
+        emit({ streamId, kind: 'next', value: event });
+      };
+
+      push({ type: 'text_delta', data: { delta: '我需要先确认一下你的偏好。' } });
+      await delay(200);
+
+      push({
+        type: 'tool_call_start',
+        data: {
+          toolCallId: 'mock-ask-1',
+          toolName: 'ask_user',
+          arguments: {
+            question: '你更倾向哪种测试方案？',
+            options: [
+              { label: '统一 Vitest', description: '五个包共用一套运行器' },
+              { label: '保持 node:test', description: '零额外依赖' },
+            ],
+            allowMultiple: false,
+          },
+        },
+      });
+
+      const response = await decision.promise;
+      if (aborted.get(streamId)) return;
+
+      const content = response.text
+        ? `用户输入：${response.text}`
+        : response.selected?.length
+          ? `用户选择：${response.selected.join('、')}`
+          : '用户未作出选择';
+      push({
+        type: 'tool_call_result',
+        data: {
+          toolCallId: 'mock-ask-1',
+          toolName: 'ask_user',
+          result: { success: true, content },
+        },
+      });
+      await delay(200);
+      push({ type: 'text_delta', data: { delta: '\n已记录你的选择。' } });
+      push({
+        type: 'message_complete',
+        data: { message: { role: 'assistant', content: '问答流程结束。' }, step: 1 },
+      });
+      emit({
+        streamId,
+        kind: 'end',
+        value: { status: 'completed', result: { status: 'completed', steps: 1 } },
+      });
+    })();
+  };
+
   return {
     onStream(cb) {
       listeners.add(cb);
@@ -300,6 +371,13 @@ export function createMockTransport(): Transport {
           return { ok: true, data: null };
         }
 
+        // ---- chat.answerUserInput ----
+        if (service === 'chat' && method === 'answerUserInput') {
+          pendingAsk?.resolve(args[1] as UserInputResponse);
+          pendingAsk = null;
+          return { ok: true, data: null };
+        }
+
         // ---- file ----
         if (service === 'file' && method === 'openFolderDialog') {
           return { ok: true, data: DEMO_ROOT };
@@ -326,8 +404,13 @@ export function createMockTransport(): Transport {
 
           const wantFail = userMessage.trim().startsWith('/fail');
           const wantTool = userMessage.trim().startsWith('/tool');
+          const wantAsk = userMessage.trim().startsWith('/ask');
 
-          if (wantTool) {
+          if (wantAsk) {
+            const decision = makeAskDecision();
+            pendingAsk = decision;
+            pumpAskUser(streamId, decision);
+          } else if (wantTool) {
             const decision = makeConfirmDecision();
             pendingConfirm = decision;
             pumpToolConfirm(streamId, decision);

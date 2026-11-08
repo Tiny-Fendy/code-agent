@@ -82,6 +82,7 @@ bootstrap()
 - `send()` 取宿主会话流，`createRpcStream(generator)` 包装事件流；`onAbort` → `host.abort()`
 - 业务码翻译：忙锁 → `chat.BUSY`、已关闭 → `chat.CLOSED`，避免被 Router 包成通用 `RPC_HANDLER_ERROR`
 - `confirmTool()` 把 UI 决议投递给宿主；`getSession()` 暴露 `sessionId` / `status` / `scope`
+- `answerUserInput()` 回答 `ask_user`：构造时以 `ChatServiceOptions.onAskUser` 绑定端口，待答表键为 `toolCallId`，first-wins；未知/重复提交忽略，流中止与 5 分钟超时按未作答收口
 
 `SessionHost` 是 electron 侧的会话宿主，状态机与 Turn 编排在内核 `@code-agent/agent-core` 的 `Session`：
 

@@ -12,7 +12,7 @@
  * 且 ChatInput / MessageItem / ToolCallCard 都经同一服务停止流，天然共享。
  */
 
-import type { AgentEvent, SessionInfo } from '@code-agent/contracts';
+import type { AgentEvent, SessionInfo, UserInputResponse } from '@code-agent/contracts';
 import { Conversation, type ConversationSnapshot } from '@/domain/conversation';
 import {
   applyWireEvent,
@@ -39,6 +39,7 @@ export interface ChatStreamPort {
 export interface ChatGateway {
   send(text: string): ChatStreamPort;
   confirmTool(toolCallId: string, ok: boolean): Promise<void>;
+  answerUserInput(toolCallId: string, response: UserInputResponse): Promise<void>;
   /** 读取主进程会话信息（sessionId 用于绑定 Conversation.id） */
   getSession(): Promise<SessionInfo>;
 }
@@ -120,6 +121,26 @@ export class ChatSessionService {
       return;
     }
     this.conversation.resolveConfirm(toolCallId, ok);
+  };
+
+  /**
+   * 回答挂起的 ask_user
+   *
+   * 与 confirm 同一套顺序：RPC 成功后才回填领域状态，失败保持挂起可重试。
+   */
+  answerUser = async (
+    toolCallId: string,
+    response: UserInputResponse,
+  ): Promise<void> => {
+    if (this.conversation.pendingAskId !== toolCallId) return;
+
+    try {
+      await this.gateway.answerUserInput(toolCallId, response);
+    } catch (err) {
+      console.error('answerUserInput 失败', err);
+      return;
+    }
+    this.conversation.resolveAsk(toolCallId);
   };
 
   /** 重试：重发最后一轮的用户输入（仅在空闲时允许） */

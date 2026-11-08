@@ -38,6 +38,8 @@ export interface UserInputOption {
 
 /** 一次用户输入请求 */
 export interface UserInputRequest {
+  /** 触发本次提问的工具调用 id（宿主据此把回答路由回对应调用） */
+  toolCallId?: string;
   /** 问题（非空） */
   question: string;
   /** 选项；省略或空数组表示自由文本输入 */

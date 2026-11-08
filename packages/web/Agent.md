@@ -105,6 +105,7 @@ mock 发送口令（纯浏览器调试用）：
 - 默认：回显消息 + 流式文本
 - `/fail ...`：业务失败终局（llmFailed），用于验证失败态与重试
 - `/tool ...`：工具确认流（tool_call_start → tool_call_confirm 挂起 → confirmTool 决议后继续）
+- `/ask ...`：问答流（tool_call_start 携带问题 → answerUserInput 回答后回灌 tool_call_result）
 
 > 注：web 侧 mock Transport 为自实现（`infrastructure/bridge/mock.ts`），因为确认流需要「挂起 → 外部决议 → 恢复」的时序，
 > 通用 mock 框架的静态脚本无法表达。

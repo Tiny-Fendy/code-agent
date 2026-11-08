@@ -11,10 +11,12 @@ import {
   CloseCircleOutlined,
   ExclamationCircleOutlined,
   LoadingOutlined,
+  QuestionCircleOutlined,
   StopOutlined,
 } from '@ant-design/icons';
 import type { ToolCallSnapshot, ToolCallState } from '@/domain/conversation';
 import ToolConfirmActions from './ToolConfirmActions';
+import AskUserPanel from './AskUserPanel';
 
 const { Text } = Typography;
 
@@ -24,6 +26,7 @@ const statusMap: Record<
 > = {
   running: { label: '执行中', color: 'processing', icon: <LoadingOutlined /> },
   awaitingConfirm: { label: '等待确认', color: 'warning', icon: <ExclamationCircleOutlined /> },
+  awaitingInput: { label: '等待回答', color: 'warning', icon: <QuestionCircleOutlined /> },
   success: { label: '成功', color: 'success', icon: <CheckCircleOutlined /> },
   failed: { label: '失败', color: 'error', icon: <CloseCircleOutlined /> },
   denied: { label: '已拒绝', color: 'default', icon: <StopOutlined /> },
@@ -53,6 +56,8 @@ export default function ToolCallPartView({ toolCall }: ToolCallPartViewProps) {
         )}
 
         {toolCall.status === 'awaitingConfirm' && <ToolConfirmActions toolCallId={toolCall.id} />}
+
+        {toolCall.status === 'awaitingInput' && <AskUserPanel toolCall={toolCall} />}
 
         {toolCall.result && (
           <div className="tool-call-result">

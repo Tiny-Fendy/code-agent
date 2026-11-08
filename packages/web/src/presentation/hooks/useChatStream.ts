@@ -8,11 +8,13 @@
 import { useChatStore } from '@/presentation/store/chatStore';
 import { chatSession } from '@/application/createChatSession';
 import type { ConversationStatus } from '@/domain/conversation';
+import type { UserInputResponse } from '@code-agent/contracts';
 
 export interface ChatStreamControls {
   send: (text: string) => void;
   stop: () => void;
   confirmTool: (ok: boolean) => void;
+  answerUser: (toolCallId: string, response: UserInputResponse) => Promise<void>;
   retry: () => void;
   isStreaming: boolean;
   status: ConversationStatus;
@@ -25,6 +27,7 @@ export function useChatStream(): ChatStreamControls {
     send: chatSession.send,
     stop: chatSession.stop,
     confirmTool: chatSession.confirm,
+    answerUser: chatSession.answerUser,
     retry: chatSession.retry,
     // awaitingConfirm 也属于「进行中」：输入框禁用、显示停止按钮
     isStreaming: status !== 'idle',

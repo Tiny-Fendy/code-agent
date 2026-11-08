@@ -590,6 +590,7 @@ describe('Agent.run ask_user 交互', () => {
     expect(result).toEqual({ status: 'completed', steps: 2 });
     expect(onAskUser).toHaveBeenCalledTimes(1);
     expect(onAskUser.mock.calls[0][0]).toEqual({
+      toolCallId: 'tc-ask',
       question: '选择哪个方案？',
       options: [{ label: '方案 A' }, { label: '方案 B', description: '更稳妥' }],
       allowMultiple: false,

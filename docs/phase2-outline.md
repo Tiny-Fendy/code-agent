@@ -15,10 +15,10 @@
 | Agent 引擎 | ReAct 循环、上下文压缩（80% 阈值 + 摘要）、finish 工具、maxSteps |
 | 工具系统 | 文件 ×5（list/read/write/edit/search）、run_command、ask_user、web_fetch；确认门控 |
 | LLM | OpenAI 兼容 Provider（fetch-sse-client 流式）、Mock Provider（剧本模式） |
-| 会话 | ChatSession 保持（配置/路径快照重建、脏检测）、busy 锁、confirm 桥接 |
+| 会话 | ChatSession 保持（配置/路径快照重建、脏检测）、busy 锁、confirm 与 ask_user 桥接 |
 | RPC | 契约驱动、单通道 dispatch、三态流终局、serviceName 显式注册 |
-| UI | 聊天气泡、工具调用卡片、确认卡片、流式渲染、设置面板、文件树 |
-| 质量 | 共 617 项全通过（实测）：agent-core 272 / electron-main 72 / rpc 93 / fetch-sse-client 110 / web 70；全部经统一 Vitest |
+| UI | 聊天气泡、工具调用卡片、确认卡片、问答面板、流式渲染、设置面板、文件树 |
+| 质量 | 共 639 项全通过（实测）：agent-core 272 / electron-main 82 / rpc 93 / fetch-sse-client 110 / web 82；全部经统一 Vitest |
 
 ## 3. 对标差距（Claude Code / OpenCode）
 

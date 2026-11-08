@@ -44,6 +44,8 @@ export interface ConversationSnapshot {
   messages: MessageSnapshot[];
   /** 当前挂起的工具确认 id（仅活动轮次内有效） */
   pendingConfirmId: string | null;
-  /** 会话阶段：idle / streaming / awaitingConfirm */
+  /** 当前挂起的 ask_user 工具调用 id（仅活动轮次内有效） */
+  pendingAskId: string | null;
+  /** 会话阶段：idle / streaming / awaitingConfirm / awaitingInput */
   status: ConversationStatus;
 }

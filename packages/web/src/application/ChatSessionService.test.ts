@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { AgentEvent } from '@code-agent/contracts';
+import type { AgentEvent, UserInputResponse } from '@code-agent/contracts';
 import { ChatSessionService, type ChatGateway, type ChatStreamPort } from './ChatSessionService';
 import type { ChatStreamEnd } from './intake/wireIntake';
 
@@ -56,15 +56,18 @@ function createHarness() {
     return stream as unknown as ChatStreamPort;
   });
   const confirmTool = vi.fn(async (_toolCallId: string, _ok: boolean) => {});
+  const answerUserInput = vi.fn(
+    async (_toolCallId: string, _response: UserInputResponse) => {},
+  );
   const getSession = vi.fn(async () => ({
     sessionId: 'web-session-1',
     status: 'idle' as const,
     scope: { workspace: '/tmp/project', configSnapshot: {} },
   }));
 
-  const gateway: ChatGateway = { send, confirmTool, getSession };
+  const gateway: ChatGateway = { send, confirmTool, answerUserInput, getSession };
   const service = new ChatSessionService(gateway);
-  return { service, streams, send, confirmTool, getSession };
+  return { service, streams, send, confirmTool, answerUserInput, getSession };
 }
 
 describe('ChatSessionService', () => {
@@ -179,6 +182,102 @@ describe('ChatSessionService', () => {
 
     const part = service.getSnapshot().messages[1].parts[0];
     expect(part).toMatchObject({ kind: 'toolCall', toolCall: { status: 'denied' } });
+  });
+
+  it('ask_user 的 tool_call_start 让会话停在等待回答', () => {
+    const { service, streams } = createHarness();
+    service.send('帮我选');
+    streams[0].emit('tool_call_start', {
+      toolCallId: 'ask-1',
+      toolName: 'ask_user',
+      arguments: { question: '选哪个？', options: [{ label: 'A' }] },
+    });
+
+    const snap = service.getSnapshot();
+    expect(snap.status).toBe('awaitingInput');
+    expect(snap.pendingAskId).toBe('ask-1');
+    expect(snap.messages[1].parts[0]).toMatchObject({
+      kind: 'toolCall',
+      toolCall: { status: 'awaitingInput' },
+    });
+  });
+
+  it('回答在 rpc 成功后才回填，随后回到 streaming', async () => {
+    const { service, streams, answerUserInput } = createHarness();
+    service.send('帮我选');
+    streams[0].emit('tool_call_start', {
+      toolCallId: 'ask-1',
+      toolName: 'ask_user',
+      arguments: { question: '选哪个？' },
+    });
+
+    await service.answerUser('ask-1', { text: '自由回答' });
+
+    expect(answerUserInput).toHaveBeenCalledWith('ask-1', { text: '自由回答' });
+    const snap = service.getSnapshot();
+    expect(snap.status).toBe('streaming');
+    expect(snap.pendingAskId).toBeNull();
+    expect(snap.messages[1].parts[0]).toMatchObject({
+      kind: 'toolCall',
+      toolCall: { status: 'running' },
+    });
+  });
+
+  it('rpc 回答失败时保持挂起，允许再次提交', async () => {
+    const { service, streams, answerUserInput } = createHarness();
+    answerUserInput.mockRejectedValueOnce(new Error('通道断开'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    service.send('帮我选');
+    streams[0].emit('tool_call_start', {
+      toolCallId: 'ask-1',
+      toolName: 'ask_user',
+      arguments: { question: '选哪个？' },
+    });
+
+    await service.answerUser('ask-1', { selected: ['A'] });
+    expect(service.getSnapshot()).toMatchObject({
+      status: 'awaitingInput',
+      pendingAskId: 'ask-1',
+    });
+
+    await service.answerUser('ask-1', { selected: ['A'] });
+    expect(service.getSnapshot().status).toBe('streaming');
+    errorSpy.mockRestore();
+  });
+
+  it('非挂起 id 的回答被忽略，不会发 rpc', async () => {
+    const { service, answerUserInput } = createHarness();
+    service.send('帮我选');
+
+    await service.answerUser('ghost', { text: 'x' });
+
+    expect(answerUserInput).not.toHaveBeenCalled();
+    expect(service.getSnapshot().status).toBe('streaming');
+  });
+
+  it('停止轮次后等待回答的面板随之关闭', () => {
+    const { service, streams } = createHarness();
+    service.send('帮我选');
+    streams[0].emit('tool_call_start', {
+      toolCallId: 'ask-1',
+      toolName: 'ask_user',
+      arguments: { question: '选哪个？' },
+    });
+    expect(service.getSnapshot().status).toBe('awaitingInput');
+
+    service.stop();
+
+    const snap = service.getSnapshot();
+    expect(snap.status).toBe('idle');
+    expect(snap.pendingAskId).toBeNull();
+    expect(snap.messages[1].parts[0]).toMatchObject({
+      kind: 'toolCall',
+      toolCall: {
+        status: 'failed',
+        result: { success: false, content: '', error: '会话已中止，问题未作答' },
+      },
+    });
   });
 
   it('retry 重发最后一轮用户输入', () => {

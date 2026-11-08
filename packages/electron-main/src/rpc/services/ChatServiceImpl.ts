@@ -16,6 +16,9 @@ import type {
   SessionInfo,
   RunOutcome,
   TerminalErrorCode,
+  UserInputCallback,
+  UserInputRequest,
+  UserInputResponse,
 } from '@code-agent/contracts';
 import type { RpcStream } from '@code-agent/rpc/protocol';
 import { createRpcStream } from '@code-agent/rpc/main';
@@ -26,6 +29,23 @@ import type { SessionHost } from './SessionHost';
 /** 业务错误码（服务前缀命名，见 systems/rpc-communication.md §5） */
 const CHAT_ERROR_BUSY: TerminalErrorCode = 'chat.BUSY';
 const CHAT_ERROR_CLOSED: TerminalErrorCode = 'chat.CLOSED';
+
+/** 等待用户作答的上限：超时按未作答收口，避免待决项永久挂起 */
+const ASK_USER_TIMEOUT_MS = 5 * 60_000;
+
+/** 待答项：回答到达或收口时统一清理定时器 */
+interface PendingAsk {
+  resolve: (response: UserInputResponse) => void;
+}
+
+/** ChatService 构造选项 */
+export interface ChatServiceOptions {
+  /**
+   * 外部用户输入通道（非 RPC 宿主使用）。
+   * 缺省时由本服务登记待答表，等待 `chat.answerUserInput` 桥接渲染侧回答。
+   */
+  onAskUser?: UserInputCallback;
+}
 
 /** 内核终局 → 契约终局（failed / interrupted 在 RPC 面归并到既有五态） */
 function toSendResult(outcome: RunOutcome): SendResult {
@@ -43,7 +63,19 @@ export class ChatServiceImpl implements ChatService {
   /** 服务注册名（契约 ServiceDef 显式声明，Router.registerAll 读取） */
   readonly serviceName = 'chat' as const;
 
-  constructor(private readonly sessionHost: SessionHost) {}
+  /** 待答表：toolCallId → 挂起的回答 */
+  private readonly pendingAsks = new Map<string, PendingAsk>();
+  private readonly onAskUser?: UserInputCallback;
+  private askSeq = 0;
+
+  constructor(
+    private readonly sessionHost: SessionHost,
+    options: ChatServiceOptions = {},
+  ) {
+    this.onAskUser = options.onAskUser;
+    // 端口在会话 init 时固化：组合根必须在 init 前构造本服务
+    this.sessionHost.setAskUserHandler((request) => this.awaitUserInput(request));
+  }
 
   send(message: string): RpcStream<AgentEvent, SendResult> {
     let generator: AsyncGenerator<AgentEvent, SendResult>;
@@ -62,13 +94,24 @@ export class ChatServiceImpl implements ChatService {
 
     // 形态 B：拉模式包装，生成器 return 的 SendResult 即流终局结果
     const stream = createRpcStream(generator);
-    // 取消链路：先解除确认等待，再让内核在检查点停止
-    stream.onAbort(() => this.sessionHost.abort());
+    // 取消链路：先解除确认/提问等待，再让内核在检查点停止
+    stream.onAbort(() => {
+      this.settleAsks();
+      this.sessionHost.abort();
+    });
     return stream;
   }
 
   async confirmTool(toolCallId: string, ok: boolean): Promise<void> {
     this.sessionHost.confirm(toolCallId, ok);
+  }
+
+  /** 回答 ask_user：first-wins，未知或重复提交静默忽略 */
+  async answerUserInput(toolCallId: string, response: UserInputResponse): Promise<void> {
+    const pending = this.pendingAsks.get(toolCallId);
+    if (!pending) return;
+    this.pendingAsks.delete(toolCallId);
+    pending.resolve(response);
   }
 
   async getSession(): Promise<SessionInfo> {
@@ -79,12 +122,52 @@ export class ChatServiceImpl implements ChatService {
   private async *bridge(
     gen: AsyncGenerator<SessionEvent, RunResult>,
   ): AsyncGenerator<AgentEvent, SendResult> {
-    let next = await gen.next();
-    while (!next.done) {
-      yield next.value;
-      next = await gen.next();
+    try {
+      let next = await gen.next();
+      while (!next.done) {
+        yield next.value;
+        next = await gen.next();
+      }
+      return toSendResult(next.value.outcome);
+    } finally {
+      // 正常终局 / 异常 / 外部 return 都收口待答项，绝不让宿主回调悬空
+      this.settleAsks();
     }
-    return toSendResult(next.value.outcome);
+  }
+
+  /** ask_user 端口实现：外部通道优先，否则登记待答表等待 RPC 回答 */
+  private awaitUserInput(request: UserInputRequest): Promise<UserInputResponse> {
+    if (this.onAskUser) return this.onAskUser(request);
+
+    const key = request.toolCallId ?? `anonymous:${++this.askSeq}`;
+    return new Promise<UserInputResponse>((resolve) => {
+      const existing = this.pendingAsks.get(key);
+      if (existing) {
+        this.pendingAsks.delete(key);
+        existing.resolve({});
+      }
+
+      const timer = setTimeout(() => {
+        if (!this.pendingAsks.delete(key)) return;
+        resolve({});
+      }, ASK_USER_TIMEOUT_MS);
+      timer.unref?.();
+
+      this.pendingAsks.set(key, {
+        resolve: (response) => {
+          clearTimeout(timer);
+          resolve(response);
+        },
+      });
+    });
+  }
+
+  /** 待答项统一收口为「未作答」，由内核翻译为错误观察 */
+  private settleAsks(): void {
+    if (this.pendingAsks.size === 0) return;
+    const pending = [...this.pendingAsks.values()];
+    this.pendingAsks.clear();
+    for (const entry of pending) entry.resolve({});
   }
 
   private failedStream(code: TerminalErrorCode, message: string): RpcStream<AgentEvent, SendResult> {

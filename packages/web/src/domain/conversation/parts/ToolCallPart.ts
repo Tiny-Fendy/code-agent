@@ -7,6 +7,8 @@
  *                  │
  *                  ├──(confirm)──▶ awaitingConfirm ──(resolve true)──▶ running
  *                  │                        └───────(resolve false)──▶ denied
+ *                  ├──(ask_user)──▶ awaitingInput ──(answer)──▶ running
+ *                  │                        └──(abort)──────▶ failed
  *                  ├──(result ok)──▶ success
  *                  └──(result fail)─▶ failed
  *
@@ -47,6 +49,10 @@ export class ToolCallPart extends Part {
     return this.status === 'awaitingConfirm';
   }
 
+  get isAwaitingInput(): boolean {
+    return this.status === 'awaitingInput';
+  }
+
   /** tool_call_delta：参数增量拼接 */
   appendArguments(delta: string): void {
     this.argumentsText += delta;
@@ -69,6 +75,13 @@ export class ToolCallPart extends Part {
     this.status = 'awaitingConfirm';
   }
 
+  /** ask_user 的 tool_call_start：落卡片并挂起等待用户回答 */
+  awaitInput(name: string, argumentsText: string): void {
+    this.name = name;
+    this.argumentsText = argumentsText;
+    this.status = 'awaitingInput';
+  }
+
   /** tool_call_result：按执行结果收口；denied 不被迟到结果覆盖 */
   complete(result: ToolOutcome): void {
     if (this.status === 'denied') return;
@@ -80,6 +93,19 @@ export class ToolCallPart extends Part {
   resolveConfirm(ok: boolean): void {
     if (this.status !== 'awaitingConfirm') return;
     this.status = ok ? 'running' : 'denied';
+  }
+
+  /** 回答已提交：仅对等待回答的卡片生效，回到 running 等待工具结果 */
+  resolveAsk(): void {
+    if (this.status !== 'awaitingInput') return;
+    this.status = 'running';
+  }
+
+  /** 轮次中止：未作答的提问收口，历史卡片不再停留在等待态 */
+  cancelAsk(): void {
+    if (this.status !== 'awaitingInput') return;
+    this.result = { success: false, content: '', error: '会话已中止，问题未作答' };
+    this.status = 'failed';
   }
 
   toSnapshot(): PartSnapshot {

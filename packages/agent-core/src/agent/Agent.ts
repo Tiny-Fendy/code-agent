@@ -352,7 +352,7 @@ export class Agent {
     const result = await this.toolManager.execute(
       toolCall.name,
       toolCall.arguments,
-      this.toolContext,
+      { ...this.toolContext, toolCallId: toolCall.id },
     );
     this.logger.info('工具执行完成', {
       tool: toolCall.name,

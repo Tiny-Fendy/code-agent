@@ -6,7 +6,14 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentEvent, SessionEvent, SessionInfo, SendResult } from '@code-agent/contracts';
+import type {
+  AgentEvent,
+  SessionEvent,
+  SessionInfo,
+  SendResult,
+  UserInputRequest,
+  UserInputResponse,
+} from '@code-agent/contracts';
 import { SessionBusyError, SessionClosedError } from '@code-agent/agent-core';
 import type { RunResult } from '@code-agent/agent-core';
 
@@ -43,6 +50,7 @@ const SESSION_INFO: SessionInfo = {
 type Script = () => () => AsyncGenerator<SessionEvent, RunResult>;
 
 function createHost(script: Script) {
+  let askHandler: ((request: UserInputRequest) => Promise<UserInputResponse>) | null = null;
   const host = {
     send: vi.fn((message: string) => {
       void message;
@@ -51,13 +59,20 @@ function createHost(script: Script) {
     abort: vi.fn(),
     confirm: vi.fn(),
     getSessionInfo: vi.fn(() => SESSION_INFO),
+    setAskUserHandler: vi.fn((handler: typeof askHandler) => {
+      askHandler = handler;
+    }),
   };
-  return host;
+  const ask = (request: UserInputRequest): Promise<UserInputResponse> => {
+    if (!askHandler) throw new Error('端口未绑定');
+    return askHandler(request);
+  };
+  return { host, ask };
 }
 
-function createService(script: Script) {
-  const host = createHost(script);
-  return { host, service: new ChatServiceImpl(host as unknown as SessionHost) };
+function createService(script: Script, options?: ConstructorParameters<typeof ChatServiceImpl>[1]) {
+  const { host, ask } = createHost(script);
+  return { host, ask, service: new ChatServiceImpl(host as unknown as SessionHost, options) };
 }
 
 beforeEach(() => {
@@ -161,5 +176,92 @@ describe('ChatServiceImpl 其余方法', () => {
     });
 
     await expect(service.getSession()).resolves.toEqual(SESSION_INFO);
+  });
+});
+
+describe('ChatServiceImpl ask_user', () => {
+  const idleScript: Script = () => async function* () {
+    return { runId: 't-1', outcome: { status: 'completed', steps: 0 } };
+  };
+
+  it('构造时把 onAskUser 端口交给宿主', () => {
+    const { host } = createService(idleScript);
+    expect(host.setAskUserHandler).toHaveBeenCalledTimes(1);
+    expect(host.setAskUserHandler.mock.calls[0]![0]).toBeTypeOf('function');
+  });
+
+  it('回答按 toolCallId 回到挂起的提问', async () => {
+    const { service, ask } = createService(idleScript);
+    const answer = ask({ toolCallId: 'call-1', question: '选哪个？' });
+
+    await service.answerUserInput('call-1', { selected: ['Vitest'] });
+    await expect(answer).resolves.toEqual({ selected: ['Vitest'] });
+  });
+
+  it('未知 toolCallId 静默忽略，不误伤挂起项', async () => {
+    const { service, ask } = createService(idleScript);
+    const answer = ask({ toolCallId: 'call-1', question: 'q' });
+
+    await service.answerUserInput('call-404', { text: '幽灵回答' });
+    await service.answerUserInput('call-1', { text: '真回答' });
+
+    await expect(answer).resolves.toEqual({ text: '真回答' });
+  });
+
+  it('重复提交只认第一次', async () => {
+    const { service, ask } = createService(idleScript);
+    const answer = ask({ toolCallId: 'call-1', question: 'q' });
+
+    await service.answerUserInput('call-1', { text: '第一次' });
+    await expect(service.answerUserInput('call-1', { text: '第二次' })).resolves.toBeUndefined();
+
+    await expect(answer).resolves.toEqual({ text: '第一次' });
+  });
+
+  it('取消流时以未作答收口', async () => {
+    const { service, ask, host } = createService(idleScript);
+    const stream = service.send('x') as unknown as FakeStream;
+    const answer = ask({ toolCallId: 'call-1', question: 'q' });
+
+    stream.abortHooks[0]!();
+
+    await expect(answer).resolves.toEqual({});
+    expect(host.abort).toHaveBeenCalledTimes(1);
+  });
+
+  it('流终局时未答项收口，不挂起', async () => {
+    const { service, ask } = createService(idleScript);
+    const answer = ask({ toolCallId: 'call-1', question: 'q' });
+
+    const stream = service.send('x') as unknown as FakeStream;
+    await stream.gen!.next();
+
+    await expect(answer).resolves.toEqual({});
+  });
+
+  it('外部 onAskUser 优先于待答表', async () => {
+    const onAskUser = vi.fn(async () => ({ text: '外部通道' }));
+    const { service, ask } = createService(idleScript, { onAskUser });
+
+    await expect(ask({ toolCallId: 'call-1', question: 'q' })).resolves.toEqual({
+      text: '外部通道',
+    });
+    // 外部通道下不登记待答项，RPC 回答为无操作
+    await expect(service.answerUserInput('call-1', { text: 'ignored' })).resolves.toBeUndefined();
+    expect(onAskUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('超时按未作答收口', async () => {
+    vi.useFakeTimers();
+    try {
+      const { ask } = createService(idleScript);
+      const answer = ask({ toolCallId: 'call-1', question: 'q' });
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+      await expect(answer).resolves.toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

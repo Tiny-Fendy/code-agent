@@ -37,7 +37,7 @@
 | G06 ✅ | 代码仍是 `Turn`（`TurnId` / `turns/` / `startTurn`），蓝图已定名 `Run` | A 期若按 `turns/` 落盘，之后改名要做 migration | 已完成：`Turn*` → `Run*`，含 `RunId` / `startRun` / `nextRunId` / `toRunOutcome` | 蓝图 §8、基线 §3.2 | **是** |
 | G07 ✅ | `agent-core` 曾依赖 `@code-agent/contracts`（25 个文件，全是 `import type`） | 违反 §1.7；阻塞 contracts schema-first | 已完成：内核自持全部词汇（capabilities / tools / agent-events / AgentConfig / session），contracts 改为类型 re-export，依赖与构建顺序反转 | 基线 §1.7 §2.7 | 否 |
 
-> G04 / G05 / G06 / G07 / G08 / G09 已完成并验证：全量 617 测试通过（agent-core 272 / electron-main 72 / rpc 93 / sse 110 / web 70），
+> G04 / G05 / G06 / G07 / G08 / G09 / G11 已完成并验证：全量 639 测试通过（agent-core 272 / electron-main 82 / rpc 93 / sse 110 / web 82），
 > 五个包 typecheck 通过，`build:packages` 与新构建顺序（rpc → sse → agent-core → contracts）通过；
 > contracts 产物无 agent-core 运行时导入（仅注释提及）。
 
@@ -51,7 +51,7 @@
 
 G10 必须排在 G04 / G07 / G08 之后，否则闸门一上线就是红的。
 
-### 2.4 `ask_user` 补齐（G11，已定）
+### 2.4 `ask_user` 补齐（G11，已完成）
 
 引擎侧已完成，宿主侧缺失，属"说了没做"，会让后续设计继续错误地依赖它。
 
@@ -62,6 +62,8 @@ G10 必须排在 G04 / G07 / G08 之后，否则闸门一上线就是红的。
 | 契约 | 回答二选一：`selected`（选项 id）或 `text`（自由输入）；回填为人类可读文本，**不新增 `AgentEvent` 类型** |
 | UI | renderer 选择 / 自由输入弹层，与确认卡片同层级 |
 | 测试 | 注入侧单测 + 弹层交互测试 + RPC 往返用例 |
+
+已完成（2026-11-08）：采用方案 2——问题随既有 `tool_call_start.arguments` 送达，新增 `chat.answerUserInput(toolCallId, response)` 一条 RPC；`ChatServiceImpl` 以 `ChatServiceOptions.onAskUser` 注入并维护待答表（首答生效、未知/重复忽略、流中止与 5 分钟超时按未作答收口）；renderer 在工具卡片内按 `ask_user` 判别弹层，支持单选 / 多选 / 自由输入，回答成功后回到 running，轮次结束面板随 `pendingAskId` 归零关闭。未新增 `AgentEvent`。
 
 ---
 

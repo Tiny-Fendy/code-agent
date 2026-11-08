@@ -348,3 +348,25 @@ describe('SessionHost 生命周期', () => {
     expect(attempt).toBe(2);
   });
 });
+
+describe('SessionHost ask_user 绑定', () => {
+  it('绑定后的回调写入会话 ports', async () => {
+    const h = createHarness();
+    const handler = async () => ({ selected: ['Vitest'] });
+    h.host.setAskUserHandler(handler);
+    await h.host.init();
+
+    const ports = h.sessions[0]!.options.ports;
+    expect(ports.askUser).toBe(handler);
+    await expect(ports.askUser!({ question: '选哪个？' })).resolves.toEqual({
+      selected: ['Vitest'],
+    });
+  });
+
+  it('未绑定时不提供 askUser 端口（内核降级）', async () => {
+    const h = createHarness();
+    await h.host.init();
+
+    expect(h.sessions[0]!.options.ports.askUser).toBeUndefined();
+  });
+});

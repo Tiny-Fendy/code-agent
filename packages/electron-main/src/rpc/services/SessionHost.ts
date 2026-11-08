@@ -19,6 +19,7 @@ import type {
   SessionInfo,
   SessionId,
   SessionStatus,
+  UserInputCallback,
 } from '@code-agent/contracts';
 import {
   InMemorySessionStore,
@@ -81,10 +82,17 @@ export class SessionHost {
   private readonly store: SessionStore;
   private readonly createSession: SessionFactory;
   private readonly pendingConfirms = new Map<string, PendingConfirm>();
+  /** ask_user 端口；由 ChatServiceImpl 构造时绑定（问答待决表在服务层） */
+  private askUserHandler: UserInputCallback | null = null;
 
   constructor(private readonly deps: SessionHostDeps) {
     this.store = deps.store ?? new InMemorySessionStore();
     this.createSession = deps.createSession ?? ((options) => Session.create(options));
+  }
+
+  /** 绑定用户输入端口；必须在 init 前调用，端口在会话创建时固化 */
+  setAskUserHandler(handler: UserInputCallback | null): void {
+    this.askUserHandler = handler;
   }
 
   /** 预热会话（组合根启动时调用，保证 send / getSession 同步可用） */
@@ -196,6 +204,8 @@ export class SessionHost {
       logger: this.deps.logger,
       clock: systemClock,
       ids: defaultIdFactory,
+      // 未绑定回答通道时保持缺省：内核按「不支持用户交互」降级
+      ...(this.askUserHandler ? { askUser: this.askUserHandler } : {}),
     };
 
     const session = await this.createSession({ config: agentConfig, scope, ports });

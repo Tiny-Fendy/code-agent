@@ -24,13 +24,15 @@ export async function registerServices(
   const configService = new ConfigServiceImpl(userDataPath);
   await configService.load(); // 预载缓存，供会话创建时同步取配置快照
 
-  // 会话在启动时预热：send / getSession 因此可同步返回，忙锁由内核保证
+  // 会话在启动时预热：send / getSession 因此可同步返回，忙锁由内核保证。
+  // ChatServiceImpl 先构造以绑定 ask_user 端口，再 init 固化到会话 ports。
   const sessionHost = new SessionHost({ config: configService, project: workspace, logger });
+  const chatService = new ChatServiceImpl(sessionHost);
   await sessionHost.init();
 
   router.registerAll([
     configService,
-    new ChatServiceImpl(sessionHost),
+    chatService,
     new FileServiceImpl(workspace),
   ]);
 }

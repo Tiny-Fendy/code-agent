@@ -11,6 +11,7 @@
 
 import type { AgentEvent, SendResult } from '../agent-events/events.js';
 import type { AppConfig, TestConnResult } from '../app-config/config.js';
+import type { UserInputResponse } from '../capabilities/index.js';
 import type { FileNode } from '../file/node.js';
 import type { SessionInfo } from '../session/index.js';
 import type { RpcStream } from '@code-agent/rpc/protocol';
@@ -54,6 +55,8 @@ export interface ChatService extends ServiceDef<'chat'> {
   send(message: string): RpcStream<AgentEvent, SendResult>;
   /** 回传工具确认结果 */
   confirmTool(toolCallId: string, ok: boolean): Promise<void>;
+  /** 回传 ask_user 的回答（selected 与 text 二选一，由内核回填为可读文本） */
+  answerUserInput(toolCallId: string, response: UserInputResponse): Promise<void>;
   /** 读取当前会话信息（sessionId / 状态 / 固定作用域） */
   getSession(): Promise<SessionInfo>;
 }

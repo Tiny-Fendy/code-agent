@@ -25,6 +25,9 @@ export interface ConversationInit {
   initialRuns?: Run[];
 }
 
+/** ask_user 工具名：提问随 tool_call_start.arguments 送达 */
+const ASK_USER_TOOL = 'ask_user';
+
 export class Conversation {
   private sessionId: string;
 
@@ -68,11 +71,13 @@ export class Conversation {
   }
 
   /**
-   * 会话阶段（派生而非存储：pendingConfirmId 一归零就回到 streaming）
+   * 会话阶段（派生而非存储：待决 id 一归零就回到 streaming）
    */
   get status(): ConversationStatus {
     if (!this.isStreaming) return 'idle';
-    return this.pendingConfirmId ? 'awaitingConfirm' : 'streaming';
+    if (this.pendingConfirmId) return 'awaitingConfirm';
+    if (this.pendingAskId) return 'awaitingInput';
+    return 'streaming';
   }
 
   /**
@@ -87,6 +92,18 @@ export class Conversation {
     for (const msg of run.assistants) {
       for (const part of msg.parts) {
         if (part instanceof ToolCallPart && part.isAwaitingConfirm) return part.id;
+      }
+    }
+    return null;
+  }
+
+  /** 当前挂起的 ask_user 调用 id；与 pendingConfirmId 一样只在活动轮次内有效 */
+  get pendingAskId(): string | null {
+    const run = this.currentRun;
+    if (!run) return null;
+    for (const msg of run.assistants) {
+      for (const part of msg.parts) {
+        if (part instanceof ToolCallPart && part.isAwaitingInput) return part.id;
       }
     }
     return null;
@@ -145,7 +162,12 @@ export class Conversation {
     const run = this.currentRun;
     if (!run) return;
     const target = this.locate(toolCallId) ?? this.createToolCall(run, toolCallId, toolName);
-    target.part.open(toolName, argumentsText);
+    // ask_user 的提问随 tool_call_start 送达，直接进入等待回答态
+    if (toolName === ASK_USER_TOOL) {
+      target.part.awaitInput(toolName, argumentsText);
+    } else {
+      target.part.open(toolName, argumentsText);
+    }
     this.touch(target.msg);
     this.emit();
   }
@@ -182,6 +204,19 @@ export class Conversation {
     this.emit();
   }
 
+  /**
+   * 回答已提交：仅对等待回答的卡片生效
+   *
+   * 领域状态必须在 RPC 成功后回填，避免界面先于主进程显示「已回答」。
+   */
+  resolveAsk(toolCallId: string): void {
+    const target = this.locate(toolCallId);
+    if (!target || !target.part.isAwaitingInput) return;
+    target.part.resolveAsk();
+    this.touch(target.msg);
+    this.emit();
+  }
+
   /** 收口当前流式助手消息（下个事件会新开一条） */
   closeMessage(): void {
     const run = this.currentRun;
@@ -197,6 +232,12 @@ export class Conversation {
   endRun(outcome: RunOutcome): void {
     const run = this.currentRun;
     if (!run) return;
+    // 中止 / 异常终局：未作答的提问按失败收口，面板随之关闭
+    for (const assistant of run.assistants) {
+      for (const part of assistant.parts) {
+        if (part instanceof ToolCallPart) part.cancelAsk();
+      }
+    }
     const msg = run.currentAssistant ?? run.lastAssistant;
     if (msg) {
       msg.close();
@@ -225,6 +266,7 @@ export class Conversation {
     return {
       messages,
       pendingConfirmId: this.pendingConfirmId,
+      pendingAskId: this.pendingAskId,
       status: this.status,
     };
   }
