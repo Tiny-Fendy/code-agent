@@ -428,7 +428,7 @@
 | 项 | 何时不做 | 必须留的位置 | 落位 |
 |----|----------|--------------|------|
 | 多会话 Tab / 并行 | v1 不做 | `SessionStore.list()` 已存在；UI 只做单活动 + 历史；sessionId 不硬编码进窗口路径 | 第三期 |
-| 子会话 subagent | v1 不做 | `SessionStore` 按 sessionId 寻址；`Session` 1:1 持有 Agent 的约定不变 | 第三期 |
+| 子会话 subagent | v1 不做 | `SessionStore` 按 sessionId 寻址；`Session` 1:1 持有 Agent 的约定不变 | 第三期；v2 起按 Agent 运行时设计（共享工作区、上下文隔离），见 [v2 架构方向](../blueprint/agent-v2-architecture.md) |
 | 会话 fork | 明确不做 | 不建会话树结构；历史只读 | — |
 | 完整权限规则引擎 / 规则 DSL | v1 不做（Q1） | confirm 端口保持可插拔；`permissions.json` 分区；清单格式带 `version`，为未来 DSL 迁移留口 | 第三期 |
 | 独立规则管理 UI | v1 不做（Q1） | 设置页可容纳简单列表；不建独立路由 | 第九期（条件） |

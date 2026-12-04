@@ -6,7 +6,7 @@
 
 | 目录 | 用途 | 生命周期 |
 |------|------|----------|
-| `docs/blueprint/` | 长期方向：v1 蓝图 | 长期维护，目标层权威 |
+| `docs/blueprint/` | 长期方向：v1 蓝图与 v2 架构方向 | 长期维护，目标层权威 |
 | `docs/engineering/` | 工程规范：工程基线、安全编码规范 | 长期维护，反映当前硬约束 |
 | `docs/planning/` | 有时效的计划与流程：交付分期、二期规划与缺口、变更管理机制 | 随计划推进更新；过期后归档 |
 | `docs/archive/phase1/` | 一期归档：PRD、技术设计 | **只读，不修改** |
@@ -14,9 +14,10 @@
 ## 权威层级
 
 1. [目标蓝图](./blueprint/agent-v1-blueprint.md)：做什么、为什么做、v1 的验收基准。
-2. [交付分期](./planning/v1-delivery-plan.md)：何时做、什么顺序、每期的交付与结束判定。
-3. [工程基线](./engineering/engineering-baseline.md)：做到什么程度算合格、硬约束。
-4. [变更管理机制](./planning/change-management.md)：偏离方案时改哪一层、留什么记录、如何复审。
+2. [v2 架构方向](./blueprint/agent-v2-architecture.md)：内核 / 会话 / 应用的层次边界，方向已定、v1 不实施。
+3. [交付分期](./planning/v1-delivery-plan.md)：何时做、什么顺序、每期的交付与结束判定。
+4. [工程基线](./engineering/engineering-baseline.md)：做到什么程度算合格、硬约束。
+5. [变更管理机制](./planning/change-management.md)：偏离方案时改哪一层、留什么记录、如何复审。
 
 同级冲突时改下位文档；改上位文档必须留变更记录。安全要求见 [安全编码规范](./engineering/security-guidelines.md)，其优先级高于功能与进度。
 

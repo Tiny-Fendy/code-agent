@@ -56,16 +56,21 @@ Agent：execute(name, args, toolContext)             # 按名查找并执行
 Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 ```
 
-### 4.1 结果截断（唯一出口）
+### 4.1 结果截断与上下文组织
 
-`ToolManager.execute()` 是所有工具结果的**唯一截断点**，上限 `100_000` 字符：
+**现状（第四期）**：
 
-- 默认保留头部（文件内容 / 报错起始）——`content.slice(0, keep) + 标记`
-- `run_command` 保留尾部（退出码 / 汇总）——`标记 + content.slice(-keep)`
-- 标记固定为 `\n...[已截断 N 字符]...\n`，并输出 `warn` 日志记录工具名、原长度与保留方向
-- 未超限的结果原样返回；截断只改 `content`，不影响 `success` / `error`
+- `ToolManager.execute()` 是**内核层唯一的安全上限**：`100_000` 字符；`ContextManager` 不做二次截断。
+- `RunCommandTool` 自身另有 `10_000` 字符上限，保留头部（`slice(0, MAX)`）；因此 `ToolManager` 对 `run_command` 声明的尾部策略**当前不可达**。
+- 截断只改 `content`，标记为字符串；`ToolResult` 没有结构化截断元数据。
+- 命令层的 10K 是"工具塑形预算"，内核层的 100K 是"绝对安全上限"，两者职责不同，但当前未在契约中区分。
 
-`ContextManager` 不再做二次截断（见 [context-management.md](./context-management.md) §3.1）。
+**第五期目标（M5 决策，尚未实施）**：
+
+- 工具声明预算：`Tool.maxResultSizeChars`（未声明用默认值，内核 100K 仍为绝对上限）；`truncate: 'head' | 'tail'` 作为兜底方向，默认头部。
+- `RunCommandTool` 改为保留尾部、退出码放到输出末尾，与内核方向一致；其 10K 预算通过 `maxResultSizeChars` 声明，不再隐藏。
+- `ToolResult` 增加截断元数据（原长度、保留方向、落盘路径），UI 与测试不解析字符串标记。
+- `run_command` 超限时把完整输出落盘到 `<workspace>/.code-agent/tool-results/<toolCallId>.log`，回灌消息带路径与尾部 4KB 预览；文件 `0600`、`.gitignore`、会话关闭清理。先观察模型是否读取/搜索该文件，再决定是否抽成内核 `ResultSink` 推广。
 
 ## 5. 内置工具清单
 
@@ -98,7 +103,7 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 | 用户交互能力放 ToolContext，不经 ToolManager | 调度层不承载宿主交互语义；自定义工具注入后同样可用；未注入时工具自行降级为错误观察 |
 | HTTP 工具只放行 http/https 且限长 | 挡住 `file:` / `data:` 等本地或异常协议，是网络工具唯一强制边界；校验在 I/O 之前完成 |
 | 响应做「字节 + 字符」双层截断 | 5 MiB 字节上限保护内存与带宽，10000 字符上限保护上下文窗口；两级职责不同 |
-| 结果截断收口到调度层 | 截断语义依赖工具（run_command 尾部重要、文件内容头部重要），数据结构层无法判断；单一出口便于审计与调整阈值 |
+| 内核统一安全上限 + 工具声明预算/方向 | 工具决定哪段内容有用（`run_command` 尾部、文件头部），内核只保证任何结果不超过绝对上限；单一上限便于审计，避免内核按工具名猜语义 |
 | 收到 4xx/5xx 仍返回 success | 状态码是 LLM 需要推理的观察，与 run_command 把非零退出码当正常结果同一理由 |
 | 门控等待用 `ToolContext.signal` 协作式中断 | 工具自己知道什么资源需要清理；若在 Agent 层硬切 `execute`，会留下孤儿回调与僵尸子进程 |
 | 工具执行与 abort 竞速，结果标记 `interrupted` | 中断不能挂在长任务上；底层副作用无法回滚，只能在结果中显式标记并由 UI 提示 |
@@ -127,3 +132,4 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 | 2026-10-24 | 工具参数契约重构：引入 typebox，BaseTool 泛型化（schema 同源 + 校验收敛到 execute），9 个内置工具全量迁移，消除全部参数 as 断言；行为收紧点：run_command/web_fetch 的 timeout_ms 超上限从截断变报错、ask_user 空数组 options 从省略变报错 | `changes/009-tool-schema-typebox/` |
 | 2026-10-25 | 门控等待可中断：`ToolContext` 新增可选 `signal`（Agent 每个 run 注入）；ask_user 用该信号协作式中断等待，返回「用户交互已被中断」；运行中工具（run_command / web_fetch）暂不响应中断 | `changes/010-abortable-gates/` |
 | 2026-11-08 | 结果截断收口到 `ToolManager.execute()` 出口（100KB，默认保留头部、`run_command` 保留尾部）；`ToolResult.interrupted` 标记中断的执行中结果；ContextManager 入口截断移除 | 006-engine-resilience |
+| 2026-12-04 | M5 决策：工具声明预算 `maxResultSizeChars` + `truncate` 兜底；`ToolResult` 截断元数据；`run_command` 改尾部并试点落盘 `tool-results/`；把"唯一截断点"修正为"内核层唯一安全上限"（第五期实施） | 006-engine-resilience（复盘 M5） |

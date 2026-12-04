@@ -23,7 +23,7 @@ Agent 是整个引擎的编排中枢，实现 ReAct（Reasoning + Acting）循�
 
 ### 3.1 ReAct 循环流程
 
-每一步（step）依次执行：
+每一次迭代（Step，执行单元见 §3.8）依次执行：
 
 ```
 中断检查 → 上下文压缩检查 → 思考（调 LLM，流式转发）
@@ -67,7 +67,7 @@ LLM 失败：return { status: 'llmFailed', message, kind, retryable, attempts, h
 
 规则：
 
-- 三类都必须保证 **`tool_call` 与 tool 消息成对**，否则下一轮请求不合法；
+- 三类都必须保证 **`tool_call` 与 tool 消息成对**：正常路径由 Attempt / ToolBatch 的结构保证（§3.8），崩溃路径由发请求前的规范化兜底；
 - 第二类使用「中断」而非「拒绝」文案：中断后不会再有下一轮思考，不能诱导模型调整策略；
 - 第三类底层副作用**不回滚、不重放**，只能通过文案提示风险；
 - 自身已处理取消语义的工具（如 `ask_user`）不套外层执行竞速，保留工具自身的精确文案「用户交互已被中断」；
@@ -109,11 +109,40 @@ Provider 只负责把失败翻译为 `ErrorKind`（映射表见 [llm-provider.md
 | `stream_broken` / `invalid_output` | 一次 | 立即重试（delay 0） |
 | `rate_limit` / `server` / `network` | 最多 3 次 | 1s / 2s / 4s + 0–250ms 抖动；provider 标记 `retryable:false` 时尊重 |
 
-- 重试是**请求级**：已执行的工具副作用不回滚、不重放；
+- 重试是 **Attempt 级**（一次 Step 内的一次请求，见 §3.8）：已执行的工具副作用不回滚、不重放；
 - 每次重试前 yield `llm_retry`，UI 丢弃半截输出并展示重试提示；
 - 终局 `llmFailed` 携带 `{ message, kind, retryable, attempts, hint }`：`retryable` 表示 UI 是否可手动重试，`attempts` 为实际尝试次数，`hint` 为面向用户的处置建议；
 - 未带 `kind` 的 Error 事件按 `stream_broken`（可重试一次）兜底，避免未知错误静默终止；
 - 退避睡眠与 run 级信号 race，中断时立即停止重试。
+
+### 3.8 执行单元：Run / Step / Attempt / ToolBatch
+
+一次用户发送到终局之间，内核按四层组织执行。四层的**可回滚性不同**，这是重试与中断语义的共同基础。
+
+```
+Run            一次用户发送 → 一个 RunRecord / 一个 SendResult
+ └─ Step       一次「推理 → 行动」迭代；maxSteps 的计量单位
+     ├─ Attempt    一次 LLM 请求尝试（含流式响应）
+     └─ ToolBatch  本次成功响应声明的全部工具调用及其终态结果
+```
+
+| 单元 | 边界 | 终态 | 可回滚 | 归属 |
+|------|------|------|--------|------|
+| Run | 一次 `run()` 调用 | `SendResult` | 否；只能由用户发起新 Run | Agent / Session |
+| Step | 循环一圈 | 进入下一 Step 或 Run 终局 | 否；只能整体中止 | ReActLoop |
+| Attempt | 一次请求—响应往返 | 成功（message_complete）/ 失败（带 kind）/ 中止 | **是**：失败或重试时整段丢弃 | LLMCaller |
+| ToolBatch | 一次响应的工具调用集 | 每个 `tool_call` 都有终态结果 | 否；未开始的丢弃，已执行的只提示副作用 | ToolOrchestrator |
+
+规则：
+
+- **Attempt 成功才提交 assistant 消息**。失败 Attempt 已推给 UI 的 `text_delta` 不进入 `ContextManager`；重试时由 `llm_retry` 通知宿主作废该段（第五期起事件带 `{step, attempt}` 坐标，可精确定位）。
+- **ToolBatch 保证每个声明的 `tool_call_id` 都产出一条终态 tool 消息**（成功 / 失败 / 拒绝 / 中断）。因此正常路径下历史不会出现悬空 `tool_calls`，配对是结构保证而非补丁。
+- **回滚点必须位于副作用之前**：Attempt 在工具执行前结束，所以可以整体丢弃；ToolBatch 一旦开始执行就可能产生副作用，只能中止并记账（见 §3.3 三分类）。
+- **崩溃兜底**：进程在 ToolBatch 中途退出时，恢复出的历史可能只有 assistant 而没有 tool 结果；由发请求前的 `normalizeDanglingToolCalls` 补齐（第五期落地），不散落在中断路径里。
+- **`context_limit` 重试会改变 Attempt 之间的输入**（先强制压缩），因此"重试"不保证字节级重发；`attempts` 只统计请求次数。
+- 工具内部自己的网络重试、压缩摘要那次辅助 LLM 调用，都不构成 Attempt——Attempt 只指驱动决策的那次请求。
+
+> 层边界：v2 方向中 Agent 是运行环境（进程）、Session 属会话层/应用层，见 [v2 架构方向](../../../../docs/blueprint/agent-v2-architecture.md)。v1 实现仍由 Session 承载多轮编排，本期不搬迁。
 
 ## 4. 关键设计决策
 
@@ -133,6 +162,8 @@ Provider 只负责把失败翻译为 `ErrorKind`（映射表见 [llm-provider.md
 | `ask_user` 跳过外层执行竞速 | 该工具自身已监听取消信号并有精确文案，外层再竞速会覆盖为通用副作用告警 |
 | 取消信号向内注入 ToolContext，不向外扩宿主契约 | 中断由宿主发起，宿主本就知道；终局 SendResult 已是回传通道，无重复通知的必要 |
 | finish 是标准工具而非硬编码特殊逻辑 | LLM 只能通过工具调用来表达意图；工具机制天然支持 schema 校验、错误回灌、结果回传 |
+| Attempt 成功才提交 assistant 消息 | 失败 Attempt 可以自由重试；历史里不会出现半截消息，配对缺口只可能来自进程崩溃 |
+| 历史合法性由请求前规范化兜底 | 中断、异常、恢复等所有路径共用同一道不变量，不要求每个退出点各自补齐 |
 
 ## 5. 参数默认值
 
@@ -161,3 +192,4 @@ Provider 只负责把失败翻译为 `ErrorKind`（映射表见 [llm-provider.md
 | 2026-10-24 | abort 链路补全：`LLMProvider.chat()` 返回 `LLMRequest` 句柄（events + abort），`Agent.abort()` 经句柄立即中断在途 LLM 请求（此前仅标志位，流挂起时需等下一个事件才生效） |
 | 2026-10-25 | 门控等待可中断：run 级 `AbortController` 作为唯一取消源，确认等待与 ask_user 等待均与信号 race，不依赖宿主 settle；中断后补齐未回灌的 tool 消息保证历史成对；`ToolContext` 新增可选 `signal`（向内注入） |
 | 2026-11-08 | 第四期：错误九分类与重试（`llm_retry` 事件、`llmFailed` 扩展 `kind/retryable/attempts/hint`）；中断细化为三分类（流式固化 / 未执行回填 / 执行中竞速）；拆分为 ReActLoop / ToolOrchestrator / LLMCaller / Compactor 四模块。理由见 [006-engine-resilience/change.md](../../../electron-main/openspec/changes/006-engine-resilience/change.md) |
+| 2026-11-22 | 第四期复审：新增 §3.8 执行单元模型（Run / Step / Attempt / ToolBatch）；明确配对由 Attempt 提交与 ToolBatch 终态结构保证，崩溃路径由请求前规范化兜底；重试的粒度表述由"请求级"统一为"Attempt 级" |

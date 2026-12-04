@@ -50,6 +50,7 @@
 - 启动时**自动恢复最后一个会话**；界面需提供明确的新建入口，避免用户被困在旧会话。
 - 关闭后只读，续聊需新建会话。
 - **subagent（子会话）预留，暂不实现**：子会话是独立 Session，不破坏"Session 1:1 持有 Agent"。
+- **v2 方向（2026-11 澄清）**：Session 将移出内核，子 Agent 不再是独立 Session，而是共享工作区、上下文隔离的子 Agent；见 [v2 架构方向](./agent-v2-architecture.md)。v1 仍按上一条实现。
 - **fork（会话分支）不做**：自用场景重开一轮成本低，会话树会渗透到持久化、UI、上下文三处。
 
 ### 4.2 Scope 与配置
@@ -248,7 +249,7 @@ Run {
 
 | 术语 | 含义 | 备注 |
 |---|---|---|
-| **Session** | 一段上下文连续、scope 固定的对话单元 | 跨宿主身份 |
+| **Session** | 一段上下文连续、scope 固定的对话单元 | 跨宿主身份；v2 起属会话层/应用层，见 [v2 架构方向](./agent-v2-architecture.md) |
 | **Run** | Session 内的一次完整执行：用户发起 → ReAct 循环 → 终局 | 原名 `Turn`，已更名；对标 OpenAI Assistants 的 `Run` |
 | **Step** | Run 内的一次“LLM 思考 + 工具执行” | 与 Run 严格区分，不混用 |
 | **Context** | 消息与摘要的集合 | 由 ContextManager 持有 |

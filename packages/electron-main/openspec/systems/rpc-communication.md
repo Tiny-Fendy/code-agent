@@ -120,7 +120,7 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 
 - 上一轮流未终局时再次 `send`：返回立即失败的流，业务码 `chat.BUSY`
   （直接 throw 会被 Router 包成 `RPC_HANDLER_ERROR`，丢失业务码）
-- 会话尚未初始化时 `send`：业务码 `chat.NOT_INITIALIZED`（`SessionNotInitializedError`），不再退化为 `RPC_HANDLER_ERROR`。UI 在初始化完成前不会主动发送，但 RPC 侧保留明确分类，便于日志与自动化宿主定位
+- 会话尚未初始化时 `send`：业务码 `chat.NOT_INITIALIZED`（`SessionNotInitializedError`），不退化为 `RPC_HANDLER_ERROR`。这是**防御码**：桌面 UI 正常流程不可达（主进程 `await init()` 完成后才注册路由，`init()` 失败则不注册），覆盖进程内宿主、自动化客户端与未来启动顺序变化。v2 抽 `AskUserBroker` + `SessionHost.create()` 消除"已构造未初始化"中间态后，该码与 `requireSession` 一并删除（见 006 D12）
 
 ### 5.4 历史会话
 
