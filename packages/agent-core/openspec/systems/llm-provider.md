@@ -86,7 +86,7 @@ chat() 返回 `LLMRequest` 句柄：`events`（AsyncGenerator\<LLMEvent\>）最�
 
 - **外部零感知**：`chat()` 入口 `if (mockEnabled()) { return mockRequest(params); }` 薄委托，Agent / contracts / 调用方零改动；未来三层重构后委托仍位于编排层入口，不冲突
 - **事件同构硬约束**：Mock 合成的事件 data 形状与真实 Provider 输出逐字段对齐（TextDelta 分块、ToolCallDelta 累积形状、MessageComplete 完整消息），保证 Agent 全链路被真实驱动
-- **双入口与优先级**：显式 `setMockProvider()`（动态剧本全能力，函数条目可检查 `params.messages` 做有状态剧本）> 环境变量 `CODE_AGENT_MOCK_SCRIPT`（JSON 静态剧本，首次调用惰性加载）> 关闭
+- **双入口与优先级**：显式 `setMockProvider()`（动态剧本全能力，函数条目可检查 `params.messages` 做有状态剧本）> 环境变量 `CODE_AGENT_MOCK_SCRIPT`（JSON 剧本：消息数组或 `{ scenarios }` 场景配置，按最后一条 user 消息命中，首次调用惰性加载）> 关闭；场景条目可含分支节点 `{ branch: [{ whenToolContains, turns }], default }`，按最后一条 tool 消息内容展开
 - **fail-loud**：env 配置失败进入错误态单例反复报错，绝不静默回退真实 LLM；剧本耗尽默认 Error 事件显式暴露（可选 loop 重复最后一条）
 - **测试隔离**：`clearMockProvider()` 清除全部 mock 状态（含 env 惰性缓存）；`calls` 记录收到的全部请求供断言
 
@@ -116,5 +116,7 @@ chat() 返回 `LLMRequest` 句柄：`events`（AsyncGenerator\<LLMEvent\>）最�
 | 2026-10-16 | 协议层类型独立：SSEChunk 等内联类型提取至 openai-types.ts，AccumulatedToolCall 接口抽离 | — |
 | 2026-10-17 | 三层拆分方案定稿：fetch-sse-client API v2（类 + 事件驱动）设计完成；本文档补录，填掉 systems README 中"LLM 接入—待记录"占位 | libs/fetch-sse-client API 重设计讨论 |
 | 2026-10-18 | MockProvider 落地：剧本驱动 + 双入口切换（chat() 入口委托），新增 §6 MockProvider 与已知限制小节 | mock-provider |
+| 2026-12-05 | Mock 剧本支持场景配置：`{ scenarios: [{ trigger, turns }], default }`，按最后一条 user 消息命中并重置游标；支持错误条目与流式延迟；`dev/mock-script.json` 改为多场景演示剧本 | 006-engine-resilience（复盘续） |
+| 2026-12-06 | Mock 场景支持分支节点：`{ branch: [{ whenToolContains, turns }], default }`，按最后一条 tool 消息展开；确认允许/拒绝、ask_user 选项可走不同收尾 | 006-engine-resilience（复盘续） |
 | 2026-10-19 | 三层拆分落地：chat() 接入 SSEClient（push-pull 队列桥接）、OpenAIAccumulator 独立成类；畸形 data 从静默跳过改为 error 终结，新增超时能力；错误 message 统一 `[type]` 前缀 | sse-client-integration |
 | 2026-11-08 | 错误九分类：error 事件携带 `kind/retryable/status/hint`，新增 §4.1 映射表；空流（无 `[DONE]` 且无内容）由静默结束改为 `stream_broken`；请求体剥离 `interrupted` 本地标记 | 006-engine-resilience |

@@ -427,4 +427,123 @@ describe('环境变量入口（CODE_AGENT_MOCK_SCRIPT）', () => {
     const last = events[events.length - 1];
     expect((last.data as { message: ChatMessage }).message.content).toBe('显式剧本');
   });
+
+  it('场景配置：按最后一条 user 消息命中，并在新消息时重置游标', async () => {
+    process.env.CODE_AGENT_MOCK_SCRIPT = writeScript({
+      scenarios: [
+        { trigger: '场景A', turns: [textMessage('A1'), textMessage('A2')] },
+        { trigger: ['场景B'], turns: [textMessage('B1')] },
+      ],
+      default: [textMessage('默认回复')],
+    });
+    const provider = new OpenAICompatibleProvider('fake-key', 'http://localhost:1');
+    const params = (content: string): ChatCompletionParams => ({
+      model: 'fake',
+      messages: [{ role: 'user', content }],
+    });
+    const lastText = async (content: string): Promise<string> => {
+      const events = await collect(provider.chat(params(content)));
+      const last = events[events.length - 1];
+      expect(last.type).toBe(LLMEventType.MessageComplete);
+      return (last.data as { message: ChatMessage }).message.content;
+    };
+
+    expect(await lastText('进入场景A')).toBe('A1');
+    // 同一 user 消息位置：游标推进
+    expect(await lastText('进入场景A')).toBe('A2');
+    // 新 user 消息命中另一个场景
+    expect(await lastText('进入场景B')).toBe('B1');
+    // 未命中走 default
+    expect(await lastText('随便说点什么')).toBe('默认回复');
+  });
+
+  it('场景配置支持错误条目：翻译为带分类的 Error 事件', async () => {
+    process.env.CODE_AGENT_MOCK_SCRIPT = writeScript({
+      scenarios: [
+        {
+          trigger: '失败',
+          turns: [{ error: 'boom', kind: 'rate_limit', retryable: true, hint: '稍后重试' }],
+        },
+      ],
+      default: [],
+    });
+    const provider = new OpenAICompatibleProvider('fake-key', 'http://localhost:1');
+    const events = await collect(provider.chat({
+      model: 'fake',
+      messages: [{ role: 'user', content: '触发失败' }],
+    }));
+
+    expect(events).toHaveLength(1);
+    expect(events[0].type).toBe(LLMEventType.Error);
+    expect(events[0].data).toMatchObject({
+      message: 'boom',
+      kind: 'rate_limit',
+      retryable: true,
+      hint: '稍后重试',
+    });
+  });
+
+  it('场景分支：按最后一条 tool 消息内容选择后续剧本', async () => {
+    process.env.CODE_AGENT_MOCK_SCRIPT = writeScript({
+      scenarios: [
+        {
+          trigger: '分支演示',
+          turns: [
+            textMessage('发起工具'),
+            {
+              branch: [
+                { whenToolContains: '拒绝', turns: [textMessage('已跳过')] },
+                { whenToolContains: 'ok', turns: [textMessage('已执行')] },
+              ],
+              default: [textMessage('未知结果')],
+            },
+          ],
+        },
+      ],
+      default: [],
+    });
+
+    const provider = new OpenAICompatibleProvider('fake-key', 'http://localhost:1');
+    const params = (messages: ChatMessage[]): ChatCompletionParams => ({
+      model: 'fake',
+      messages,
+    });
+    const user: ChatMessage = { role: 'user', content: '分支演示' };
+    const tool = (content: string): ChatMessage => ({
+      role: 'tool',
+      content,
+      toolCallId: 'call_1',
+      name: 'run_command',
+    });
+    const lastText = async (messages: ChatMessage[]): Promise<string> => {
+      const events = await collect(provider.chat(params(messages)));
+      const last = events[events.length - 1];
+      expect(last.type).toBe(LLMEventType.MessageComplete);
+      return (last.data as { message: ChatMessage }).message.content;
+    };
+
+    // 第一次 Run：拒绝分支
+    expect(await lastText([user])).toBe('发起工具');
+    expect(await lastText([user, tool('Error: 用户拒绝了本次工具调用')])).toBe('已跳过');
+
+    // 第二次 Run：新 user 消息位置 → 游标重置，命中允许分支
+    const run2: ChatMessage[] = [
+      user,
+      tool('Error: 用户拒绝了本次工具调用'),
+      textMessage('已跳过'),
+      { role: 'user', content: '分支演示（第二次）' },
+    ];
+    expect(await lastText(run2)).toBe('发起工具');
+    expect(await lastText([...run2, tool('mock-shell-ok')])).toBe('已执行');
+
+    // 第三次 Run：未命中任何条件 → default
+    const run3: ChatMessage[] = [
+      ...run2,
+      tool('mock-shell-ok'),
+      textMessage('已执行'),
+      { role: 'user', content: '分支演示（第三次）' },
+    ];
+    expect(await lastText(run3)).toBe('发起工具');
+    expect(await lastText([...run3, tool('unexpected output')])).toBe('未知结果');
+  });
 });

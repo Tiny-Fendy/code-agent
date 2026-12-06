@@ -103,7 +103,8 @@ pnpm dev
 2. 启动 electron-vite dev（渲染层 Vite dev server + Electron 主进程）
 
 > 开发态默认由 `CODE_AGENT_MOCK_SCRIPT=dev/mock-script.json` 驱动 Mock LLM（electron-main 的 dev 脚本），
-> 不消耗真实 token。
+> 不消耗真实 token。剧本按固定话术切换场景（基础流程、错误重试、流式中断、工具中断、工具拒绝、提问、长输出等），
+> 发送其他内容会返回话术菜单；确认允许/拒绝、ask_user 选项会通过分支节点产生不同的后续剧本。
 
 ### 构建
 

@@ -27,17 +27,42 @@ const MAX_INPUT_CHARS = 10_000;
 /** 接近上限时才显示计数，平时不占视觉空间 */
 const COUNT_VISIBLE_THRESHOLD = 8_000;
 
+/**
+ * 开发态演示场景：与 packages/electron-main/dev/mock-script.json 的 trigger 对应。
+ * 仅在 Vite dev 下渲染，生产构建不展示；点击即发送固定话术。
+ */
+const DEV_SCENARIOS = [
+  '基础流程',
+  '错误重试',
+  '服务端重试',
+  '鉴权失败',
+  '流式中断',
+  '确认中中断',
+  '工具中断',
+  '工具拒绝',
+  '提问',
+  '长输出',
+] as const;
+
 export default function ChatInput() {
   const [value, setValue] = useState('');
   const { send, stop, isStreaming } = useChatStream();
   const charCount = value.length;
   const showCount = charCount > COUNT_VISIBLE_THRESHOLD;
+  const showScenarios = import.meta.env.DEV && !isStreaming;
 
   const handleSend = () => {
     if (isStreaming) return;
     const text = value.trim();
     if (!text) return;
     send(text);
+    setValue('');
+  };
+
+  /** 演示场景一键发送：不经过输入框，直接作为一条用户消息发出 */
+  const handleScenario = (prompt: string) => {
+    if (isStreaming) return;
+    send(prompt);
     setValue('');
   };
 
@@ -50,6 +75,20 @@ export default function ChatInput() {
 
   return (
     <div className="chat-input">
+      {showScenarios && (
+        <div className="chat-input-scenarios" aria-label="开发演示场景">
+          {DEV_SCENARIOS.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              className="chat-scenario-chip"
+              onClick={() => handleScenario(prompt)}
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="chat-input-box">
         <TextArea
           value={value}

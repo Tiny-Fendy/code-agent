@@ -1,37 +1,387 @@
-[
-  {
-    "role": "assistant",
-    "content": "好的，我先浏览一下项目根目录，了解工程结构。",
-    "toolCalls": [
-      {
-        "id": "call_mock_list_dir",
-        "name": "list_dir",
-        "arguments": { "dir_path": ".", "max_depth": 2 }
-      }
-    ]
-  },
-  {
-    "role": "assistant",
-    "content": "目录结构已拿到。接下来执行一条只读命令验证 Shell 通道，该命令需要你确认后才会执行。",
-    "toolCalls": [
-      {
-        "id": "call_mock_run_command",
-        "name": "run_command",
-        "arguments": { "command": "echo mock-shell-ok", "timeout_ms": 10000 }
-      }
-    ]
-  },
-  {
-    "role": "assistant",
-    "content": "命令输出正常，工具链与确认门控均已验证。",
-    "toolCalls": [
-      {
-        "id": "call_mock_finish",
-        "name": "finish",
-        "arguments": {
-          "summary": "Mock 主流程验证完成：文本流式输出、list_dir 工具调用、run_command 确认门控、finish 收尾均正常。"
+{
+  "chunkSize": 4,
+  "delay": 30,
+  "scenarios": [
+    {
+      "trigger": ["基础流程", "基础"],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "好的，我先浏览一下项目根目录，了解工程结构。",
+          "toolCalls": [
+            {
+              "id": "call_basic_list",
+              "name": "list_dir",
+              "arguments": { "dir_path": ".", "max_depth": 2 }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "目录已拿到。下一步执行一条只读命令，需要你确认。",
+          "toolCalls": [
+            {
+              "id": "call_basic_cmd",
+              "name": "run_command",
+              "arguments": { "command": "echo mock-shell-ok", "timeout_ms": 10000 }
+            }
+          ]
+        },
+        {
+          "branch": [
+            {
+              "whenToolContains": "拒绝",
+              "turns": [
+                {
+                  "role": "assistant",
+                  "content": "你拒绝了命令，已跳过执行，直接收尾。",
+                  "toolCalls": [
+                    {
+                      "id": "call_basic_finish_denied",
+                      "name": "finish",
+                      "arguments": {
+                        "summary": "基础流程完成（拒绝路径）：确认弹窗拒绝后未执行命令。"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "whenToolContains": "mock-shell-ok",
+              "turns": [
+                {
+                  "role": "assistant",
+                  "content": "命令输出正常，工具链与确认门控均已验证。",
+                  "toolCalls": [
+                    {
+                      "id": "call_basic_finish",
+                      "name": "finish",
+                      "arguments": {
+                        "summary": "基础流程完成：流式文本、list_dir、run_command 确认、finish 均正常。"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "default": [
+            {
+              "role": "assistant",
+              "content": "未识别到预期的命令结果，结束演示。",
+              "toolCalls": [
+                {
+                  "id": "call_basic_finish_unknown",
+                  "name": "finish",
+                  "arguments": { "summary": "基础流程结束：工具结果未命中分支条件。" }
+                }
+              ]
+            }
+          ]
         }
-      }
-    ]
-  }
-]
+      ]
+    },
+    {
+      "trigger": ["错误重试"],
+      "turns": [
+        {
+          "error": "[http] 429 Too Many Requests",
+          "kind": "rate_limit",
+          "retryable": true,
+          "hint": "服务限流，正在自动重试"
+        },
+        {
+          "role": "assistant",
+          "content": "重试成功，任务继续。",
+          "toolCalls": [
+            {
+              "id": "call_retry_finish",
+              "name": "finish",
+              "arguments": {
+                "summary": "自动重试验证完成：429 → 退避 → 第二次请求成功。"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "trigger": ["服务端重试"],
+      "turns": [
+        {
+          "error": "[http] 502 Bad Gateway",
+          "kind": "server",
+          "retryable": true,
+          "hint": "网关错误，正在退避重试"
+        },
+        {
+          "error": "[http] 502 Bad Gateway",
+          "kind": "server",
+          "retryable": true,
+          "hint": "仍在重试"
+        },
+        {
+          "role": "assistant",
+          "content": "第三次请求成功，服务端重试验证结束。",
+          "toolCalls": [
+            {
+              "id": "call_server_finish",
+              "name": "finish",
+              "arguments": {
+                "summary": "服务端重试验证完成：连续 502 → 退避重试 → 成功。"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "trigger": ["鉴权失败", "401"],
+      "turns": [
+        {
+          "error": "[http] 401 Unauthorized",
+          "kind": "auth",
+          "retryable": false,
+          "hint": "请检查 API Key 或 baseUrl 配置"
+        }
+      ]
+    },
+    {
+      "trigger": ["流式中断", "流中断"],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "这是一段用于演示流式中断的长文本，会被切成小块持续推送。请在输出过程中点击停止按钮，观察已经产生的文本如何保留，以及“输出被用户中断”的标记如何出现。为了给你留出操作时间，这段文字会重复若干次。第一段：流式输出是按增量推送的，所以中断时已经到达客户端的部分不会凭空消失，而是会被固化成一条带中断标记的助手消息。第二段：如果你一直不打断，这段文本会正常结束，本次运行也会正常完成。第三段：中断属于外部取消，不会触发自动重试，也不会产生错误提示，终局是 aborted。第四段：这是最后一段提示，感谢观看。"
+        }
+      ]
+    },
+    {
+      "trigger": ["确认中中断", "确认中断"],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "下面这条命令需要确认。请在确认弹窗期间点击停止，验证“任务已中断，工具未执行”的回填。",
+          "toolCalls": [
+            {
+              "id": "call_confirm_abort",
+              "name": "run_command",
+              "arguments": { "command": "echo should-not-run", "timeout_ms": 10000 }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "如果看到这条，说明命令已经执行完成。",
+          "toolCalls": [
+            {
+              "id": "call_confirm_finish",
+              "name": "finish",
+              "arguments": { "summary": "确认中中断演示结束。" }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "trigger": ["工具中断"],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "批准后命令会执行 30 秒。请在执行期间点击停止，验证“工具执行被中断（可能已产生副作用）”的回填。",
+          "toolCalls": [
+            {
+              "id": "call_exec_abort",
+              "name": "run_command",
+              "arguments": { "command": "sleep 30", "timeout_ms": 60000 }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "命令执行结束。",
+          "toolCalls": [
+            {
+              "id": "call_exec_finish",
+              "name": "finish",
+              "arguments": { "summary": "工具中断演示结束。" }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "trigger": ["工具拒绝"],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "这条命令只做演示，请在确认弹窗中点击拒绝，验证拒绝路径。",
+          "toolCalls": [
+            {
+              "id": "call_deny_cmd",
+              "name": "run_command",
+              "arguments": { "command": "echo denied-path", "timeout_ms": 10000 }
+            }
+          ]
+        },
+        {
+          "branch": [
+            {
+              "whenToolContains": "拒绝",
+              "turns": [
+                {
+                  "role": "assistant",
+                  "content": "你选择了拒绝，已跳过该命令，继续收尾。",
+                  "toolCalls": [
+                    {
+                      "id": "call_deny_finish",
+                      "name": "finish",
+                      "arguments": {
+                        "summary": "工具拒绝验证完成：拒绝结果已回灌，模型继续执行。"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "whenToolContains": "denied-path",
+              "turns": [
+                {
+                  "role": "assistant",
+                  "content": "你选择了允许，命令已执行，继续收尾。",
+                  "toolCalls": [
+                    {
+                      "id": "call_deny_finish_approved",
+                      "name": "finish",
+                      "arguments": {
+                        "summary": "工具允许路径验证完成：命令正常执行并回灌结果。"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "default": [
+            {
+              "role": "assistant",
+              "content": "未识别到预期的确认结果，结束演示。",
+              "toolCalls": [
+                {
+                  "id": "call_deny_finish_unknown",
+                  "name": "finish",
+                  "arguments": { "summary": "工具确认演示结束：结果未命中分支条件。" }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "trigger": ["提问", "ask_user"],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "需要你做一个选择。",
+          "toolCalls": [
+            {
+              "id": "call_ask",
+              "name": "ask_user",
+              "arguments": {
+                "question": "请选择继续方式",
+                "options": [
+                  { "label": "继续演示", "description": "回答后进入收尾" },
+                  { "label": "结束", "description": "直接结束演示" }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "branch": [
+            {
+              "whenToolContains": "用户选择：继续演示",
+              "turns": [
+                {
+                  "role": "assistant",
+                  "content": "你选择了「继续演示」，收尾。",
+                  "toolCalls": [
+                    {
+                      "id": "call_ask_finish_continue",
+                      "name": "finish",
+                      "arguments": { "summary": "ask_user 交互验证完成：用户选择继续演示。" }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "whenToolContains": "用户选择：结束",
+              "turns": [
+                {
+                  "role": "assistant",
+                  "content": "你选择了「结束」，演示到此为止。",
+                  "toolCalls": [
+                    {
+                      "id": "call_ask_finish_stop",
+                      "name": "finish",
+                      "arguments": { "summary": "ask_user 交互验证完成：用户选择结束。" }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "default": [
+            {
+              "role": "assistant",
+              "content": "收到你的自由输入，按默认路径收尾。",
+              "toolCalls": [
+                {
+                  "id": "call_ask_finish_text",
+                  "name": "finish",
+                  "arguments": { "summary": "ask_user 交互验证完成：用户提交了自由输入。" }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "trigger": ["长输出", "截断"],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "执行一条会产生大量输出的命令，注意观察工具结果里的截断标记。",
+          "toolCalls": [
+            {
+              "id": "call_big_cmd",
+              "name": "run_command",
+              "arguments": { "command": "seq 1 200000", "timeout_ms": 60000 }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "命令完成。",
+          "toolCalls": [
+            {
+              "id": "call_big_finish",
+              "name": "finish",
+              "arguments": { "summary": "长输出验证完成。" }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "default": [
+    {
+      "role": "assistant",
+      "content": "可用演示话术（直接发送以下任意一条）：\n- 基础流程：文本流 + list_dir + 确认执行命令 + finish\n- 错误重试：429 → 自动重试 → 完成\n- 服务端重试：连续 502 → 退避重试 → 完成\n- 鉴权失败：401 → 不重试 → 错误提示\n- 流式中断：长文本输出，期间点停止\n- 确认中中断：确认弹窗期间点停止\n- 工具中断：批准 sleep 30 后点停止\n- 工具拒绝：拒绝命令后模型继续\n- 提问：ask_user 选项交互\n- 长输出：seq 1 200000，观察截断"
+    }
+  ]
+}

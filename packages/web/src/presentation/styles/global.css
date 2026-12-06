@@ -480,6 +480,32 @@ body {
   border-top: 1px solid #f0f0f0;
 }
 
+/* 开发态演示场景：一键发送固定话术（仅 Vite dev 渲染） */
+.chat-input-scenarios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.chat-scenario-chip {
+  border: 1px solid #d9d9d9;
+  background: #fff;
+  color: #595959;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  line-height: 20px;
+  cursor: pointer;
+  transition: border-color 0.2s, color 0.2s, background 0.2s;
+}
+
+.chat-scenario-chip:hover {
+  border-color: #12B886;
+  color: #12B886;
+  background: rgba(18, 184, 134, 0.06);
+}
+
 .chat-input-box {
   border: 1px solid #d9d9d9;
   border-radius: 8px;

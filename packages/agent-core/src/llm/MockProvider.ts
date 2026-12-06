@@ -34,11 +34,48 @@ export interface MockErrorTurn {
   hint?: string;
 }
 
+/** 单个剧本条目的产出：正常消息或错误条目 */
+export type MockTurnResult = ChatMessage | MockErrorTurn;
+
 /** 剧本条目：静态消息、错误条目，或按请求动态生成（可检查 params.messages 做有状态剧本） */
 export type MockTurn =
-  | ChatMessage
-  | MockErrorTurn
-  | ((params: ChatCompletionParams) => ChatMessage | Promise<ChatMessage>);
+  | MockTurnResult
+  | ((params: ChatCompletionParams) => MockTurnResult | Promise<MockTurnResult>);
+
+/** 分支条件：最后一条 tool 消息内容包含该子串时命中 */
+export interface MockBranchCase {
+  whenToolContains: string;
+  turns: MockTurn[];
+}
+
+/** 分支节点：按上一条工具结果选择后续剧本（仅场景配置可用） */
+export interface MockBranchTurn {
+  branch: MockBranchCase[];
+  /** 所有条件都未命中时使用 */
+  default?: MockTurn[];
+}
+
+/** 场景内条目：普通剧本或分支节点 */
+export type MockScenarioTurn = MockTurn | MockBranchTurn;
+
+/** 场景配置：按用户话术切换剧本（dev / e2e 用） */
+export interface MockScenario {
+  /** 触发话术：最后一条 user 消息包含任一子串即命中 */
+  trigger: string | string[];
+  /** 命中后依次消耗的剧本条目；遇到分支节点时按上一条工具结果展开 */
+  turns: MockScenarioTurn[];
+}
+
+/** 场景化剧本文件：`{ scenarios: [...], default?: [...] }` */
+export interface MockScriptConfig {
+  /** 文本/参数增量切分粒度（字符），默认 4 */
+  chunkSize?: number;
+  /** 每块之间的延迟（ms），默认 0 */
+  delay?: number;
+  scenarios: MockScenario[];
+  /** 未命中任何场景时使用的剧本 */
+  default?: MockTurn[];
+}
 
 export interface MockProviderOptions {
   /** 文本/参数增量切分粒度（字符），默认 4 */
@@ -137,16 +174,12 @@ export class MockProvider extends LLMProvider {
   ): Promise<{ message: ChatMessage } | { error: LLMErrorData }> {
     if (typeof turn === 'function') {
       try {
-        return { message: await turn(params) };
+        return toTurnResult(await turn(params));
       } catch (err) {
         return { error: { message: `Mock 剧本执行失败: ${(err as Error).message}` } };
       }
     }
-    if (isErrorTurn(turn)) {
-      const { error, ...rest } = turn;
-      return { error: { message: error, ...rest } };
-    }
-    return { message: turn };
+    return toTurnResult(turn);
   }
 
   /**
@@ -237,25 +270,223 @@ function loadEnvMock(): MockProvider | null {
 function loadScriptFile(path: string): MockProvider {
   try {
     const data: unknown = JSON.parse(readFileSync(path, 'utf-8'));
-    if (!Array.isArray(data)) {
-      throw new Error('剧本必须是 ChatMessage 数组');
+    if (Array.isArray(data)) {
+      return new MockProvider(data.map((item, i) => toTurn(item, `第 ${i + 1} 条`)));
     }
-    const script: MockTurn[] = data.map((item, i) => {
-      const msg = item as ChatMessage;
-      if (typeof msg?.role !== 'string' || typeof msg?.content !== 'string') {
-        throw new Error(`剧本第 ${i + 1} 条缺少 role/content 字段`);
-      }
-      return msg;
-    });
-    return new MockProvider(script);
+    if (isScriptConfig(data)) {
+      const config = parseScriptConfig(data);
+      return new MockProvider([createScenarioRouter(config)], {
+        chunkSize: config.chunkSize,
+        delay: config.delay,
+        // 路由函数自身管理场景游标；外层剧本只有一条，用 loop 让它每次请求都被调用
+        onExhausted: 'loop',
+      });
+    }
+    throw new Error('剧本必须是 ChatMessage 数组或含 scenarios 的场景配置对象');
   } catch (err) {
     return MockProvider.broken(`Mock 剧本加载失败（${MOCK_SCRIPT_ENV}=${path}）: ${(err as Error).message}`);
   }
 }
 
+/** 单条剧本校验：错误条目或带 role/content 的消息 */
+function toTurn(item: unknown, label: string): MockTurn {
+  if (!item || typeof item !== 'object') {
+    throw new Error(`剧本${label}不是对象`);
+  }
+  if (isErrorTurn(item)) {
+    if (typeof item.error !== 'string') {
+      throw new Error(`剧本${label}的 error 必须是字符串`);
+    }
+    return {
+      error: item.error,
+      ...(item.kind ? { kind: item.kind } : {}),
+      ...(item.retryable !== undefined ? { retryable: item.retryable } : {}),
+      ...(item.hint ? { hint: item.hint } : {}),
+    };
+  }
+  const msg = item as ChatMessage;
+  if (typeof msg.role !== 'string' || typeof msg.content !== 'string') {
+    throw new Error(`剧本${label}缺少 role/content 或 error 字段`);
+  }
+  return msg;
+}
+
+/** 场景条目校验：分支节点或普通剧本 */
+function toScenarioTurn(item: unknown, label: string): MockScenarioTurn {
+  if (isBranchTurn(item)) {
+    if (item.branch.length === 0) {
+      throw new Error(`${label}的 branch 不能为空`);
+    }
+    const branch = item.branch.map((branchCase, i) => {
+      if (
+        !branchCase ||
+        typeof branchCase.whenToolContains !== 'string' ||
+        branchCase.whenToolContains === ''
+      ) {
+        throw new Error(`${label}分支第 ${i + 1} 条缺少 whenToolContains`);
+      }
+      if (!Array.isArray(branchCase.turns) || branchCase.turns.length === 0) {
+        throw new Error(`${label}分支第 ${i + 1} 条缺少 turns`);
+      }
+      return {
+        whenToolContains: branchCase.whenToolContains,
+        turns: branchCase.turns.map((turn, j) =>
+          toTurn(turn, `${label}分支 ${i + 1} 第 ${j + 1} 条`),
+        ),
+      };
+    });
+    const fallback = item.default?.map((turn, i) =>
+      toTurn(turn, `${label}默认 第 ${i + 1} 条`),
+    );
+    return { branch, ...(fallback ? { default: fallback } : {}) };
+  }
+  return toTurn(item, label);
+}
+
+/** 分支节点判定 */
+function isBranchTurn(turn: unknown): turn is MockBranchTurn {
+  return !!turn && typeof turn === 'object' && Array.isArray((turn as MockBranchTurn).branch);
+}
+
+/** 按最后一条 tool 消息内容选择分支 */
+function pickBranch(turn: MockBranchTurn, messages: ChatMessage[]): MockTurn[] {
+  const lastTool = findLastToolMessage(messages);
+  const text = lastTool?.content ?? '';
+  for (const branchCase of turn.branch) {
+    if (text.includes(branchCase.whenToolContains)) {
+      return branchCase.turns;
+    }
+  }
+  return (
+    turn.default ?? [
+      { error: 'Mock 分支未命中且没有 default', kind: 'bad_request', retryable: false },
+    ]
+  );
+}
+
+function findLastToolMessage(messages: ChatMessage[]): ChatMessage | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'tool') return messages[i];
+  }
+  return undefined;
+}
+
+/** 场景配置形状判定 */
+function isScriptConfig(data: unknown): data is MockScriptConfig {
+  return (
+    !!data &&
+    typeof data === 'object' &&
+    !Array.isArray(data) &&
+    Array.isArray((data as MockScriptConfig).scenarios)
+  );
+}
+
+/** 场景配置校验与规整 */
+function parseScriptConfig(data: MockScriptConfig): MockScriptConfig {
+  if (data.scenarios.length === 0) {
+    throw new Error('场景配置 scenarios 不能为空');
+  }
+  const scenarios = data.scenarios.map((scenario, i) => {
+    if (typeof scenario?.trigger !== 'string' && !Array.isArray(scenario?.trigger)) {
+      throw new Error(`场景第 ${i + 1} 条缺少 trigger`);
+    }
+    if (!Array.isArray(scenario.turns) || scenario.turns.length === 0) {
+      throw new Error(`场景第 ${i + 1} 条缺少 turns`);
+    }
+    return {
+      trigger: scenario.trigger,
+      turns: scenario.turns.map((turn, j) =>
+        toScenarioTurn(turn, `场景 ${i + 1} 第 ${j + 1} 条`),
+      ),
+    };
+  });
+  const fallback = data.default?.map((turn, i) => toTurn(turn, `default 第 ${i + 1} 条`));
+  return { ...data, scenarios, ...(fallback ? { default: fallback } : {}) };
+}
+
+/**
+ * 场景路由：按最后一条 user 消息命中场景，并按「场景 + 该消息位置」重置游标。
+ *
+ * 同一次 Run 内 tool 结果追加在其后，最后一条 user 的位置不变，游标持续推进；
+ * 用户发新消息时位置变化，游标归零（同一话术重复发送也会重新开始）。
+ */
+function createScenarioRouter(
+  config: MockScriptConfig,
+): (params: ChatCompletionParams) => MockTurnResult | Promise<MockTurnResult> {
+  let activeKey: string | null = null;
+  let activeUserIndex = -1;
+  let activeTurns: MockScenarioTurn[] = [];
+  let cursor = 0;
+
+  return (params) => {
+    const { content, index } = findLastUserMessage(params.messages);
+    const matched = matchScenario(content, config);
+    if (matched.key !== activeKey || index !== activeUserIndex) {
+      activeKey = matched.key;
+      activeUserIndex = index;
+      cursor = 0;
+      // 拷贝一份，分支展开时插入到游标后，不污染场景配置
+      activeTurns = [...matched.turns];
+    }
+    for (;;) {
+      if (cursor >= activeTurns.length) {
+        return {
+          error: `Mock 场景「${matched.key}」剧本已耗尽`,
+          kind: 'bad_request',
+          retryable: false,
+        };
+      }
+      const turn = activeTurns[cursor++];
+      if (isBranchTurn(turn)) {
+        activeTurns.splice(cursor, 0, ...pickBranch(turn, params.messages));
+        continue;
+      }
+      return typeof turn === 'function' ? turn(params) : turn;
+    }
+  };
+}
+
+function findLastUserMessage(messages: ChatMessage[]): { content: string; index: number } {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') {
+      return { content: messages[i].content ?? '', index: i };
+    }
+  }
+  return { content: '', index: -1 };
+}
+
+function matchScenario(
+  content: string,
+  config: MockScriptConfig,
+): { key: string; turns: MockScenarioTurn[] } {
+  for (const scenario of config.scenarios) {
+    const triggers = Array.isArray(scenario.trigger) ? scenario.trigger : [scenario.trigger];
+    if (triggers.some((trigger) => content.includes(trigger))) {
+      return { key: triggers.join('|'), turns: scenario.turns };
+    }
+  }
+  return { key: 'default', turns: config.default ?? [] };
+}
+
+/** 条目产出归一：错误条目转为 LLMErrorData，正常消息原样返回 */
+function toTurnResult(
+  turn: MockTurnResult,
+): { message: ChatMessage } | { error: LLMErrorData } {
+  if (isErrorTurn(turn)) {
+    const { error, ...rest } = turn;
+    return { error: { message: error, ...rest } };
+  }
+  return { message: turn };
+}
+
 /** 剧本错误条目判定（ChatMessage 没有 error 字段） */
-function isErrorTurn(turn: ChatMessage | MockErrorTurn): turn is MockErrorTurn {
-  return typeof (turn as MockErrorTurn).error === 'string' && !('role' in turn);
+function isErrorTurn(turn: unknown): turn is MockErrorTurn {
+  return (
+    !!turn &&
+    typeof turn === 'object' &&
+    typeof (turn as MockErrorTurn).error === 'string' &&
+    !('role' in turn)
+  );
 }
 
 /** 按 Unicode 码点切分字符串（不截断多字节字符） */
