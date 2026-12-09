@@ -103,7 +103,7 @@ describe('中断三分类', () => {
     expect(toolMessage?.content).toContain('任务已中断，工具未执行');
   });
 
-  it('执行中：与 abort 竞速，回流带副作用提示的中断结果', async () => {
+  it('执行中：工具自行收口，回流 interrupted 结果', async () => {
     const agent = makeAgent({ onConfirm: async () => true });
     inject(
       agent,
@@ -140,10 +140,11 @@ describe('中断三分类', () => {
       .map((event) => event.data.result);
     expect(toolResults).toHaveLength(1);
     expect(toolResults[0]).toMatchObject({ interrupted: true });
-    expect(toolResults[0].error).toContain('执行被中断');
-    expect(toolResults[0].error).toContain('副作用');
+    // run_command 为 abortMode=self：由工具自身给出中断文案，不再套用通用「可能已产生副作用」提示
+    expect(toolResults[0].error).toContain('中断');
+    expect(toolResults[0].success).toBe(false);
 
     const toolMessage = agent.getHistory().find((message) => message.role === 'tool');
-    expect(toolMessage?.content).toContain('执行被中断');
+    expect(toolMessage?.content).toContain('中断');
   });
 });

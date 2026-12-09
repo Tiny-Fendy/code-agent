@@ -85,7 +85,7 @@ export class RunCommandTool extends BaseTool<typeof runCommandParams> {
   readOnly = false;
   destructive = true;
   network = false;
-  abortMode: 'race' | 'self' = 'race';
+  abortMode: 'race' | 'self' = 'self';
   maxResultSizeChars = 10_000;
   truncate: 'head' | 'tail' = 'tail';
 

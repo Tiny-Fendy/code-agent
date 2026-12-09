@@ -27,6 +27,13 @@ describe('RunCommandTool', () => {
     expect(ok.content).toContain('退出码: 0');
   });
 
+  it('元数据：destructive、自行收口中断', () => {
+    expect(tool.destructive).toBe(true);
+    expect(tool.abortMode).toBe('self');
+    expect(tool.truncate).toBe('tail');
+    expect(tool.maxResultSizeChars).toBe(10_000);
+  });
+
   it('非零退出码作为观察结果返回（非 error）', async () => {
     const nonzero = await exec({ command: 'exit 3' });
     expect(nonzero.success).toBe(true);

@@ -83,6 +83,13 @@ describe('WebFetchTool 元数据', () => {
     expect(Object.keys(tool.parameters.properties)).toEqual(['url', 'format', 'timeout_ms']);
   });
 
+  it('只读、出网，中断由工具自行收口', () => {
+    expect(tool.readOnly).toBe(true);
+    expect(tool.destructive).toBe(false);
+    expect(tool.network).toBe(true);
+    expect(tool.abortMode).toBe('self');
+  });
+
   it('toDefinition 输出可直接交给 LLM', () => {
     const def = tool.toDefinition();
     expect(def.name).toBe('web_fetch');
@@ -329,6 +336,71 @@ describe('失败路径', () => {
     expect(result.success).toBe(false);
     expect(result.error).toContain('[timeout]');
     expect(result.error).toContain('10ms');
+  });
+});
+
+describe('取消（abortMode=self）', () => {
+  it('进入前已中断：不发请求，直接返回 interrupted', async () => {
+    const mock = stubFetch(async () => res({ body: 'ok' }));
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await tool.execute(
+      { url: 'https://a.test' },
+      { ...ctx, signal: controller.signal },
+    );
+    expect(mock).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
+    expect(result.interrupted).toBe(true);
+    expect(result.error).toContain('中断');
+  });
+
+  it('请求中中断：signal 后快速返回 interrupted', async () => {
+    stubFetch(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          const signal = init.signal as AbortSignal;
+          signal.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        }),
+    );
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 50);
+    const started = Date.now();
+    try {
+      const result = await tool.execute(
+        { url: 'https://a.test' },
+        { ...ctx, signal: controller.signal },
+      );
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(result.success).toBe(false);
+      expect(result.interrupted).toBe(true);
+      expect(result.error).toContain('中断');
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  it('底层 fetch 不响应 abort 时仍快速返回', async () => {
+    // 永不 settle：验证工具自身用 race 兜底，不依赖底层实现配合
+    stubFetch(() => new Promise<Response>(() => {}));
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 50);
+    const started = Date.now();
+    try {
+      const result = await tool.execute(
+        { url: 'https://a.test' },
+        { ...ctx, signal: controller.signal },
+      );
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(result.success).toBe(false);
+      expect(result.interrupted).toBe(true);
+    } finally {
+      clearTimeout(timer);
+    }
   });
 });
 

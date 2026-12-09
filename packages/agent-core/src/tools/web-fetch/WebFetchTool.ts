@@ -23,6 +23,7 @@
 import TurndownService from 'turndown';
 import Type from 'typebox';
 import { BaseTool } from '../base.js';
+import { ABORTED, raceAbort } from '../support/abort.js';
 import type { ToolResult, ToolContext, Logger } from '../../types.js';
 
 /** URL 长度上限（对齐 Claude Code 的约 2k 限制） */
@@ -86,7 +87,7 @@ export class WebFetchTool extends BaseTool<typeof webFetchParams> {
   readOnly = true;
   destructive = false;
   network = true;
-  abortMode: 'race' | 'self' = 'race';
+  abortMode: 'race' | 'self' = 'self';
   maxResultSizeChars = 100_000;
   truncate: 'head' | 'tail' = 'head';
 
@@ -123,43 +124,80 @@ export class WebFetchTool extends BaseTool<typeof webFetchParams> {
 
     logger?.info('web_fetch 请求', { host: url.host, format, timeoutMs });
 
+    // 进入前已中断（确认通过到执行之间的竞态窗口）：不发起请求
+    const signal = context.signal;
+    if (signal?.aborted) {
+      return this.interruptedResult('请求被中断（未发起）');
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    // 外部取消 → 中止底层 HTTP 请求，释放连接与带宽
+    const onAbort = () => controller.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
     const startAt = Date.now();
 
     try {
-      let response: Response;
-      try {
-        response = await fetch(url.toString(), {
-          method: 'GET',
-          headers: { 'user-agent': USER_AGENT, accept: ACCEPT_HEADER },
-          redirect: 'follow',
-          signal: controller.signal,
-        });
-      } catch (err) {
-        return this.requestError(err, controller, timeoutMs, url.host, startAt, logger);
+      // 与外部取消竞速：即使底层实现不响应 abort，也保证快速返回 interrupted
+      const outcome = await raceAbort(
+        this.performFetch(url, format, timeoutMs, controller, startAt, logger, signal),
+        signal,
+      );
+      if (outcome === ABORTED) {
+        logger?.warn('web_fetch 中断', { host: url.host, durationMs: Date.now() - startAt });
+        return this.interruptedResult('请求被中断');
       }
-
-      let received: { bytes: Uint8Array; total: number; truncated: boolean };
-      try {
-        received = await this.readBody(response);
-      } catch (err) {
-        return this.requestError(err, controller, timeoutMs, url.host, startAt, logger);
-      }
-
-      const content = this.formatResponse(response, format, received);
-      logger?.info('web_fetch 响应', {
-        status: response.status,
-        bytes: received.total,
-        durationMs: Date.now() - startAt,
-        truncated: received.truncated || content.truncated,
-        redirected: response.redirected,
-      });
-
-      return this.success(content.text);
+      return outcome;
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
     }
+  }
+
+  /** 实际的 HTTP 抓取与内容转换 */
+  private async performFetch(
+    url: URL,
+    format: OutputFormat,
+    timeoutMs: number,
+    controller: AbortController,
+    startAt: number,
+    logger?: Logger,
+    signal?: AbortSignal,
+  ): Promise<ToolResult> {
+    let response: Response;
+    try {
+      response = await fetch(url.toString(), {
+        method: 'GET',
+        headers: { 'user-agent': USER_AGENT, accept: ACCEPT_HEADER },
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+    } catch (err) {
+      return this.requestError(err, controller, timeoutMs, url.host, startAt, logger, signal);
+    }
+
+    let received: { bytes: Uint8Array; total: number; truncated: boolean };
+    try {
+      received = await this.readBody(response);
+    } catch (err) {
+      return this.requestError(err, controller, timeoutMs, url.host, startAt, logger, signal);
+    }
+
+    const content = this.formatResponse(response, format, received);
+    logger?.info('web_fetch 响应', {
+      status: response.status,
+      bytes: received.total,
+      durationMs: Date.now() - startAt,
+      truncated: received.truncated || content.truncated,
+      redirected: response.redirected,
+    });
+
+    return this.success(content.text);
+  }
+
+  /** 中断结果：与普通失败区分，宿主据此提示「可能已产生副作用」 */
+  private interruptedResult(error: string): ToolResult {
+    return { success: false, content: '', error, interrupted: true };
   }
 
   /**
@@ -311,7 +349,7 @@ export class WebFetchTool extends BaseTool<typeof webFetchParams> {
     return mime.endsWith('+json') || mime.endsWith('+xml');
   }
 
-  /** 统一处理「没拿到响应」的两类失败：超时与网络错误 */
+  /** 统一处理「没拿到响应」的三类失败：用户中断、超时与网络错误 */
   private requestError(
     err: unknown,
     controller: AbortController,
@@ -319,8 +357,14 @@ export class WebFetchTool extends BaseTool<typeof webFetchParams> {
     host: string,
     startAt: number,
     logger?: Logger,
+    signal?: AbortSignal,
   ): ToolResult {
     const durationMs = Date.now() - startAt;
+
+    if (signal?.aborted) {
+      logger?.warn('web_fetch 中断', { host, durationMs });
+      return this.interruptedResult('请求被中断');
+    }
 
     if (controller.signal.aborted) {
       logger?.warn('web_fetch 超时', { host, timeoutMs, durationMs });

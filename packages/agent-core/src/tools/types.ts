@@ -47,8 +47,8 @@ export interface ToolContext {
   /**
    * 本次 Agent 运行的取消信号（由 Agent 每个 run 注入）
    *
-   * 工具在可阻塞点（如等待用户输入的 ask_user）应监听它做协作式中断；
-   * 运行中的长任务（子进程、出网请求）暂不强制响应，属后续「长任务取消」议题。
+   * 工具在可阻塞点（等待用户输入、子进程、出网请求）应监听它做协作式中断，
+   * 并在快速返回时把结果的 `interrupted` 置为 true。
    */
   signal?: AbortSignal;
 }

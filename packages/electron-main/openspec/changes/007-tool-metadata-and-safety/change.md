@@ -67,8 +67,8 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 | `search_by_regex` | ✓ | | | | race | 100K / head |
 | `write_file` | | | | ✓ | race | 100K / head |
 | `edit_file` | | | | ✓ | race | 100K / head |
-| `run_command` | | ✓ | | ✓ | self（步骤 3 切换） | 10K / tail |
-| `web_fetch` | ✓ | | ✓ | ✓ | self（步骤 3 切换） | 100K / head |
+| `run_command` | | ✓ | | ✓ | self | 10K / tail |
+| `web_fetch` | ✓ | | ✓ | ✓ | self | 100K / head |
 | `ask_user` | ✓ | | | | self | 100K / head |
 | `finish` | ✓ | | | | race | 100K / head |
 
@@ -78,7 +78,7 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 - [x] 5.2 声明：9 个内置工具补齐字段；新增元数据契约测试与 `toDefinition()` 断言
 - [x] 5.3 消费：`ToolManager.clampResult` 改读 `truncate`；`ToolOrchestrator` 改读 `abortMode`
 - [x] 5.4 `run_command`：黑名单、env 白名单、`detached` + 进程组 kill、尾部 10K、落盘试点
-- [ ] 5.5 切换 `run_command` / `web_fetch` 为 `self`，补"信号后快速返回"契约测试
+- [x] 5.5 切换 `run_command` / `web_fetch` 为 `self`，补"信号后快速返回"契约测试
 - [ ] 5.6 PathGuard：`.git` / `.agent/` 写保护，补拒绝用例
 - [ ] 5.7 白名单生成器 + `ToolManager` 过滤接口，补 plan 集合断言
 - [ ] 5.8 `normalizeDanglingToolCalls` + 事件 `{step, attempt}` 坐标
@@ -129,3 +129,16 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 - 验证：agent-core 29 个文件 / 295 个用例通过；`build:agent` 通过。
 - 偏差：落盘清理由"会话关闭清理"改为"每次落盘后保留最近 50 个、并删除超过 7 天"；
   会话层尚无关闭钩子，写在工具内更自洽。`abortMode` 仍为 `race`，5.5 再切 `self`。
+
+### 5.5（2026-12-09）
+
+- `WebFetchTool` 接入 `context.signal`：外部取消时同步 `controller.abort()` 中止 HTTP 请求，
+  并用 `raceAbort` 兜底（底层实现不响应 abort 也能快速返回）；进入前已中断则不发请求。
+  中断结果统一为 `{ success:false, interrupted:true, error:'请求被中断…' }`，
+  `requestError` 先判外部中断、再判超时，避免把取消误报成 `[timeout]`。
+- `run_command` / `web_fetch` 的 `abortMode` 由 `race` 切为 `self`；两者均已具备
+  进程组终止 / HTTP 中止 + 快速返回的自我收口能力。
+- 新增用例：`web_fetch` 进入前中断、请求中中断、底层不响应 abort 三种快速返回场景，
+  以及两工具的元数据断言（`abortMode='self'`）。
+- 验证：受影响 4 个测试文件 58 个用例通过。
+- 偏差：无。
