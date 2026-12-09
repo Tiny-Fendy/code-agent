@@ -10,6 +10,8 @@
 import type { Tool } from './base.js';
 import type { ToolDefinition, ToolResult, ToolContext, Logger } from '../types.js';
 import { NullLogger } from '../logging/NullLogger.js';
+import { generateToolWhitelist } from './toolProfiles.js';
+import type { ToolMode } from './toolProfiles.js';
 import {
   ListDirTool,
   ReadFileTool,
@@ -27,6 +29,8 @@ const TOOL_RESULT_MAX_CHARS = 100_000;
 
 export class ToolManager {
   private tools = new Map<string, Tool>();
+  /** 模型可见/可执行的白名单；null 表示不限制 */
+  private whitelist: Set<string> | null = null;
   private readonly logger: Logger;
 
   constructor(projectPath: string, logger: Logger = new NullLogger()) {
@@ -61,19 +65,40 @@ export class ToolManager {
     }
   }
 
-  /** 获取所有工具的 schema 列表（传给 LLM） */
+  /** 获取所有工具的 schema 列表（传给 LLM）；白名单外工具不出现 */
   getDefinitions(): ToolDefinition[] {
-    return Array.from(this.tools.values()).map(tool => tool.toDefinition());
+    return Array.from(this.tools.values())
+      .filter((tool) => this.isToolAllowed(tool.name))
+      .map(tool => tool.toDefinition());
   }
 
-  /** 查找工具 */
+  /** 查找工具（不受白名单限制，供内核读取元数据） */
   get(name: string): Tool | undefined {
     return this.tools.get(name);
   }
 
-  /** 获取所有工具名 */
+  /** 获取当前可见的工具名 */
   getToolNames(): string[] {
-    return Array.from(this.tools.keys());
+    return Array.from(this.tools.keys()).filter((name) => this.isToolAllowed(name));
+  }
+
+  /** 生成指定模式的工具白名单（只生成，不应用） */
+  getWhitelist(mode: ToolMode): string[] {
+    return generateToolWhitelist(Array.from(this.tools.values()), mode);
+  }
+
+  /**
+   * 设置模型可见 / 可执行的工具白名单；传 null 取消限制
+   *
+   * 过滤同时作用于 getDefinitions()（模型不可见）与 execute()（防绕过）。
+   */
+  setToolWhitelist(names: Iterable<string> | null): void {
+    this.whitelist = names === null ? null : new Set(names);
+  }
+
+  /** 当前白名单是否允许该工具 */
+  isToolAllowed(name: string): boolean {
+    return this.whitelist === null || this.whitelist.has(name);
   }
 
   /**
@@ -89,12 +114,12 @@ export class ToolManager {
   ): Promise<ToolResult> {
     const tool = this.tools.get(toolName);
 
-    if (!tool) {
+    if (!tool || !this.isToolAllowed(toolName)) {
       this.logger.warn('工具未找到', { tool: toolName });
       return {
         success: false,
         content: '',
-        error: `工具 "${toolName}" 不存在，可用工具: ${this.getToolNames().join(', ')}`,
+        error: `工具 "${toolName}" 不存在或当前模式不可用，可用工具: ${this.getToolNames().join(', ')}`,
       };
     }
 
@@ -138,9 +163,9 @@ export class ToolManager {
     return { ...result, content: truncated };
   }
 
-  /** 检查工具是否需要用户确认 */
+  /** 检查工具是否需要用户确认；白名单外工具直接拒绝，无需确认 */
   requiresConfirmation(toolName: string): boolean {
     const tool = this.tools.get(toolName);
-    return tool?.requiresConfirmation ?? false;
+    return tool !== undefined && this.isToolAllowed(toolName) && tool.requiresConfirmation;
   }
 }

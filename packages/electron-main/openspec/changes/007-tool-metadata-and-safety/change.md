@@ -40,6 +40,7 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 | D-5.5 | `abortMode` 分两步：本期先只在 `ask_user` 用 `self`；`run_command` / `web_fetch` 在完成取消处理后同批切换 | 工具未实现取消清理前标 `self` 会让 abort 挂起 |
 | D-5.6 | `normalizeDanglingToolCalls` 只规范化**请求副本**，不改写存储历史 | 历史仍保留真实发生的内容；补齐属请求合法性兜底 |
 | D-5.7 | `.git` 读写皆禁；`.agent/` 读放行、写拒绝；受保护判定同时作用于符号链接的真实路径 | `.agent/` 是工具维护的状态，模型需要读配置但不能自我改写；按真实路径判定防止链接绕过 |
+| D-5.8 | 白名单由元数据生成：`plan` = `readOnly` 工具，`build` = 全部；不硬编码工具名清单 | 新增内置工具时白名单自动跟随元数据，避免两处清单漂移 |
 
 ## 3. 元数据契约
 
@@ -81,7 +82,7 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 - [x] 5.4 `run_command`：黑名单、env 白名单、`detached` + 进程组 kill、尾部 10K、落盘试点
 - [x] 5.5 切换 `run_command` / `web_fetch` 为 `self`，补"信号后快速返回"契约测试
 - [x] 5.6 PathGuard：`.git` / `.agent/` 写保护，补拒绝用例
-- [ ] 5.7 白名单生成器 + `ToolManager` 过滤接口，补 plan 集合断言
+- [x] 5.7 白名单生成器 + `ToolManager` 过滤接口，补 plan 集合断言
 - [ ] 5.8 `normalizeDanglingToolCalls` + 事件 `{step, attempt}` 坐标
 - [ ] 5.9 早到确认键收窄为 `sessionId:runId:toolCallId`，Run 结束/abort/切换清理
 - [ ] 5.10 同步 mock 剧本与演示按钮；更新 `tool-system.md` / `agent-engine.md`；`pnpm check`
@@ -155,3 +156,16 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
   以及 `write_file` / `edit_file` 的集成拒绝用例。
 - 验证：受影响 6 个测试文件 36 个用例通过。
 - 偏差：`run_command` 内执行的 Shell 写入不受 PathGuard 约束（无法静态解析命令），仍由确认弹窗兜底。
+
+### 5.7（2026-12-09）
+
+- 新增 `tools/toolProfiles.ts`：`generateToolWhitelist(tools, mode)` 纯函数，
+  `plan` 取 `readOnly` 工具、`build` 取全部，不硬编码工具名；`ToolMode` 一并导出。
+- `ToolManager` 新增 `getWhitelist(mode)` / `setToolWhitelist(names | null)` / `isToolAllowed(name)`：
+  过滤同时作用于 `getDefinitions()` 与 `execute()`（防绕过），`requiresConfirmation` 对白名单外工具返回 false；
+  `get()` 不设限，供内核读取元数据。不接 UI、不引入模式开关。
+- plan 集合（6 个）：`ask_user / finish / list_dir / read_file / search_by_regex / web_fetch`；
+  排除 `write_file / edit_file / run_command`。
+- 新增用例：plan/build 名单断言、应用 plan 后定义不可见、执行被拒、确认跳过、`null` 恢复全量。
+- 验证：`ToolManager` / `ToolOrchestrator` / `AgentRun` 共 38 个用例通过。
+- 偏差：无。

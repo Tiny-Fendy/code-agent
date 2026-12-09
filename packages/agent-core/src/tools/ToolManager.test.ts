@@ -163,4 +163,69 @@ describe('ToolManager', () => {
     expect(result.content.endsWith('EXIT_CODE=0')).toBe(true);
     expect(result.content).toContain('已截断');
   });
+
+  describe('工具白名单', () => {
+    const PLAN_TOOLS = [
+      'ask_user',
+      'finish',
+      'list_dir',
+      'read_file',
+      'search_by_regex',
+      'web_fetch',
+    ];
+
+    it('plan 白名单只含只读工具，排除写工具与 run_command', () => {
+      const manager = new ToolManager(sandbox);
+      const plan = manager.getWhitelist('plan').sort();
+      expect(plan).toEqual(PLAN_TOOLS);
+      expect(plan).not.toContain('write_file');
+      expect(plan).not.toContain('edit_file');
+      expect(plan).not.toContain('run_command');
+    });
+
+    it('build 白名单为全部内置工具', () => {
+      const manager = new ToolManager(sandbox);
+      const build = manager.getWhitelist('build').sort();
+      expect(build).toHaveLength(9);
+      expect(build).toEqual(
+        [
+          ...PLAN_TOOLS,
+          'edit_file',
+          'run_command',
+          'write_file',
+        ].sort(),
+      );
+    });
+
+    it('应用 plan 白名单后：定义不可见、执行被拒、确认跳过', async () => {
+      const manager = new ToolManager(sandbox);
+      manager.setToolWhitelist(manager.getWhitelist('plan'));
+
+      const names = manager.getDefinitions().map((def) => def.name);
+      expect(names).toHaveLength(PLAN_TOOLS.length);
+      expect(names).not.toContain('write_file');
+      expect(manager.getToolNames()).not.toContain('edit_file');
+      expect(manager.isToolAllowed('read_file')).toBe(true);
+      expect(manager.isToolAllowed('write_file')).toBe(false);
+
+      // 白名单外工具直接拒绝，不再走确认
+      expect(manager.requiresConfirmation('write_file')).toBe(false);
+      const denied = await manager.execute(
+        'write_file',
+        { file_path: 'a.txt', content: 'x' },
+        ctx,
+      );
+      expect(denied.success).toBe(false);
+      expect(denied.error).toContain('不可用');
+    });
+
+    it('setToolWhitelist(null) 取消限制', () => {
+      const manager = new ToolManager(sandbox);
+      manager.setToolWhitelist(['read_file']);
+      expect(manager.getDefinitions()).toHaveLength(1);
+
+      manager.setToolWhitelist(null);
+      expect(manager.getDefinitions()).toHaveLength(9);
+    });
+  });
 });

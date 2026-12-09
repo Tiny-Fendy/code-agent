@@ -53,7 +53,9 @@ export type {
 // 工具系统
 export { ToolManager } from './tools/ToolManager.js';
 export { BaseTool } from './tools/base.js';
+export { generateToolWhitelist } from './tools/toolProfiles.js';
 export type { Tool } from './tools/base.js';
+export type { ToolMode } from './tools/toolProfiles.js';
 
 // 文件工具
 export {
