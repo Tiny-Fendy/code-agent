@@ -17,6 +17,7 @@ export type PathGuardErrorCode =
   | 'path_invalid'
   | 'path_out_of_root'
   | 'path_git_denied'
+  | 'path_agent_denied'
   | 'path_symlink_escape';
 
 /** 内核错误码全集（contracts 的 ErrorCode 以此为上游） */

@@ -61,7 +61,7 @@ export class EditFileTool extends BaseTool<typeof editFileParams> {
     // 校验路径
     let absPath: string;
     try {
-      absPath = await this.pathGuard.resolveAndValidate(filePath);
+      absPath = await this.pathGuard.resolveAndValidate(filePath, { write: true });
     } catch (err) {
       return this.error((err as PathGuardError).message);
     }

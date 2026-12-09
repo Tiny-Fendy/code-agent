@@ -5,7 +5,8 @@
  * - write_file：全新写入或整文件覆盖（requiresConfirmation=true，覆盖会丢数据，必须用户确认）
  * - edit_file：局部搜索替换，保留文件其余内容不变
  *
- * 安全设计：自动创建父目录（mkdir -p），但仍需 PathGuard 校验不逃逸出项目。
+ * 安全设计：自动创建父目录（mkdir -p），但仍需 PathGuard 校验不逃逸出项目，
+ * 且不得写入 `.agent/`（工具维护的状态目录）。
  */
 
 import Type from 'typebox';
@@ -53,7 +54,7 @@ export class WriteFileTool extends BaseTool<typeof writeFileParams> {
     // 校验路径
     let absPath: string;
     try {
-      absPath = await this.pathGuard.resolveAndValidate(filePath);
+      absPath = await this.pathGuard.resolveAndValidate(filePath, { write: true });
     } catch (err) {
       return this.error((err as PathGuardError).message);
     }

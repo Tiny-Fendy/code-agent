@@ -39,6 +39,7 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 | D-5.4 | 落盘文件 `0600`、会话关闭清理、默认不记录工具参数到日志 | 输出可能含密钥，先限制暴露面 |
 | D-5.5 | `abortMode` 分两步：本期先只在 `ask_user` 用 `self`；`run_command` / `web_fetch` 在完成取消处理后同批切换 | 工具未实现取消清理前标 `self` 会让 abort 挂起 |
 | D-5.6 | `normalizeDanglingToolCalls` 只规范化**请求副本**，不改写存储历史 | 历史仍保留真实发生的内容；补齐属请求合法性兜底 |
+| D-5.7 | `.git` 读写皆禁；`.agent/` 读放行、写拒绝；受保护判定同时作用于符号链接的真实路径 | `.agent/` 是工具维护的状态，模型需要读配置但不能自我改写；按真实路径判定防止链接绕过 |
 
 ## 3. 元数据契约
 
@@ -79,7 +80,7 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 - [x] 5.3 消费：`ToolManager.clampResult` 改读 `truncate`；`ToolOrchestrator` 改读 `abortMode`
 - [x] 5.4 `run_command`：黑名单、env 白名单、`detached` + 进程组 kill、尾部 10K、落盘试点
 - [x] 5.5 切换 `run_command` / `web_fetch` 为 `self`，补"信号后快速返回"契约测试
-- [ ] 5.6 PathGuard：`.git` / `.agent/` 写保护，补拒绝用例
+- [x] 5.6 PathGuard：`.git` / `.agent/` 写保护，补拒绝用例
 - [ ] 5.7 白名单生成器 + `ToolManager` 过滤接口，补 plan 集合断言
 - [ ] 5.8 `normalizeDanglingToolCalls` + 事件 `{step, attempt}` 坐标
 - [ ] 5.9 早到确认键收窄为 `sessionId:runId:toolCallId`，Run 结束/abort/切换清理
@@ -142,3 +143,15 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
   以及两工具的元数据断言（`abortMode='self'`）。
 - 验证：受影响 4 个测试文件 58 个用例通过。
 - 偏差：无。
+
+### 5.6（2026-12-09）
+
+- `PathGuard.resolveAndValidate` 新增 `{ write?: boolean }` 选项：`.git` 保持读写皆禁，
+  `.agent/` 仅拒绝写入（错误码 `path_agent_denied`）；保护判定同时作用于符号链接解析后的真实路径，
+  防止经链接绕过。
+- 修正 ENOENT 分支：父目录校验抛出的 `PathGuardError`（越界/受保护）不再被内部 catch 吞掉。
+- `write_file` / `edit_file` 以 `{ write: true }` 调用；读类工具与 `run_command` 的 cwd 保持默认读语义。
+- 新增用例：`.agent` 读放行、写拒绝、深层新建拒绝、链接指向 `.agent` 写入拒绝、错误码断言，
+  以及 `write_file` / `edit_file` 的集成拒绝用例。
+- 验证：受影响 6 个测试文件 36 个用例通过。
+- 偏差：`run_command` 内执行的 Shell 写入不受 PathGuard 约束（无法静态解析命令），仍由确认弹窗兜底。

@@ -23,6 +23,9 @@ describe('PathGuard', () => {
     mkdirSync(join(sandbox, 'symlinks'));
     symlinkSync(outside, join(sandbox, 'symlinks', 'out'));
     symlinkSync(join(sandbox, 'a.txt'), join(sandbox, 'symlinks', 'in'));
+    mkdirSync(join(sandbox, '.agent'));
+    writeFileSync(join(sandbox, '.agent', 'config.json'), '{"verify":"npm test"}\n');
+    symlinkSync(join(sandbox, '.agent'), join(sandbox, 'symlinks', 'agent'));
     writeFileSync(outside, 'outside');
   });
 
@@ -51,6 +54,23 @@ describe('PathGuard', () => {
   it('.git 访问被拒', () => expectError(guard.resolveAndValidate('.git/config'), '禁止访问 .git'));
   it('空路径被拒', () => expectError(guard.resolveAndValidate(''), '路径不能为空'));
 
+  it('.agent 读取放行', async () => {
+    const ok = await guard.resolveAndValidate('.agent/config.json');
+    expect(ok).toBe(join(guard.getProjectRoot(), '.agent', 'config.json'));
+  });
+
+  it('.agent 写入被拒', () =>
+    expectError(guard.resolveAndValidate('.agent/config.json', { write: true }), '禁止写入 .agent'));
+
+  it('.agent 下新建文件同样被拒', () =>
+    expectError(guard.resolveAndValidate('.agent/deep/new.json', { write: true }), '禁止写入 .agent'));
+
+  it('指向 .agent 的符号链接写入被拒', () =>
+    expectError(
+      guard.resolveAndValidate('symlinks/agent/config.json', { write: true }),
+      '禁止写入 .agent',
+    ));
+
   it('不存在的路径走父目录校验后放行（写场景）', async () => {
     const notExist = await guard.resolveAndValidate('deep/new.txt');
     expect(notExist).toBe(join(guard.getProjectRoot(), 'deep', 'new.txt'));
@@ -59,6 +79,9 @@ describe('PathGuard', () => {
   it('错误带稳定 code 字段', async () => {
     await expect(guard.resolveAndValidate('.git/config')).rejects.toMatchObject({
       code: 'path_git_denied',
+    });
+    await expect(guard.resolveAndValidate('.agent/config.json', { write: true })).rejects.toMatchObject({
+      code: 'path_agent_denied',
     });
     await expect(guard.resolveAndValidate('../x')).rejects.toMatchObject({
       code: 'path_out_of_root',

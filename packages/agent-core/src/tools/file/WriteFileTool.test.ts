@@ -29,4 +29,10 @@ describe('WriteFileTool', () => {
     const noContent = await exec({ file_path: 'b.txt' });
     expect(noContent.success).toBe(false);
   });
+
+  it('.agent 目录写入被拒', async () => {
+    const denied = await exec({ file_path: '.agent/config.json', content: 'x' });
+    expect(denied.success).toBe(false);
+    expect(denied.error).toContain('禁止写入 .agent');
+  });
 });
