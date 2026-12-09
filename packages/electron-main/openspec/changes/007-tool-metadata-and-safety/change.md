@@ -42,6 +42,7 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 | D-5.7 | `.git` 读写皆禁；`.agent/` 读放行、写拒绝；受保护判定同时作用于符号链接的真实路径 | `.agent/` 是工具维护的状态，模型需要读配置但不能自我改写；按真实路径判定防止链接绕过 |
 | D-5.8 | 白名单由元数据生成：`plan` = `readOnly` 工具，`build` = 全部；不硬编码工具名清单 | 新增内置工具时白名单自动跟随元数据，避免两处清单漂移 |
 | D-5.9 | LLM 事件统一带 `{step, attempt}`：`attempt` 在增量/完成事件中为请求尝试序号，在 `llm_retry` 中保持"第几次重试"语义 | 轨迹投影可精确定位；不改变既有 UI 对重试次数文案的理解 |
+| D-5.10 | 确认归属由宿主在转发 `tool_call_confirm` 时登记；早到决议键改为 `sessionId:runId:toolCallId`，未知 id 直接丢弃 | RPC 只携带 toolCallId；归属必须来自事件，才能保证跨会话/跨轮次隔离 |
 
 ## 3. 元数据契约
 
@@ -85,7 +86,7 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 - [x] 5.6 PathGuard：`.git` / `.agent/` 写保护，补拒绝用例
 - [x] 5.7 白名单生成器 + `ToolManager` 过滤接口，补 plan 集合断言
 - [x] 5.8 `normalizeDanglingToolCalls` + 事件 `{step, attempt}` 坐标
-- [ ] 5.9 早到确认键收窄为 `sessionId:runId:toolCallId`，Run 结束/abort/切换清理
+- [x] 5.9 早到确认键收窄为 `sessionId:runId:toolCallId`，Run 结束/abort/切换清理
 - [ ] 5.10 同步 mock 剧本与演示按钮；更新 `tool-system.md` / `agent-engine.md`；`pnpm check`
 
 ## 6. 验收
@@ -183,4 +184,16 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
   端到端坐标断言（重试后 `attempt: 2`）。
 - 同步更新 web mock 事件与既有事件构造夹具补 `{step, attempt}`。
 - 验证：`pnpm build:agent` + `pnpm check` 全绿（agent-core 30 文件 / 300 用例，electron-main 163）。
+- 偏差：无。
+
+### 5.9（2026-12-09）
+
+- `SessionHost` 新增 `confirmTargets`：转发 `tool_call_confirm` 时登记 `toolCallId → {sessionId, runId}`，
+  作为 RPC 决议反查归属的唯一来源；`awaitConfirm` 登记时也会补登记（兼容直接消费事件流的宿主）。
+- 早到决议键由 `toolCallId` 收窄为 `sessionId:runId:toolCallId`；未知 id 不再暂存，直接 warn 丢弃。
+- 清理时机：`run()` 的 finally（正常结束与中断）按归属清理本轮 target 与早到决议，并兜底拒绝残留待决项；
+  `abort()` 与 `close()` 清理早到决议；`newSession()` 经 `abort()` 覆盖。
+- 测试替身补 `onAbort` 模拟内核「取消不再等待确认」，并让确认脚本先转发 confirm 事件再调用端口；
+  新增未知 id 丢弃、Run 结束跨轮隔离用例，重写早到/ TTL 用例。
+- 验证：`pnpm check` 全绿（electron-main 164 用例，含 SessionHost 25 例）。
 - 偏差：无。

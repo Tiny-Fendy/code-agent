@@ -59,6 +59,8 @@ class FakeSession implements SessionLike {
   aborted = false;
   closed = false;
   confirmResult: boolean | undefined;
+  /** 中断等待者：假脚本用它模拟内核「取消时不再等待确认」 */
+  private abortWaiters = new Set<() => void>();
   script: Script = async function* () {
     return { runId: 'run-1', outcome: { status: 'completed', steps: 1 } };
   };
@@ -72,6 +74,15 @@ class FakeSession implements SessionLike {
     };
   }
 
+  /** 注册中断回调；已中断时同步触发 */
+  onAbort(cb: () => void): void {
+    if (this.aborted) {
+      cb();
+      return;
+    }
+    this.abortWaiters.add(cb);
+  }
+
   startRun(input: string): AsyncGenerator<SessionEvent, RunResult> {
     this.messages.push(input);
     this.currentStatus = 'running';
@@ -81,6 +92,8 @@ class FakeSession implements SessionLike {
   abort(): void {
     this.aborted = true;
     this.currentStatus = 'idle';
+    for (const cb of this.abortWaiters) cb();
+    this.abortWaiters.clear();
   }
 
   async close(): Promise<void> {
@@ -130,15 +143,26 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const TOOL_CALL = { id: 'call-1', name: 'write_file', arguments: { path: 'a.txt' } };
 
-/** 确认脚本：调用内核确认端口并挂起，决议后回传结果 */
+/** 确认脚本：先发 confirm 事件（宿主据此登记归属），再调用内核确认端口 */
 const confirmScript = (session: FakeSession): Script =>
   async function* () {
+    yield stamped({
+      type: 'tool_call_confirm',
+      data: { toolCallId: TOOL_CALL.id, toolName: TOOL_CALL.name, arguments: TOOL_CALL.arguments },
+      sessionId: session.id,
+      runId: 'run-1',
+    });
     const request: ToolConfirmRequest = {
       sessionId: session.id,
       runId: 'run-1',
       toolCall: TOOL_CALL,
     };
-    session.confirmResult = await session.options.ports.confirm(request);
+    // 真实内核在 run 信号触发时用 raceAbort 收口确认；假脚本用 onAbort 模拟
+    const aborted = new Promise<boolean>((resolve) => session.onAbort(() => resolve(false)));
+    session.confirmResult = await Promise.race([
+      session.options.ports.confirm(request),
+      aborted,
+    ]);
     yield stamped({
       type: 'text_delta',
       data: { delta: String(session.confirmResult), step: 1, attempt: 1 },
@@ -266,11 +290,14 @@ describe('SessionHost 确认桥接', () => {
     expect(h.sessions[0].confirmResult).toBe(false);
   });
 
-  it('未知 id 暂存为早到决议，重复决议 first-wins', async () => {
+  it('未知 id 直接丢弃，不跨轮暂存', async () => {
     const h = createHarness((session) => confirmScript(session));
     await h.host.init();
 
     expect(() => h.host.confirm('unknown-id', true)).not.toThrow();
+    expect(
+      h.logger.logs.some((log) => log.message === '未知确认目标，已丢弃'),
+    ).toBe(true);
 
     const gen = h.host.send('go');
     const pending = gen.next();
@@ -287,13 +314,18 @@ describe('SessionHost 确认桥接', () => {
     const h = createHarness((session) => confirmScript(session));
     await h.host.init();
 
+    const gen = h.host.send('go');
+    // 先拿到 confirm 事件（宿主已登记归属），但内核尚未调用确认端口
+    const first = await gen.next();
+    expect((first.value as SessionEvent).type).toBe('tool_call_confirm');
+
     // 模拟事件帧与 RPC 决议两条通道的乱序：决议先到，内核尚未登记
     h.host.confirm(TOOL_CALL.id, true);
     expect(
       h.logger.logs.some((log) => log.message === '确认决议早到，暂存等待登记'),
     ).toBe(true);
 
-    const { events } = await collect(h.host.send('go'));
+    const { events } = await collect(gen);
     expect(h.sessions[0].confirmResult).toBe(true);
     expect(
       events.some(
@@ -312,13 +344,14 @@ describe('SessionHost 确认桥接', () => {
       const h = createHarness((session) => confirmScript(session));
       await h.host.init();
 
+      const gen = h.host.send('go');
+      await gen.next(); // tool_call_confirm
       h.host.confirm(TOOL_CALL.id, true);
       await vi.advanceTimersByTimeAsync(30_001);
       expect(
         h.logger.logs.some((log) => log.message === '早到确认决议过期，已丢弃'),
       ).toBe(true);
 
-      const gen = h.host.send('go');
       const pending = gen.next();
       await vi.advanceTimersByTimeAsync(0);
 
@@ -330,6 +363,31 @@ describe('SessionHost 确认桥接', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('Run 结束清理早到决议，不跨轮命中', async () => {
+    const h = createHarness((session) => confirmScript(session));
+    await h.host.init();
+
+    // 第一轮：确认后正常结束
+    const first = h.host.send('go');
+    await first.next(); // tool_call_confirm
+    h.host.confirm(TOOL_CALL.id, true);
+    await collect(first);
+    expect(h.sessions[0].confirmResult).toBe(true);
+
+    // 轮次结束后再投递同 id：归属已清理，直接丢弃
+    h.host.confirm(TOOL_CALL.id, true);
+    expect(
+      h.logger.logs.some((log) => log.message === '未知确认目标，已丢弃'),
+    ).toBe(true);
+
+    // 第二轮：同 id 的旧决议不得命中，必须等待新的决议
+    const second = h.host.send('go again');
+    await second.next(); // tool_call_confirm
+    h.host.confirm(TOOL_CALL.id, false);
+    await collect(second);
+    expect(h.sessions[0].confirmResult).toBe(false);
   });
 
   it('abort 时中断会话并把待决确认按拒绝收口', async () => {

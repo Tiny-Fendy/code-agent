@@ -16,6 +16,7 @@ import type {
   AppConfig,
   Logger,
   RecoveryFailure,
+  RunId,
   SessionEvent,
   SessionInfo,
   SessionId,
@@ -93,11 +94,20 @@ interface PendingConfirm {
  *
  * 事件帧与 RPC 决议是两条独立通道，UI 可能在 `awaitConfirm` 注册前就回包；
  * 暂存后由登记方消费，避免「先到的决议被当成未知 id 丢弃」。
+ * 键包含 sessionId/runId，跨轮次互不命中；Run 结束或中断时清理。
  */
 interface EarlyDecision {
   ok: boolean;
+  sessionId: SessionId;
+  runId: RunId;
   expiresAt: number;
   timer: ReturnType<typeof setTimeout>;
+}
+
+/** 确认归属：由宿主转发 confirm 事件时登记，供 RPC 决议反查 scope */
+interface ConfirmTarget {
+  sessionId: SessionId;
+  runId: RunId;
 }
 
 /** 早到决议的存活时间：超过仍无对应确认请求则视为无主条目丢弃 */
@@ -108,6 +118,11 @@ function confirmKey(request: ToolConfirmRequest): string {
   return `${request.sessionId}:${request.runId}:${request.toolCall.id}`;
 }
 
+/** 由归属与 toolCallId 拼装决议键 */
+function targetKey(target: ConfirmTarget, toolCallId: string): string {
+  return `${target.sessionId}:${target.runId}:${toolCallId}`;
+}
+
 export class SessionHost {
   private session: SessionLike | null = null;
   private sessionPromise: Promise<SessionLike> | null = null;
@@ -115,7 +130,9 @@ export class SessionHost {
   private readonly createSession: SessionFactory;
   private readonly loadSession: SessionLoader;
   private readonly pendingConfirms = new Map<string, PendingConfirm>();
-  /** 早到决议：按 toolCallId 暂存，待内核登记待决表时消费 */
+  /** 确认归属：转发 confirm 事件时登记 toolCallId → session/run */
+  private readonly confirmTargets = new Map<string, ConfirmTarget>();
+  /** 早到决议：按 sessionId:runId:toolCallId 暂存，待内核登记待决表时消费 */
   private readonly earlyDecisions = new Map<string, EarlyDecision>();
   /** 最近一次启动恢复失败；成功恢复或新建后保持上次失败记录供 UI 查询 */
   private recoveryFailure: RecoveryFailure | null = null;
@@ -160,14 +177,21 @@ export class SessionHost {
   }
 
   /**
-   * UI 决议：按 toolCallId 命中当前待决项，first-wins
+   * UI 决议：按 sessionId:runId:toolCallId 命中当前待决项，first-wins
    *
-   * 未命中待决表时不直接丢弃：UI 可能先于宿主登记到达，暂存为早到决议，
-   * 由 `awaitConfirm` 在登记时消费；TTL 到期仍无主则自动清理。
+   * 归属在宿主转发 `tool_call_confirm` 时登记；未知 id（旧轮次 / 伪造）直接丢弃，
+   * 绝不跨轮次暂存。决议先于内核登记到达时按完整键暂存，由 `awaitConfirm` 消费。
    */
   confirm(toolCallId: string, ok: boolean): void {
-    for (const [key, pending] of this.pendingConfirms) {
-      if (pending.request.toolCall.id !== toolCallId) continue;
+    const target = this.confirmTargets.get(toolCallId);
+    if (!target) {
+      this.deps.logger.warn('未知确认目标，已丢弃', { toolCallId, ok });
+      return;
+    }
+    const key = targetKey(target, toolCallId);
+
+    const pending = this.pendingConfirms.get(key);
+    if (pending) {
       this.pendingConfirms.delete(key);
       this.deps.logger.info('确认决议', {
         key,
@@ -178,25 +202,28 @@ export class SessionHost {
       return;
     }
 
-    if (this.earlyDecisions.has(toolCallId)) {
-      this.deps.logger.warn('重复的早到确认决议，忽略', { toolCallId, ok });
+    if (this.earlyDecisions.has(key)) {
+      this.deps.logger.warn('重复的早到确认决议，忽略', { key, toolCallId, ok });
       return;
     }
 
     const timer = setTimeout(() => {
-      const entry = this.earlyDecisions.get(toolCallId);
+      const entry = this.earlyDecisions.get(key);
       if (entry?.timer !== timer) return;
-      this.earlyDecisions.delete(toolCallId);
-      this.deps.logger.warn('早到确认决议过期，已丢弃', { toolCallId });
+      this.earlyDecisions.delete(key);
+      this.deps.logger.warn('早到确认决议过期，已丢弃', { key, toolCallId });
     }, CONFIRM_DECISION_TTL_MS);
     timer.unref?.();
 
-    this.earlyDecisions.set(toolCallId, {
+    this.earlyDecisions.set(key, {
       ok,
+      sessionId: target.sessionId,
+      runId: target.runId,
       expiresAt: Date.now() + CONFIRM_DECISION_TTL_MS,
       timer,
     });
     this.deps.logger.info('确认决议早到，暂存等待登记', {
+      key,
       toolCallId,
       ok,
       ttlMs: CONFIRM_DECISION_TTL_MS,
@@ -207,12 +234,14 @@ export class SessionHost {
   abort(): void {
     this.session?.abort();
     this.settleConfirms(false);
+    this.clearEarlyDecisions('中断');
   }
 
   /** 关闭会话（终态只读）；幂等 */
   async close(): Promise<void> {
     this.settleConfirms(false);
-    this.clearEarlyDecisions();
+    this.clearEarlyDecisions('关闭');
+    this.confirmTargets.clear();
     await this.session?.close();
   }
 
@@ -296,6 +325,7 @@ export class SessionHost {
     inner: AsyncGenerator<SessionEvent, RunResult>,
   ): AsyncGenerator<SessionEvent, RunResult> {
     let completed = false;
+    let scope: ConfirmTarget | null = null;
     try {
       while (true) {
         const next = await inner.next();
@@ -303,7 +333,13 @@ export class SessionHost {
           completed = true;
           return next.value;
         }
-        yield next.value;
+        const event = next.value;
+        scope = { sessionId: event.sessionId, runId: event.runId };
+        // 登记确认归属：UI 收到 confirm 事件后才能回包，据此按 session/run 精确命中
+        if (event.type === 'tool_call_confirm') {
+          this.confirmTargets.set(event.data.toolCallId, scope);
+        }
+        yield event;
       }
     } finally {
       // 只有本层被外部 return（或内层异常）才算中断；正常终局不做收口动作
@@ -321,6 +357,10 @@ export class SessionHost {
             error: errorMessage(err),
           });
         }
+      }
+      // Run 结束（正常或中断）后清理本轮确认归属与早到决议，防止跨轮命中
+      if (scope) {
+        this.clearRunConfirmState(scope);
       }
     }
   }
@@ -441,12 +481,18 @@ export class SessionHost {
   /** 内核确认端口：优先消费早到决议，否则登记待决项并挂起 */
   private awaitConfirm(request: ToolConfirmRequest): Promise<boolean> {
     const toolCallId = request.toolCall.id;
-    const early = this.earlyDecisions.get(toolCallId);
+    const target: ConfirmTarget = { sessionId: request.sessionId, runId: request.runId };
+    // 内核登记即视为归属已确认（事件转发可能被直接消费方跳过）
+    this.confirmTargets.set(toolCallId, target);
+
+    const key = confirmKey(request);
+    const early = this.earlyDecisions.get(key);
     if (early) {
       clearTimeout(early.timer);
-      this.earlyDecisions.delete(toolCallId);
+      this.earlyDecisions.delete(key);
       if (early.expiresAt >= Date.now()) {
         this.deps.logger.info('消费早到确认决议', {
+          key,
           toolCallId,
           tool: request.toolCall.name,
           ok: early.ok,
@@ -454,11 +500,10 @@ export class SessionHost {
         return Promise.resolve(early.ok);
       }
       // 已过期：按未知 id 处理，走正常登记流程
-      this.deps.logger.warn('早到确认决议已过期，按未知处理', { toolCallId });
+      this.deps.logger.warn('早到确认决议已过期，按未知处理', { key, toolCallId });
     }
 
     return new Promise<boolean>((resolve) => {
-      const key = confirmKey(request);
       const existing = this.pendingConfirms.get(key);
       if (existing) {
         this.deps.logger.warn('确认请求重复，覆盖旧等待', { key });
@@ -482,13 +527,47 @@ export class SessionHost {
     for (const entry of pending) entry.resolve(ok);
   }
 
-  /** 清理无主早到决议及其 TTL 定时器 */
-  private clearEarlyDecisions(): void {
-    if (this.earlyDecisions.size === 0) return;
-    const count = this.earlyDecisions.size;
-    for (const entry of this.earlyDecisions.values()) clearTimeout(entry.timer);
-    this.earlyDecisions.clear();
-    this.deps.logger.warn('关闭时清理早到确认决议', { count });
+  /** 清理早到决议及其 TTL 定时器（关闭 / 中断） */
+  private clearEarlyDecisions(reason: string): void {
+    this.clearEarlyDecisionsWhere(() => true, reason);
+  }
+
+  /** 清理某一轮次的确认归属与早到决议（Run 正常结束或中断） */
+  private clearRunConfirmState(scope: ConfirmTarget): void {
+    this.clearEarlyDecisionsWhere(
+      (entry) => entry.sessionId === scope.sessionId && entry.runId === scope.runId,
+      'Run 结束',
+    );
+    for (const [toolCallId, target] of this.confirmTargets) {
+      if (target.sessionId === scope.sessionId && target.runId === scope.runId) {
+        this.confirmTargets.delete(toolCallId);
+      }
+    }
+    // 兜底：不应残留的本轮待决项按拒绝收口（fail-closed）
+    for (const [key, pending] of this.pendingConfirms) {
+      const { sessionId, runId } = pending.request;
+      if (sessionId === scope.sessionId && runId === scope.runId) {
+        this.pendingConfirms.delete(key);
+        pending.resolve(false);
+      }
+    }
+  }
+
+  /** 按条件清理早到决议，统一记 warn 便于排查跨轮泄漏 */
+  private clearEarlyDecisionsWhere(
+    predicate: (entry: EarlyDecision) => boolean,
+    reason: string,
+  ): void {
+    let count = 0;
+    for (const [key, entry] of this.earlyDecisions) {
+      if (!predicate(entry)) continue;
+      clearTimeout(entry.timer);
+      this.earlyDecisions.delete(key);
+      count++;
+    }
+    if (count > 0) {
+      this.deps.logger.warn('清理早到确认决议', { reason, count });
+    }
   }
 
   private requireSession(): SessionLike {
