@@ -41,6 +41,7 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 | D-5.6 | `normalizeDanglingToolCalls` 只规范化**请求副本**，不改写存储历史 | 历史仍保留真实发生的内容；补齐属请求合法性兜底 |
 | D-5.7 | `.git` 读写皆禁；`.agent/` 读放行、写拒绝；受保护判定同时作用于符号链接的真实路径 | `.agent/` 是工具维护的状态，模型需要读配置但不能自我改写；按真实路径判定防止链接绕过 |
 | D-5.8 | 白名单由元数据生成：`plan` = `readOnly` 工具，`build` = 全部；不硬编码工具名清单 | 新增内置工具时白名单自动跟随元数据，避免两处清单漂移 |
+| D-5.9 | LLM 事件统一带 `{step, attempt}`：`attempt` 在增量/完成事件中为请求尝试序号，在 `llm_retry` 中保持"第几次重试"语义 | 轨迹投影可精确定位；不改变既有 UI 对重试次数文案的理解 |
 
 ## 3. 元数据契约
 
@@ -83,7 +84,7 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 - [x] 5.5 切换 `run_command` / `web_fetch` 为 `self`，补"信号后快速返回"契约测试
 - [x] 5.6 PathGuard：`.git` / `.agent/` 写保护，补拒绝用例
 - [x] 5.7 白名单生成器 + `ToolManager` 过滤接口，补 plan 集合断言
-- [ ] 5.8 `normalizeDanglingToolCalls` + 事件 `{step, attempt}` 坐标
+- [x] 5.8 `normalizeDanglingToolCalls` + 事件 `{step, attempt}` 坐标
 - [ ] 5.9 早到确认键收窄为 `sessionId:runId:toolCallId`，Run 结束/abort/切换清理
 - [ ] 5.10 同步 mock 剧本与演示按钮；更新 `tool-system.md` / `agent-engine.md`；`pnpm check`
 
@@ -168,4 +169,18 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
   排除 `write_file / edit_file / run_command`。
 - 新增用例：plan/build 名单断言、应用 plan 后定义不可见、执行被拒、确认跳过、`null` 恢复全量。
 - 验证：`ToolManager` / `ToolOrchestrator` / `AgentRun` 共 38 个用例通过。
+- 偏差：无。
+
+### 5.8（2026-12-09）
+
+- 新增 `agent/normalizeDanglingToolCalls.ts`：纯函数，按「assistant 后连续 tool 消息」分组配对，
+  缺失项补在该组末尾（`Error: 工具调用结果缺失，未实际执行…`），返回新数组与补齐清单，不改入参。
+- `LLMCaller.attempt` 组请求前对 `contextManager.getMessages()` 的结果做规范化，只改请求副本；
+  有补齐时记 `warn`（count + 工具名），存储历史保持原样。
+- LLM 事件补坐标：`text_delta` / `tool_call_delta` / `message_complete` 带 `{step, attempt}`，
+  `llm_retry` 增加 `step`（`attempt` 维持“第几次重试”语义）；`LLMCaller.call(step)` 由 `ReActLoop` 传入步号。
+- 新增用例：补齐函数的配对/插入/纯函数/多组场景 5 例；LLMCaller 请求副本补齐且历史不改写；
+  端到端坐标断言（重试后 `attempt: 2`）。
+- 同步更新 web mock 事件与既有事件构造夹具补 `{step, attempt}`。
+- 验证：`pnpm build:agent` + `pnpm check` 全绿（agent-core 30 文件 / 300 用例，electron-main 163）。
 - 偏差：无。

@@ -414,7 +414,7 @@ describe('全链路 e2e：中断三分类', () => {
     expect(toolMessages[0].content).toContain('任务已中断，工具未执行');
   });
 
-  it('执行中：中断与工具执行竞速，落盘结果带副作用提示', async () => {
+  it('执行中：工具自行收口中断，落盘 interrupted 结果', async () => {
     const { client, transport, store } = await createHarness([
       {
         role: 'assistant',
@@ -445,8 +445,8 @@ describe('全链路 e2e：中断三分类', () => {
     const loaded = await store.load(info.sessionId);
     const toolMessages = loaded.runs[0].messages.filter((message) => message.role === 'tool');
     expect(toolMessages).toHaveLength(1);
+    // run_command 为 abortMode=self：由工具自身给出中断文案
     expect(toolMessages[0].content).toContain('执行被中断');
-    expect(toolMessages[0].content).toContain('副作用');
   });
 });
 

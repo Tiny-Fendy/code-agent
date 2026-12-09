@@ -82,14 +82,14 @@ beforeEach(() => {
 describe('ChatServiceImpl.send', () => {
   it('事件逐帧转发，RunResult 终局透传为 SendResult', async () => {
     const { service } = createService(() => async function* () {
-      yield { type: 'text_delta', data: { delta: 'hi' }, sessionId: 's-1', runId: 't-1' };
+      yield { type: 'text_delta', data: { delta: 'hi', step: 1, attempt: 1 }, sessionId: 's-1', runId: 't-1' };
       return { runId: 't-1', outcome: { status: 'completed', steps: 1 } };
     });
 
     const stream = service.send('hello') as unknown as FakeStream;
     await expect(stream.gen!.next()).resolves.toMatchObject({
       done: false,
-      value: { type: 'text_delta', data: { delta: 'hi' } },
+      value: { type: 'text_delta', data: { delta: 'hi', step: 1, attempt: 1 } },
     });
     await expect(stream.gen!.next()).resolves.toEqual({
       done: true,

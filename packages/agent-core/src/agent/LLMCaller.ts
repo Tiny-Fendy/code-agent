@@ -18,6 +18,7 @@ import type { ToolManager } from '../tools/ToolManager.js';
 import { ABORTED, raceAbort } from '../tools/support/abort.js';
 import type { ErrorKind, LLMErrorData } from '../errors/kinds.js';
 import { AgentEvents } from './AgentEvents.js';
+import { normalizeDanglingToolCalls } from './normalizeDanglingToolCalls.js';
 
 /** 429 / 5xx / network 的最大自动重试次数 */
 const MAX_RETRIES = 3;
@@ -88,7 +89,12 @@ interface RetryPlan {
 export class LLMCaller {
   constructor(private readonly deps: LLMCallerDeps) {}
 
-  async *call(): AsyncGenerator<AgentEvent, LLMCallResult, unknown> {
+  /**
+   * 一次思考阶段
+   *
+   * @param step 第几步思考（从 1 开始），写入本次所有 LLM 事件坐标
+   */
+  async *call(step = 1): AsyncGenerator<AgentEvent, LLMCallResult, unknown> {
     let attempts = 0;
     let contextRetried = false;
     const singleRetried = new Map<ErrorKind, number>();
@@ -99,7 +105,7 @@ export class LLMCaller {
       }
       attempts++;
 
-      const outcome = yield* this.attempt();
+      const outcome = yield* this.attempt(step, attempts);
 
       if (outcome.message || this.deps.isAborted()) {
         return {
@@ -152,6 +158,7 @@ export class LLMCaller {
 
       yield AgentEvents.llmRetry({
         kind,
+        step,
         attempt: plan.attempt,
         maxAttempts: plan.maxAttempts,
         delayMs: plan.delayMs,
@@ -168,10 +175,21 @@ export class LLMCaller {
   }
 
   /** 单次请求：增量透传，收口为完整消息 / 分类错误 / 中断时的部分文本 */
-  private async *attempt(): AsyncGenerator<AgentEvent, AttemptResult, unknown> {
+  private async *attempt(
+    step: number,
+    attemptIndex: number,
+  ): AsyncGenerator<AgentEvent, AttemptResult, unknown> {
     const { contextManager, toolManager, logger } = this.deps;
     const config = this.deps.getConfig();
-    const messages = contextManager.getMessages();
+    // 请求副本：悬空 tool_calls 在这里补齐，存储历史保持不变
+    const normalized = normalizeDanglingToolCalls(contextManager.getMessages());
+    const messages = normalized.messages;
+    if (normalized.filled.length > 0) {
+      logger.warn('为悬空工具调用补齐结果', {
+        count: normalized.filled.length,
+        tools: normalized.filled.map((item) => item.toolName),
+      });
+    }
     const tools = toolManager.getDefinitions();
 
     logger.info('LLM 请求', {
@@ -202,12 +220,18 @@ export class LLMCaller {
         switch (event.type) {
           case LLMEventType.TextDelta:
             partialText += event.data.delta as string;
-            yield AgentEvents.textDelta(event.data.delta as string);
+            yield AgentEvents.textDelta(event.data.delta as string, {
+              step,
+              attempt: attemptIndex,
+            });
             break;
 
           case LLMEventType.ToolCallDelta:
             // 工具调用的增量也透传给 UI（可以实时展示）
-            yield AgentEvents.toolCallDelta(event.data.toolCalls);
+            yield AgentEvents.toolCallDelta(event.data.toolCalls, {
+              step,
+              attempt: attemptIndex,
+            });
             break;
 
           case LLMEventType.MessageComplete:

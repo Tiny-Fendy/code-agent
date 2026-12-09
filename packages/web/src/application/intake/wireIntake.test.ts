@@ -19,8 +19,8 @@ describe('applyWireEvent', () => {
   it('text_delta：增量归并到同一文本片段', () => {
     const conv = new Conversation();
     conv.beginRun('hi');
-    applyWireEvent(conv, { type: 'text_delta', data: { delta: '你' } });
-    applyWireEvent(conv, { type: 'text_delta', data: { delta: '好' } });
+    applyWireEvent(conv, { type: 'text_delta', data: { delta: '你', step: 1, attempt: 1 } });
+    applyWireEvent(conv, { type: 'text_delta', data: { delta: '好', step: 1, attempt: 1 } });
 
     expect(conv.getSnapshot().messages[1].parts).toEqual([{ kind: 'text', text: '你好' }]);
   });
@@ -30,11 +30,11 @@ describe('applyWireEvent', () => {
     conv.beginRun('hi');
     applyWireEvent(conv, {
       type: 'tool_call_delta',
-      data: { toolCalls: [{ id: 'a', name: 'read_file', arguments: '{"pa' }] },
+      data: { toolCalls: [{ id: 'a', name: 'read_file', arguments: '{"pa' }], step: 1, attempt: 1 },
     });
     applyWireEvent(conv, {
       type: 'tool_call_delta',
-      data: { toolCalls: [{ id: 'a', name: 'read_file', arguments: 'th":"/x"}' }] },
+      data: { toolCalls: [{ id: 'a', name: 'read_file', arguments: 'th":"/x"}' }], step: 1, attempt: 1 },
     });
 
     expect(toolCallOf(conv, 1).argumentsText).toBe('{"path":"/x"}');
@@ -46,7 +46,7 @@ describe('applyWireEvent', () => {
     conv.beginRun('hi');
     applyWireEvent(conv, {
       type: 'tool_call_delta',
-      data: { toolCalls: [{ id: 'a', name: 'read_file', arguments: '{"pa' }] },
+      data: { toolCalls: [{ id: 'a', name: 'read_file', arguments: '{"pa' }], step: 1, attempt: 1 },
     });
     applyWireEvent(conv, {
       type: 'tool_call_start',
@@ -88,12 +88,12 @@ describe('applyWireEvent', () => {
   it('message_complete：收口当前消息，后续文本新开一条', () => {
     const conv = new Conversation();
     conv.beginRun('hi');
-    applyWireEvent(conv, { type: 'text_delta', data: { delta: '第一步' } });
+    applyWireEvent(conv, { type: 'text_delta', data: { delta: '第一步', step: 1, attempt: 1 } });
     applyWireEvent(conv, {
       type: 'message_complete',
-      data: { message: { role: 'assistant', content: '第一步' }, step: 1 },
+      data: { message: { role: 'assistant', content: '第一步' }, step: 1, attempt: 1 },
     });
-    applyWireEvent(conv, { type: 'text_delta', data: { delta: '第二步' } });
+    applyWireEvent(conv, { type: 'text_delta', data: { delta: '第二步', step: 1, attempt: 1 } });
 
     const snap = conv.getSnapshot();
     expect(snap.messages).toHaveLength(3);

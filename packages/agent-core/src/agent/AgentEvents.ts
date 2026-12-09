@@ -7,20 +7,22 @@
 
 import type { AgentEvent, ChatMessage } from '../types.js';
 import type { ErrorKind } from '../errors/kinds.js';
+import type { LLMEventCoords } from './events.js';
 
 export const AgentEvents = {
-  textDelta(delta: string): AgentEvent {
-    return { type: 'text_delta', data: { delta } };
+  textDelta(delta: string, coords: LLMEventCoords): AgentEvent {
+    return { type: 'text_delta', data: { delta, ...coords } };
   },
 
   toolCallDelta(
     toolCalls: Array<{ id: string; name: string; arguments: string }>,
+    coords: LLMEventCoords,
   ): AgentEvent {
-    return { type: 'tool_call_delta', data: { toolCalls } };
+    return { type: 'tool_call_delta', data: { toolCalls, ...coords } };
   },
 
-  messageComplete(message: ChatMessage, step: number): AgentEvent {
-    return { type: 'message_complete', data: { message, step } };
+  messageComplete(message: ChatMessage, coords: LLMEventCoords): AgentEvent {
+    return { type: 'message_complete', data: { message, ...coords } };
   },
 
   contextCompact(before: number, after: number): AgentEvent {
@@ -29,6 +31,7 @@ export const AgentEvents = {
 
   llmRetry(data: {
     kind: ErrorKind;
+    step: number;
     attempt: number;
     maxAttempts: number;
     delayMs: number;

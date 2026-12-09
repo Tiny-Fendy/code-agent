@@ -141,7 +141,7 @@ const confirmScript = (session: FakeSession): Script =>
     session.confirmResult = await session.options.ports.confirm(request);
     yield stamped({
       type: 'text_delta',
-      data: { delta: String(session.confirmResult) },
+      data: { delta: String(session.confirmResult), step: 1, attempt: 1 },
       sessionId: session.id,
       runId: 'run-1',
     });
@@ -196,7 +196,7 @@ describe('SessionHost 会话创建', () => {
     const h = createHarness((session) => async function* () {
       yield stamped({
         type: 'text_delta',
-        data: { delta: 'hi' },
+        data: { delta: 'hi', step: 1, attempt: 1 },
         sessionId: session.id,
         runId: 'run-1',
       });
@@ -218,7 +218,7 @@ describe('SessionHost 会话创建', () => {
     const h = createHarness((session) => async function* () {
       yield stamped({
         type: 'text_delta',
-        data: { delta: session.currentStatus },
+        data: { delta: session.currentStatus, step: 1, attempt: 1 },
         sessionId: session.id,
         runId: 'run-1',
       });

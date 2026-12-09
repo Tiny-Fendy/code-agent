@@ -100,7 +100,7 @@ describe('ChatSessionService', () => {
     expect(service.getSnapshot()).toMatchObject({ status: 'streaming' });
     expect(service.getSnapshot().messages).toHaveLength(2);
 
-    streams[0].emit('text_delta', { delta: '回复' });
+    streams[0].emit('text_delta', { delta: '回复', step: 1, attempt: 1 });
     expect(service.getSnapshot().messages[1].parts).toEqual([
       { kind: 'text', text: '回复' },
     ]);

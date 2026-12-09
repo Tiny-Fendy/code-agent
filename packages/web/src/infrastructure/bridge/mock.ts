@@ -37,10 +37,13 @@ function buildFakeEvents(userMessage: string): AgentEvent[] {
   const chunks: string[] = [];
   for (let i = 0; i < reply.length; i += 4) chunks.push(reply.slice(i, i + 4));
 
-  const events: AgentEvent[] = chunks.map((delta) => ({ type: 'text_delta', data: { delta } }));
+  const events: AgentEvent[] = chunks.map((delta) => ({
+    type: 'text_delta',
+    data: { delta, step: 1, attempt: 1 },
+  }));
   events.push({
     type: 'message_complete',
-    data: { message: { role: 'assistant', content: reply }, step: 1 },
+    data: { message: { role: 'assistant', content: reply }, step: 1, attempt: 1 },
   });
   return events;
 }
@@ -236,7 +239,7 @@ export function createMockTransport(): Transport {
         emit({ streamId, kind: 'next', value: event });
       };
 
-      push({ type: 'text_delta', data: { delta: '我需要执行一个工具来帮助你。' } });
+      push({ type: 'text_delta', data: { delta: '我需要执行一个工具来帮助你。', step: 1, attempt: 1 } });
       await delay(300);
 
       push({
@@ -275,9 +278,9 @@ export function createMockTransport(): Transport {
           },
         });
         await delay(200);
-        push({ type: 'text_delta', data: { delta: '\n文件读取成功，内容如上。' } });
+        push({ type: 'text_delta', data: { delta: '\n文件读取成功，内容如上。', step: 1, attempt: 1 } });
       } else {
-        push({ type: 'text_delta', data: { delta: '\n好的，我跳过了文件读取。' } });
+        push({ type: 'text_delta', data: { delta: '\n好的，我跳过了文件读取。', step: 1, attempt: 1 } });
       }
 
       push({
@@ -285,6 +288,7 @@ export function createMockTransport(): Transport {
         data: {
           message: { role: 'assistant', content: '工具调用流程结束。' },
           step: 1,
+          attempt: 1,
         },
       });
 
@@ -305,7 +309,7 @@ export function createMockTransport(): Transport {
         emit({ streamId, kind: 'next', value: event });
       };
 
-      push({ type: 'text_delta', data: { delta: '我需要先确认一下你的偏好。' } });
+      push({ type: 'text_delta', data: { delta: '我需要先确认一下你的偏好。', step: 1, attempt: 1 } });
       await delay(200);
 
       push({
@@ -341,10 +345,10 @@ export function createMockTransport(): Transport {
         },
       });
       await delay(200);
-      push({ type: 'text_delta', data: { delta: '\n已记录你的选择。' } });
+      push({ type: 'text_delta', data: { delta: '\n已记录你的选择。', step: 1, attempt: 1 } });
       push({
         type: 'message_complete',
-        data: { message: { role: 'assistant', content: '问答流程结束。' }, step: 1 },
+        data: { message: { role: 'assistant', content: '问答流程结束。' }, step: 1, attempt: 1 },
       });
       emit({
         streamId,

@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { AgentEvent } from '../types.js';
+import type { AgentEvent, Logger } from '../types.js';
 import { LLMCaller } from './LLMCaller.js';
 import { Agent } from './Agent.js';
 import { ContextManager } from '../context/ContextManager.js';
@@ -42,9 +42,9 @@ describe('LLM 自动重试', () => {
     expect(sleep.mock.calls.map((call) => call[0])).toEqual([1000, 2000, 4000]);
     const retries = events.filter((event): event is Extract<AgentEvent, { type: 'llm_retry' }> => event.type === 'llm_retry');
     expect(retries.map((event) => event.data)).toEqual([
-      { kind: 'rate_limit', attempt: 1, maxAttempts: 3, delayMs: 1000, message: '[http] 429 Too Many Requests' },
-      { kind: 'rate_limit', attempt: 2, maxAttempts: 3, delayMs: 2000, message: '[http] 429 Too Many Requests' },
-      { kind: 'rate_limit', attempt: 3, maxAttempts: 3, delayMs: 4000, message: '[http] 429 Too Many Requests' },
+      { kind: 'rate_limit', step: 1, attempt: 1, maxAttempts: 3, delayMs: 1000, message: '[http] 429 Too Many Requests' },
+      { kind: 'rate_limit', step: 1, attempt: 2, maxAttempts: 3, delayMs: 2000, message: '[http] 429 Too Many Requests' },
+      { kind: 'rate_limit', step: 1, attempt: 3, maxAttempts: 3, delayMs: 4000, message: '[http] 429 Too Many Requests' },
     ]);
     expect(result).toMatchObject({
       status: 'llmFailed',
@@ -158,5 +158,98 @@ describe('context_limit 压缩后重试', () => {
     expect(
       events.some((event) => event.type === 'llm_retry' && event.data.kind === 'context_limit'),
     ).toBe(true);
+  });
+});
+
+describe('LLM 事件坐标与请求副本', () => {
+  it('text_delta / message_complete / llm_retry 均带 {step, attempt}', async () => {
+    const provider = new FakeProvider(async function* (callIndex: number): AsyncGenerator<LLMEvent> {
+      if (callIndex === 0) {
+        yield { type: LLMEventType.TextDelta, data: { delta: '半截' } };
+        yield {
+          type: LLMEventType.Error,
+          data: { message: 'network down', kind: 'network', retryable: true },
+        };
+        return;
+      }
+      yield { type: LLMEventType.TextDelta, data: { delta: '完成' } };
+      yield {
+        type: LLMEventType.MessageComplete,
+        data: { message: { role: 'assistant', content: '完成' }, step: 1 },
+      };
+    });
+    const agent = makeAgent(provider, { sleep: async () => {}, random: () => 0 });
+
+    const { events } = await collectEvents(agent.run('hi'));
+
+    const deltas = events.filter(
+      (event): event is Extract<AgentEvent, { type: 'text_delta' }> => event.type === 'text_delta',
+    );
+    expect(deltas.map((event) => event.data)).toEqual([
+      { delta: '半截', step: 1, attempt: 1 },
+      { delta: '完成', step: 1, attempt: 2 },
+    ]);
+
+    const retry = events.find((event) => event.type === 'llm_retry');
+    expect(retry?.data).toMatchObject({ step: 1, attempt: 1 });
+
+    const complete = events.find((event) => event.type === 'message_complete');
+    expect(complete?.data).toMatchObject({ step: 1, attempt: 2 });
+  });
+
+  it('悬空 tool_calls 只在请求副本中补齐，存储历史不被改写', async () => {
+    class RecordingLogger implements Logger {
+      readonly warns: Array<{ message: string; context?: Record<string, unknown> }> = [];
+      debug(): void {}
+      info(): void {}
+      warn(message: string, context?: Record<string, unknown>): void {
+        this.warns.push({ message, context });
+      }
+      error(): void {}
+    }
+
+    const contextManager = new ContextManager();
+    contextManager.addMessage({ role: 'user', content: 'hi' });
+    contextManager.addMessage({
+      role: 'assistant',
+      content: '',
+      toolCalls: [{ id: 'tc-1', name: 'read_file', arguments: {} }],
+    });
+
+    const provider = new FakeProvider(async function* (): AsyncGenerator<LLMEvent> {
+      yield {
+        type: LLMEventType.MessageComplete,
+        data: { message: { role: 'assistant', content: 'ok' }, step: 1 },
+      };
+    });
+    const logger = new RecordingLogger();
+
+    const caller = new LLMCaller({
+      getProvider: () => provider,
+      getConfig: () => makeConfig(),
+      contextManager,
+      toolManager: new ToolManager('/tmp/retry-project'),
+      logger,
+      isAborted: () => false,
+      getSignal: () => undefined,
+      setCurrentRequest: () => {},
+      forceCompact: async function* (): AsyncGenerator<AgentEvent, boolean> {
+        return true;
+      },
+      retry: { sleep: async () => {}, random: () => 0 },
+    });
+
+    await collectEvents(caller.call());
+
+    const sent = provider.calls[0].messages;
+    expect(sent.map((message) => message.role)).toEqual(['user', 'assistant', 'tool']);
+    expect(sent[2]).toMatchObject({ toolCallId: 'tc-1', name: 'read_file' });
+    expect(sent[2].content).toContain('未实际执行');
+
+    // 存储历史保持原样（只有 user + assistant 两条）
+    expect(contextManager.getMessages()).toHaveLength(2);
+
+    const warn = logger.warns.find((item) => item.message === '为悬空工具调用补齐结果');
+    expect(warn?.context).toMatchObject({ count: 1, tools: ['read_file'] });
   });
 });

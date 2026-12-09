@@ -49,11 +49,11 @@ export class ReActLoop {
       }
 
       // ---- 思考阶段：调用 LLM ----
-      const call = yield* this.deps.caller.call();
+      const call = yield* this.deps.caller.call(step + 1);
 
       if (isAborted()) {
         // 中断语义：已输出的部分必须固化，已声明的工具必须补齐
-        yield* this.finalizeInterrupted(call);
+        yield* this.finalizeInterrupted(call, step + 1);
         return { status: 'aborted' };
       }
       if (call.error !== undefined) {
@@ -83,7 +83,10 @@ export class ReActLoop {
       // 把 assistant 消息加入上下文
       contextManager.addMessage(assistantMessage);
 
-      yield AgentEvents.messageComplete(assistantMessage, step + 1);
+      yield AgentEvents.messageComplete(assistantMessage, {
+        step: step + 1,
+        attempt: call.attempts ?? 1,
+      });
 
       // ---- 判断：是否需要工具调用 ----
       const toolCalls = assistantMessage.toolCalls;
@@ -130,8 +133,10 @@ export class ReActLoop {
    */
   private async *finalizeInterrupted(
     call: LLMCallResult,
+    step: number,
   ): AsyncGenerator<AgentEvent, void, unknown> {
     const { contextManager } = this.deps;
+    const attempt = call.attempts ?? 1;
 
     if (call.message) {
       contextManager.addMessage(call.message);
@@ -144,7 +149,7 @@ export class ReActLoop {
 
     if (call.partialText) {
       // UI 已显示部分文本，这里只补中断标记，保持两边一致
-      yield AgentEvents.textDelta(INTERRUPTED_MARKER);
+      yield AgentEvents.textDelta(INTERRUPTED_MARKER, { step, attempt });
       contextManager.addMessage({
         role: 'assistant',
         content: call.partialText + INTERRUPTED_MARKER,

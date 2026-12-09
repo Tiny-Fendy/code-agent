@@ -47,6 +47,19 @@ export interface ChatMessage {
  * 注意：事件流只含过程数据。成功 / 失败 / 取消的结束语义不走事件，
  * 由生成器返回值 SendResult（RPC 场景下即流终局帧）承载。
  */
+/**
+ * LLM 相关事件的定位坐标
+ *
+ * - step：第几步思考（从 1 开始）
+ * - attempt：本次请求是第几次尝试（从 1 开始，含首次）
+ *
+ * 轨迹投影与 UI 精确失效都依赖这两个坐标，避免跨步/跨重试串台。
+ */
+export interface LLMEventCoords {
+  step: number;
+  attempt: number;
+}
+
 export type AgentEventType =
   | 'text_delta'
   | 'tool_call_delta'
@@ -58,17 +71,26 @@ export type AgentEventType =
   | 'llm_retry';
 
 export type AgentEvent =
-  | { type: 'text_delta'; data: { delta: string } }
-  | { type: 'tool_call_delta'; data: { toolCalls: Array<{ id: string; name: string; arguments: string }> } }
+  | { type: 'text_delta'; data: { delta: string; step: number; attempt: number } }
+  | {
+      type: 'tool_call_delta';
+      data: {
+        toolCalls: Array<{ id: string; name: string; arguments: string }>;
+        step: number;
+        attempt: number;
+      };
+    }
   | { type: 'tool_call_start'; data: { toolCallId: string; toolName: string; arguments: Record<string, any> } }
   | { type: 'tool_call_confirm'; data: { toolCallId: string; toolName: string; arguments: Record<string, any> } }
   | { type: 'tool_call_result'; data: { toolCallId: string; toolName: string; result: ToolResult } }
-  | { type: 'message_complete'; data: { message: ChatMessage; step: number } }
+  | { type: 'message_complete'; data: { message: ChatMessage; step: number; attempt: number } }
   | { type: 'context_compact'; data: { before: number; after: number } }
   | {
       type: 'llm_retry';
       data: {
         kind: ErrorKind;
+        /** 第几步思考 */
+        step: number;
         /** 即将进行的第几次重试（从 1 开始） */
         attempt: number;
         /** 本次请求允许的最大重试次数 */
