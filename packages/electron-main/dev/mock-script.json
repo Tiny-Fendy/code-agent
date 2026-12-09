@@ -188,7 +188,7 @@
       "turns": [
         {
           "role": "assistant",
-          "content": "批准后命令会执行 30 秒。请在执行期间点击停止，验证“工具执行被中断（可能已产生副作用）”的回填。",
+          "content": "批准后命令会执行 30 秒。请在执行期间点击停止，验证“命令执行被中断（进程组已终止）”的回填。",
           "toolCalls": [
             {
               "id": "call_exec_abort",
@@ -355,7 +355,7 @@
       "turns": [
         {
           "role": "assistant",
-          "content": "执行一条会产生大量输出的命令，注意观察工具结果里的截断标记。",
+          "content": "执行一条会产生大量输出的命令。结果只保留尾部，完整输出会落盘到 .code-agent/tool-results/，请观察截断标记与落盘路径。",
           "toolCalls": [
             {
               "id": "call_big_cmd",
@@ -376,12 +376,66 @@
           ]
         }
       ]
+    },
+    {
+      "trigger": ["危险命令", "黑名单"],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "这条命令命中灾难性命令黑名单。请在确认弹窗中点击允许，验证即使放行也会被安全策略拦截。",
+          "toolCalls": [
+            {
+              "id": "call_danger_cmd",
+              "name": "run_command",
+              "arguments": { "command": "rm -rf /", "timeout_ms": 10000 }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "黑名单拦截验证结束。",
+          "toolCalls": [
+            {
+              "id": "call_danger_finish",
+              "name": "finish",
+              "arguments": { "summary": "危险命令拦截验证完成。" }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "trigger": ["受保护目录", ".agent"],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "尝试写入 .agent/config.json。请在确认弹窗中点击允许，验证写入会被 PathGuard 拒绝。",
+          "toolCalls": [
+            {
+              "id": "call_protected_write",
+              "name": "write_file",
+              "arguments": { "file_path": ".agent/config.json", "content": "{}" }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "受保护目录验证结束。",
+          "toolCalls": [
+            {
+              "id": "call_protected_finish",
+              "name": "finish",
+              "arguments": { "summary": "受保护目录写入拦截验证完成。" }
+            }
+          ]
+        }
+      ]
     }
   ],
   "default": [
     {
       "role": "assistant",
-      "content": "可用演示话术（直接发送以下任意一条）：\n- 基础流程：文本流 + list_dir + 确认执行命令 + finish\n- 错误重试：429 → 自动重试 → 完成\n- 服务端重试：连续 502 → 退避重试 → 完成\n- 鉴权失败：401 → 不重试 → 错误提示\n- 流式中断：长文本输出，期间点停止\n- 确认中中断：确认弹窗期间点停止\n- 工具中断：批准 sleep 30 后点停止\n- 工具拒绝：拒绝命令后模型继续\n- 提问：ask_user 选项交互\n- 长输出：seq 1 200000，观察截断"
+      "content": "可用演示话术（直接发送以下任意一条）：\n- 基础流程：文本流 + list_dir + 确认执行命令 + finish\n- 错误重试：429 → 自动重试 → 完成\n- 服务端重试：连续 502 → 退避重试 → 完成\n- 鉴权失败：401 → 不重试 → 错误提示\n- 流式中断：长文本输出，期间点停止\n- 确认中中断：确认弹窗期间点停止\n- 工具中断：批准 sleep 30 后点停止\n- 工具拒绝：拒绝命令后模型继续\n- 提问：ask_user 选项交互\n- 长输出：seq 1 200000，观察尾部截断与落盘路径\n- 危险命令：rm -rf / 被黑名单拦截\n- 受保护目录：写入 .agent/config.json 被 PathGuard 拒绝"
     }
   ]
 }

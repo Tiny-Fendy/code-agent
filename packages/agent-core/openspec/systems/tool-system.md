@@ -15,13 +15,13 @@
 | 内置工具组装 | ToolManager 构造函数 | 唯一知道"有哪些内置工具"的地方 |
 | 自定义工具注册入口 | ToolManager.register / registerAll | 宿主环境注入扩展能力 |
 | Schema 导出 / 按名执行 / 确认查询 | ToolManager | 面向 Agent 的三个调度接口 |
-| 路径安全 | PathGuard | 校验路径不逃逸出项目根目录 |
+| 路径安全 | PathGuard | 校验路径不逃逸出项目根目录，并保护 `.git` / `.agent` |
 | 文件操作公共设施 | FsService | 文件读写等共享逻辑 |
 | 工具能力实现 | file/（5 个）、shell/（1 个）、web-fetch/（1 个）、ask-user/（1 个）、finish/（1 个） | 纯能力类，不关心谁注册它 |
 
 ## 3. 接入标准（领域知识）
 
-新工具接入只需继承 `BaseTool<typeof 参数schema>` 并声明四项元数据：
+新工具接入只需继承 `BaseTool<typeof 参数schema>` 并声明完整元数据（必填，`paramPatterns` 可选）：
 
 | 元数据 | 用途 |
 |--------|------|
@@ -29,6 +29,15 @@
 | description | 给 LLM 的能力描述 |
 | parameters | TypeBox schema——**参数的唯一事实来源**（见下方契约） |
 | requiresConfirmation | 是否高危（执行前需用户确认） |
+| readOnly | 不修改工作区、不产生外部副作用（plan 白名单依据） |
+| destructive | 可能不可逆地影响**外部**状态（文件写入不算，可靠快照回滚） |
+| network | 会发起网络访问 |
+| paramPatterns | 参数中与破坏性操作相关的字段名；v1 只声明，不参与权限匹配 |
+| abortMode | `race`：外层与取消信号竞速；`self`：工具自身监听信号并精确收口 |
+| maxResultSizeChars | 工具层结果预算（工具自身消费） |
+| truncate | 内核超限截断时的保留方向（`head` / `tail`） |
+
+元数据只属于内核与宿主契约：`toDefinition()` 仍只输出 `name/description/parameters`，不暴露给模型。
 
 ### 参数契约（schema 同源）
 
@@ -58,33 +67,32 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 
 ### 4.1 结果截断与上下文组织
 
-**现状（第四期）**：
+**现状（第五期已落地）**：
 
-- `ToolManager.execute()` 是**内核层唯一的安全上限**：`100_000` 字符；`ContextManager` 不做二次截断。
-- `RunCommandTool` 自身另有 `10_000` 字符上限，保留头部（`slice(0, MAX)`）；因此 `ToolManager` 对 `run_command` 声明的尾部策略**当前不可达**。
-- 截断只改 `content`，标记为字符串；`ToolResult` 没有结构化截断元数据。
-- 命令层的 10K 是"工具塑形预算"，内核层的 100K 是"绝对安全上限"，两者职责不同，但当前未在契约中区分。
+- `ToolManager.execute()` 仍是**内核层唯一的安全上限**：`100_000` 字符，不随工具的 `maxResultSizeChars` 变化。
+- 截断方向由工具声明的 `truncate` 决定：`run_command` 为 `tail`，其余为 `head`。
+- `RunCommandTool` 自身保留尾部 `10_000` 字符，退出信息放在末尾；超过 10K 时把完整输出落盘到
+  `<workspace>/.code-agent/tool-results/<toolCallId>.log`（目录 `0700`、文件 `0600`、自动写 `.gitignore`），
+  回灌消息包含相对路径。清理策略为 best-effort：每次落盘后保留最近 50 个、删除超过 7 天的文件。
+- `ToolResult` 仍以字符串标记表达截断，尚未提供结构化截断元数据（原长度 / 方向 / 落盘路径）；
+  UI 与测试仍解析文案。`maxResultSizeChars` 目前只作为工具自身预算声明。
+- 命令层的 10K 是"工具塑形预算"，内核层的 100K 是"绝对安全上限"，两者职责不同。
 
-**第五期目标（M5 决策，尚未实施）**：
-
-- 工具声明预算：`Tool.maxResultSizeChars`（未声明用默认值，内核 100K 仍为绝对上限）；`truncate: 'head' | 'tail'` 作为兜底方向，默认头部。
-- `RunCommandTool` 改为保留尾部、退出码放到输出末尾，与内核方向一致；其 10K 预算通过 `maxResultSizeChars` 声明，不再隐藏。
-- `ToolResult` 增加截断元数据（原长度、保留方向、落盘路径），UI 与测试不解析字符串标记。
-- `run_command` 超限时把完整输出落盘到 `<workspace>/.code-agent/tool-results/<toolCallId>.log`，回灌消息带路径与尾部 4KB 预览；文件 `0600`、`.gitignore`、会话关闭清理。先观察模型是否读取/搜索该文件，再决定是否抽成内核 `ResultSink` 推广。
+**后续观察**：模型是否会主动读取/搜索落盘文件；确认有价值后再抽成内核 `ResultSink` 推广，并补齐结构化截断元数据。
 
 ## 5. 内置工具清单
 
-| 工具 | 能力 | 确认 |
-|------|------|------|
-| list_dir | 目录树浏览 | 否 |
-| read_file | 读文件（行号格式，支持分页） | 否 |
-| search_by_regex | 正则内容搜索 | 否 |
-| write_file | 写文件（覆盖/新建，会丢数据） | **是** |
-| edit_file | 精确替换编辑 | **是** |
-| run_command | Shell 命令执行 | **是** |
-| finish | 任务完成时显式结束循环 | 否 |
-| ask_user | 请求用户选择或输入（经宿主回调） | 否 |
-| web_fetch | 网页/只读接口抓取（format 转 markdown/text/html） | **是** |
+| 工具 | 能力 | 只读 | 破坏性 | 出网 | 确认 | 中断 |
+|------|------|------|--------|------|------|------|
+| list_dir | 目录树浏览 | ✓ | | | 否 | race |
+| read_file | 读文件（行号格式，支持分页） | ✓ | | | 否 | race |
+| search_by_regex | 正则内容搜索 | ✓ | | | 否 | race |
+| write_file | 写文件（覆盖/新建，会丢数据） | | | | **是** | race |
+| edit_file | 精确替换编辑 | | | | **是** | race |
+| run_command | Shell 命令执行 | | ✓ | | **是** | **self** |
+| finish | 任务完成时显式结束循环 | ✓ | | | 否 | race |
+| ask_user | 请求用户选择或输入（经宿主回调） | ✓ | | | 否 | **self** |
+| web_fetch | 网页/只读接口抓取（format 转 markdown/text/html） | ✓ | | ✓ | **是** | **self** |
 
 ## 6. 关键设计决策
 
@@ -106,17 +114,23 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 | 内核统一安全上限 + 工具声明预算/方向 | 工具决定哪段内容有用（`run_command` 尾部、文件头部），内核只保证任何结果不超过绝对上限；单一上限便于审计，避免内核按工具名猜语义 |
 | 收到 4xx/5xx 仍返回 success | 状态码是 LLM 需要推理的观察，与 run_command 把非零退出码当正常结果同一理由 |
 | 门控等待用 `ToolContext.signal` 协作式中断 | 工具自己知道什么资源需要清理；若在 Agent 层硬切 `execute`，会留下孤儿回调与僵尸子进程 |
-| 工具执行与 abort 竞速，结果标记 `interrupted` | 中断不能挂在长任务上；底层副作用无法回滚，只能在结果中显式标记并由 UI 提示 |
+| 长任务工具自行收口（`abortMode='self'`） | `run_command` 能终止进程组、`web_fetch` 能中止 HTTP；外层再竞速会用通用文案覆盖精确结果 |
+| 工具执行与 abort 竞速，结果标记 `interrupted` | 未自行收口的工具不能挂在长任务上；底层副作用无法回滚，只能在结果中显式标记并由 UI 提示 |
+| run_command 黑名单 + 最小 env + 进程组终止 | 黑名单拦截灾难性命令；env 白名单避免泄露完整进程环境；`detached` 进程组保证孙进程一并终止 |
+| PathGuard 保护 `.git` 与 `.agent` | `.git` 属版本库内部状态，读写皆禁；`.agent` 是工具维护的配置，模型需要读但不能自我改写；按符号链接真实路径判定防绕过 |
+| plan 白名单由元数据生成 | `plan` 取 `readOnly` 工具、`build` 取全部；新增工具自动跟随元数据，避免清单漂移。白名单同时作用于 schema 暴露与执行入口 |
 | web_fetch 只做 GET 且每次确认 | 与 Claude Code / opencode 的「只读抓取 + 权限优先」一致；写请求交给 run_command |
 
 ## 7. 已知限制与非目标
 
 - 工具串行执行，无并行调度（Agent 引擎层限制）
 - run_command 暂无常驻/后台进程支持（dev server 类命令），后续迭代
-- 无工具权限分级、无 per-project 工具开关
+- 黑名单无法穷举（`git push --force`、`git reset --hard` 等仍由确认弹窗兜底）；`run_command` 内的 Shell 写入不受 PathGuard 约束
+- 无工具权限分级、无 per-project 工具开关；plan/build 白名单只提供生成器与过滤接口，尚未接 UI 模式
 - 自定义工具注入入口已就绪，但尚无真实使用场景验证
-- ask_user 等待期间监听 `ToolContext.signal`（run 级取消信号，由 Agent 注入），中断返回「用户交互已被中断」；超时仍由宿主回调负责
-- 运行中的工具在 abort 时由外层竞速立即返回 `interrupted` 结果，但底层子进程 / HTTP 请求**不会被强制终止**（长任务取消仍属后续议题）
+- ask_user 等待期间监听 `ToolContext.signal`，中断返回「用户交互已被中断」；超时仍由宿主回调负责
+- `run_command` / `web_fetch` 已自行收口中断（终止进程组 / 中止 HTTP 并快速返回），其余工具仍由外层竞速；未监听信号的第三方工具可能继续在内部等待
+- 进程组终止语义在 macOS / Linux 可用，Windows 不保证；落盘日志可能含密钥，依赖 `0600` 与保留策略限制暴露面
 - web_fetch 不支持自定义请求头，需要鉴权的地址抓不了；无域名黑白名单、不拦截内网地址；重定向中间跳链不可见
 - web_fetch 的图片等二进制内容只回显元信息（ToolResult 无附件通道），且不缓存响应
 
@@ -133,3 +147,4 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 | 2026-10-25 | 门控等待可中断：`ToolContext` 新增可选 `signal`（Agent 每个 run 注入）；ask_user 用该信号协作式中断等待，返回「用户交互已被中断」；运行中工具（run_command / web_fetch）暂不响应中断 | `changes/010-abortable-gates/` |
 | 2026-11-08 | 结果截断收口到 `ToolManager.execute()` 出口（100KB，默认保留头部、`run_command` 保留尾部）；`ToolResult.interrupted` 标记中断的执行中结果；ContextManager 入口截断移除 | 006-engine-resilience |
 | 2026-12-04 | M5 决策：工具声明预算 `maxResultSizeChars` + `truncate` 兜底；`ToolResult` 截断元数据；`run_command` 改尾部并试点落盘 `tool-results/`；把"唯一截断点"修正为"内核层唯一安全上限"（第五期实施） | 006-engine-resilience（复盘 M5） |
+| 2026-12-09 | 第五期落地：元数据必填（9 工具全声明）；`ToolManager` 按 `truncate` 截断、`ToolOrchestrator` 按 `abortMode` 收口；`run_command` 黑名单 / env 白名单 / 进程组终止 / 尾部 10K + 落盘；PathGuard 保护 `.agent` 写入；plan/build 白名单生成器与过滤接口；内置工具接入 `context.signal` | [007-tool-metadata-and-safety](../../../electron-main/openspec/changes/007-tool-metadata-and-safety/change.md) |

@@ -87,7 +87,7 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 - [x] 5.7 白名单生成器 + `ToolManager` 过滤接口，补 plan 集合断言
 - [x] 5.8 `normalizeDanglingToolCalls` + 事件 `{step, attempt}` 坐标
 - [x] 5.9 早到确认键收窄为 `sessionId:runId:toolCallId`，Run 结束/abort/切换清理
-- [ ] 5.10 同步 mock 剧本与演示按钮；更新 `tool-system.md` / `agent-engine.md`；`pnpm check`
+- [x] 5.10 同步 mock 剧本与演示按钮；更新 `tool-system.md` / `agent-engine.md`；`pnpm check`
 
 ## 6. 验收
 
@@ -197,3 +197,14 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
   新增未知 id 丢弃、Run 结束跨轮隔离用例，重写早到/ TTL 用例。
 - 验证：`pnpm check` 全绿（electron-main 164 用例，含 SessionHost 25 例）。
 - 偏差：无。
+
+### 5.10（2026-12-09）
+
+- mock 剧本：新增「危险命令」（`rm -rf /` 经确认后仍被黑名单拦截）与「受保护目录」
+  （`write_file` 写 `.agent/config.json` 被 PathGuard 拒绝）两个场景；更新「工具中断」文案为
+  工具自身的「命令执行被中断（进程组已终止）」，「长输出」说明尾部保留与落盘路径；默认话术清单同步。
+- `ChatInput` 开发态演示按钮追加「危险命令」「受保护目录」。
+- 文档：`tool-system.md` 写全元数据契约、第五期截断/落盘现状、PathGuard `.agent`、plan 白名单生成器、
+  abort 分工与已知限制；`agent-engine.md` 更新事件坐标、中断三分类的 self/race 表现、崩溃兜底状态与限制。
+- 验证：mock JSON 可解析；`pnpm check` 全绿。
+- 偏差：`maxResultSizeChars` 仍只是工具自身声明，内核未按工具预算做二次截断；`ToolResult` 仍无结构化截断元数据。

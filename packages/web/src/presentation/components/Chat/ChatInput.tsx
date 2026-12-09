@@ -42,6 +42,8 @@ const DEV_SCENARIOS = [
   '工具拒绝',
   '提问',
   '长输出',
+  '危险命令',
+  '受保护目录',
 ] as const;
 
 export default function ChatInput() {
