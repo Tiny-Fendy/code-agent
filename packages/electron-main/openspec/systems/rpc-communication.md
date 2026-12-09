@@ -71,6 +71,7 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 | `chat.send` | Server Streaming | Agent 事件流（机制第一个深接入使用方，见 §5） |
 | `chat.confirmTool` / `chat.answerUserInput` | Unary | 工具确认与 ask_user 回答回传 |
 | `chat.listSessions` / `chat.getTranscript` / `chat.createSession` | Unary | 历史列表、只读流水与新建会话（§5.4） |
+| `chat.getRunTrace` | Unary | 读取单次 Run 的运行轨迹（只读；第七期，§5.6） |
 
 机制支持的全部模式（含未落地的 client-stream / bidi 演进路径）见 rpc 包文档。
 远期：terminal 服务接入时复用同一套流标识、终局与取消原语。
@@ -156,6 +157,13 @@ RPC 的取消语义是**立即收口**，内核的收口语义是**必须记账*
 - 这是有意的取舍：取消必须即时，不能让用户等长任务结束；代价是中断收口结果不经由该条流回传。
 - 若未来要求"取消后仍推送收口帧再结束"，需改 Router 的取消时序（延迟 `end`），属于协议级变更，须另行记录。
 
+### 5.6 运行轨迹读取（第七期）
+
+- `chat.getRunTrace(runId)` 只读，来源于 `runs/<runId>.trace.jsonl`；不修改任何状态。
+- 正常 Run 返回完整轨迹与 `end`；未终局的 Run 返回已有轨迹与 `status: 'crashed'`，供 UI 展示现场。
+- 轨迹只含结构元数据，不含 `text_delta`、工具参数与完整结果；缺失 trace 的旧 Run 返回空数组。
+- 崩溃只做观测，不触发恢复；恢复仍走 §5.1 的既有语义。
+
 ---
 
 ## 6. 错误模型应用约定
@@ -196,6 +204,8 @@ RPC 的取消语义是**立即收口**，内核的收口语义是**必须记账*
 
 ## 9. 变更记录
 
+- 2026-12：规划第七期观测：新增只读 `chat.getRunTrace`（§5.6），崩溃 Run 返回已有轨迹与 `crashed`，
+  不参与恢复。仅记录设计，不在本期实现。
 - 2026-11：第四期引擎健壮性接入：`chat.NOT_INITIALIZED` 业务码；确认早到决议缓冲（30s TTL）；
   `chat.LLM_FAILED` 透传 `kind/retryable/attempts/hint`；取消改为「立即关闭流 + 内核后台排空收口」（§5.5）。
   复审记录见 [changes/006-engine-resilience/change.md](../changes/006-engine-resilience/change.md)。

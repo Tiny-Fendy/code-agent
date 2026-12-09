@@ -144,6 +144,16 @@ Run            一次用户发送 → 一个 RunRecord / 一个 SendResult
 
 > 层边界：v2 方向中 Agent 是运行环境（进程）、Session 属会话层/应用层，见 [v2 架构方向](../../../../docs/blueprint/agent-v2-architecture.md)。v1 实现仍由 Session 承载多轮编排，本期不搬迁。
 
+### 3.9 运行轨迹（观测输出，第七期）
+
+- 内核把 `AgentEvent` 投影为 `TraceEntry`：保留 Step / Attempt / ToolBatch 的结构、状态、耗时、token、
+  错误分类、截断/落盘标记；丢弃 `text_delta` 与完整工具结果，避免与 RunRecord 重复存储。
+- 内核只声明 `RunTraceSink.append(runId, entry)` 端口；文件、轮转、保留、展示、崩溃推导都由宿主负责。
+  sink 失败只记日志，不中断 Run。
+- 轨迹是观测数据：不进入 `ContextManager`、不参与恢复、不改变终局；崩溃 Run 由宿主在读取时推导为 `crashed`。
+- 与日志的分工：轨迹回答"经过哪些 Step、结果如何"，日志回答"为什么报错、在哪抛异常"；
+  两者都以 `runId` 关联，互不替代。
+
 ## 4. 关键设计决策
 
 | 决策 | 理由 |
@@ -164,6 +174,8 @@ Run            一次用户发送 → 一个 RunRecord / 一个 SendResult
 | finish 是标准工具而非硬编码特殊逻辑 | LLM 只能通过工具调用来表达意图；工具机制天然支持 schema 校验、错误回灌、结果回传 |
 | Attempt 成功才提交 assistant 消息 | 失败 Attempt 可以自由重试；历史里不会出现半截消息，配对缺口只可能来自进程崩溃 |
 | 历史合法性由请求前规范化兜底 | 中断、异常、恢复等所有路径共用同一道不变量，不要求每个退出点各自补齐 |
+| 观测与展示分离 | 内核只产出轨迹数据与 `RunTraceSink` 端口，不碰文件/UI；宿主决定落盘、保留与渲染 |
+| 轨迹边跑边追加 | RunRecord 结束时才写，无法支撑崩溃定位；逐事件追加、边界 fsync 才能保留现场 |
 
 ## 5. 参数默认值
 

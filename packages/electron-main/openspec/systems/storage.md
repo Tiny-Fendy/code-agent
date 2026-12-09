@@ -25,9 +25,11 @@
 <userData>/
 ├── config.json
 ├── permissions.json                      # 只建分区，第九期使用
+├── logs/                                 # 第七期：运行日志（JSONL，按大小/天数轮转）
 └── sessions/<sessionId>/
     ├── meta.json
     ├── runs/<runId>.json                 # 按 Run 独立文件，避免追加日志撕裂
+    ├── runs/<runId>.trace.jsonl          # 第七期：运行轨迹（一 Run 一文件，边跑边追加）
     ├── summaries/<summaryId>.json
     └── snapshots/                        # 只建分区，第七期使用
 ```
@@ -87,6 +89,9 @@
   再更新 meta。进程在任意时刻崩溃，最多丢失当前轮的终局补全，不会丢失"这一轮已开始"的事实。
 - **未终局即中断**：加载时 `outcome` 或 `endedAt` 缺失的 Run 一律返回
   `{ outcome: { status: 'interrupted' }, endedAt: startedAt, messages: [] }`。
+- **崩溃现场（第七期）**：`runs/<runId>.trace.jsonl` 边跑边追加，正常结束写 `end`；
+  加载时若 Run header 为 `running` 且 trace 无 `end`，只读推导为 `crashed` 供观测展示，
+  不改写 RunRecord、不参与恢复。与上面的 `status:'interrupted'` 恢复语义相互独立。
 - **中断轮次只保留元信息（有意取舍，不是遗漏）**：崩溃轮次在磁盘上只有 header，
   恢复后保留 `runId / index / input / startedAt`，消息内容为空并以 `interrupted` 标记，
   不追加半截消息。理由：
@@ -200,6 +205,9 @@
 
 ## 10. 变更记录
 
+- 2026-12：规划第七期观测能力：新增 `runs/<runId>.trace.jsonl`（边跑边追加、`end` 终局标记、
+  读取时推导 `crashed`）与 `logs/`（宿主文件日志）；保留策略 trace 50 个 Run、日志 7 天/15MB。
+  仅记录设计，不在本期实现。
 - 2026-11：第四期接入：`StoredMessage` 增加可选 `interrupted` 本地标记并随加载恢复；
   用户中断与崩溃中断的语义区分见 §5。复审记录见
   [changes/006-engine-resilience/change.md](../changes/006-engine-resilience/change.md)。

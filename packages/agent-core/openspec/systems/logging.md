@@ -85,9 +85,12 @@ new Agent(config, projectPath, options?)
 - LLM Provider（OpenAICompatibleProvider）内部不埋点：Provider 构造不含 logger；其网络/解析失败已通过 LLMEvent(error) 由 Agent 层「LLM 调用失败」error 埋点覆盖，避免 logger 硬塞进 Provider 构造
 - ConsoleLogger 仅输出控制台，不写实体文件；宿主可自实现 Logger 写文件
 - 暂无 request-id / trace-id 贯穿，按需后续扩展
+- 第七期计划：宿主侧实现 `FileLogger`（JSONL + 按大小/天数轮转 + 脱敏），
+  以 `runId / step / toolCallId` 关联运行轨迹；内核 Logger 契约不变
 
 ## 7. 变更记录
 
 | 日期 | 变更 |
 |------|------|
+| 2026-12 | 规划第七期观测：宿主侧文件日志与 `runId` 关联；与运行轨迹（`TraceEntry` / `RunTraceSink`）分工见 agent-engine §3.9 |
 | 2026-10-19 | 落地：contracts 类型扩展（AgentOptions / ToolContext.logger）、ConsoleLogger/NullLogger、三处注入、全链路埋点、单测 15 项 |

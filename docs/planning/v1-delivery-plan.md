@@ -198,7 +198,7 @@
 
 **交付物**
 
-- 工具元数据模型：`readOnly / destructive / network / requiresConfirmation / paramPatterns`；所有工具声明完整，经 `ToolManager` 暴露。`paramPatterns` 本期只入模型，v1 不用于权限匹配（Q1 缩减后按工具名匹配）。
+- 工具元数据模型：`readOnly / destructive / network / requiresConfirmation / paramPatterns`，并补齐 `abortMode`（`race`/`self`，见 M3 决议）与 `maxResultSizeChars` / `truncate`（见 M5 决议）；所有工具声明完整，经 `ToolManager` 暴露。`paramPatterns` 本期只入模型，v1 不用于权限匹配（Q1 缩减后按工具名匹配）。第九期的 `ToolPolicy` 只消费这些元数据，不另造 `mode` 字段。
 - `run_command` 安全边界：
   - 危险命令黑名单（`rm -rf`、`git push --force`、`git reset --hard`、`sudo`、写系统路径等），命中时强确认或直接拒绝；
   - 环境变量白名单最小化（`PATH` / `HOME` / `LANG` 等），不再继承完整 `process.env`；
@@ -284,7 +284,14 @@
   - **不设"接受/拒绝"**：改动早已落盘，用 pending 语义会误导；
   - 不设"标记已阅"，也不做"已阅"状态；
   - 高风险命令的确认卡片标注"此操作无法通过回滚撤销"（复用第五期黑名单判定）。
-- 测试：快照创建/保留/清理（含启动清理）、单文件与全部回滚、mtime 冲突、diff 数据结构、无改动时不出面板。
+- 运行轨迹与日志（观测能力，不承载恢复）：
+  - 内核只定义 `TraceEntry` 投影与 `RunTraceSink` 端口，不碰文件与展示；投影丢弃 `text_delta` 与完整结果，只保留 Step / Attempt / ToolBatch 的结构、状态、耗时、token、截断/落盘标记。
+  - 宿主把每个事件即时追加到 `sessions/<id>/runs/<runId>.trace.jsonl`（一 Run 一文件，不目录化）；Step/工具结束与终局处 fsync，崩溃最多丢最后几行；正常结束写 `end` 标记。
+  - 崩溃状态只在读取时推导（header 为 `running` 且无 `end` → `crashed`），只展示最后 N 条，不修改 RunRecord、不触发恢复。
+  - 日志独立成线：`userData/logs/app-YYYYMMDD.jsonl`，按大小/天数轮转，带 `runId / step / toolCallId`，默认脱敏，不记录工具参数与内容。
+  - 保留：trace 50 个 Run，日志 7 天或 15MB；快照仍为 3 个 Run。
+  - Web 与 diff 共用"Run 详情"抽屉，Tab 为「变更 / 运行」；新增只读 RPC `chat.getRunTrace(runId)`，崩溃 Run 返回已有轨迹与 `status:'crashed'`。
+- 测试：快照创建/保留/清理（含启动清理）、单文件与全部回滚、mtime 冲突、diff 数据结构、无改动时不出面板；轨迹投影与追加、崩溃推导、脱敏与轮转。
 
 **结束判定**
 
@@ -292,8 +299,11 @@
 - 用户并发修改后写入被拦截并展示差异，不覆盖。
 - 会话进行到第 4 个 Run 后，第 1 个 Run 的快照目录被清理；启动后残留快照被补清理；`snapshots/` 不会无限增长。
 - 高风险命令有"不可回滚"提示；`pnpm check` 全绿。
+- 重启后可打开上一轮 Run 的运行详情；单轮 trace < 50KB，且不含 `text_delta` 与完整工具输出。
+- 人为中断进程后重启，未终局 Run 显示 `crashed` 与最后 N 条轨迹，RunRecord 不被改写。
+- 日志轮转生效；含假密钥的工具输出在 trace 与日志中均不出现原文。
 
-**粗估**：8–12 人日（L）。
+**粗估**：14–20 人日（L，含观测 6–9 人日）。
 
 **风险**
 
@@ -302,6 +312,9 @@
 - mtime 容易被编辑器触碰产生误报，需要内容 hash 兜底。
 - 回滚本身也是写文件，需绕过"再生成快照"的递归。
 - 3 轮保留窗口意味着更早的改动无法回滚，这是有意的容量取舍；UI 需说明该限制。
+- 轨迹与日志的体积、隐私与保留策略需要持续观察；默认不记工具参数，调试开关必须显式开启。
+- 逐事件 fsync 代价高，只在边界 fsync；极端崩溃可能丢最后几行轨迹。
+- 崩溃检测只做只读推导，不提供恢复；若需要恢复半截运行，必须另立方案。
 
 ---
 
@@ -346,6 +359,7 @@
 - 权限持久化：`permissions.json`（第三期已建分区），schema 版本化。
 - 简单允许/拒绝列表：按**工具名**匹配的 `allow` / `deny` 清单；命中 `allow` 跳过确认，命中 `deny` 直接返回拒绝结果，其余仍走确认。
 - 接入 `SessionHost` 的 confirm 路由：先查清单，再走 UI 确认。
+- `ToolPolicy` 宿主策略端口：`decide(tool, call) => 'allow' | 'ask' | 'deny'`；构造工具列表时过滤 `deny`（模型不可见），执行前再判一次（防绕过）；异常按 `deny` 处理（fail-closed）；只消费第五期元数据，内核不出现 `mode` 分支。
 - 清单维护：默认以配置文件为准；若做 UI，只做设置页内的简单列表，不做规则管理页、不做 `paramPatterns` 匹配。
 - Plan / Build 双模式：模式开关 + 第五期白名单 + 提示词，写工具在 plan 下列表中不可见。
 - TodoWrite：工具 + 清单 UI + 落盘。
@@ -380,7 +394,10 @@
 
 第五期 C ──┬─→ 第六期 验证（.agent/ 受保护、run_command 边界）
            ├─→ 第七期 审阅（高危命令"不可回滚"提示）
+           ├─→ 第七期 观测（事件坐标 `{step, attempt}` 与工具元数据稳定后才可投影轨迹）
            └─→ 第九期（条件：plan 白名单；简单清单只按工具名，不依赖 paramPatterns）
+
+第七期 观测 ──→ 第八期 评测（trace 作为评测样本/回放输入）
 
 第四期 B ──→ 第八期 评测（错误分类与流式解析稳定后才做 L2.5）
 第六期 验证 ──→ 第八期 评测（L3 的判定依赖验证命令）
@@ -435,13 +452,17 @@
 | Plan / Build | 条件期次 | 白名单生成器 + `ToolManager` 过滤接口；提示词不是唯一约束 | 第五期 |
 | TodoWrite | 条件期次 | 工具注册表 + `SessionStore` 持久化；不预建表 | 第九期（条件） |
 | 变更审阅 | 第七期前 | `Run.changeSet`、`sessions/<id>/snapshots/`、写工具 `SnapshotPort` | 第三期 |
+| 运行轨迹与日志 | 第七期 | `runId`/`step`/`attempt` 坐标、`TraceEntry` 投影缝、`runs/<runId>.trace.jsonl` 命名 | 第四 / 第五期 |
+| 崩溃现场恢复 | v1 不做 | 崩溃只按只读推导展示，不写回；若做恢复另立方案 | 第七期 |
+| OTel 导出 / 成本面板 | v1 不做 | 事件字段保持稳定，可投影为 span；不引入 SDK | 第七期 |
+| 工具策略端口 `ToolPolicy` | 第九期（条件） | 第五期元数据 `readOnly/destructive/network` 已可消费；confirm 端口可插拔 | 第五期 |
 | 「标记已阅」精细 UX | v1 不做（Q3） | 不建"已阅"字段与状态；快照清理只按 Run 轮次 | — |
 | 验证 | 第六期前 | `Run.verification`、`.agent/` 受保护、system prompt 组装缝 | 第三 / 第五期 |
 | 项目记忆 | 第六期 | `SessionScope.projectMemory`（宿主读入，内核不碰 fs） | 第三 / 第六期 |
 | 多模型切换 | v1 仅 OpenAI 兼容 | `Run.model`；Provider 能力声明（上下文窗口 / 是否支持 tools） | 第三 / 第四期 |
 | diff 面板 | 第七期 | Message parts 可扩展；领域层不绑定具体 UI 组件 | 第七期 |
 | L2.5 录制回放 | 第八期 | LLM Provider 注入缝（已有）；原始流式帧可记录 | 第八期 |
-| L3 任务评测 | 第八期 | Run 稳定 message id、工具轨迹可断言 | 第三 / 第八期 |
+| L3 任务评测 | 第八期 | Run 稳定 message id、工具轨迹可断言（第七期 trace 直接复用） | 第三 / 第七 / 第八期 |
 | 012 执行生命周期 | 待评估 | 不新增事件；能从现有事件还原的阶段不开口 | 第八期 |
 | 容器 / 沙箱 | 明确不做 | preload 单文件约束；`sandbox: true` 只做验证项 | 第八期 |
 | 文件变更监听 | 明确不做（D2） | 不预留 | — |
