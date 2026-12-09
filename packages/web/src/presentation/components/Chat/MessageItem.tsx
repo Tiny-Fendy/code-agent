@@ -22,21 +22,25 @@ export default function MessageItem({ message: msg }: MessageItemProps) {
   const { retry, isStreaming } = useChatStream();
   const isUser = msg.role === 'user';
   const ctx = { role: msg.role, streaming: msg.streaming };
+  // 只有错误、没有任何内容的助手消息（如鉴权失败）不渲染空气泡，仅显示错误提示
+  const showBubble = msg.parts.length > 0 || msg.streaming;
 
   return (
     <div className={`message-item ${isUser ? 'message-user' : 'message-assistant'}`}>
-      <div className="message-bubble">
-        {msg.parts.map((part, idx) => (
-          <Fragment key={partKey(part, idx)}>{renderPart(part, ctx)}</Fragment>
-        ))}
+      {showBubble && (
+        <div className="message-bubble">
+          {msg.parts.map((part, idx) => (
+            <Fragment key={partKey(part, idx)}>{renderPart(part, ctx)}</Fragment>
+          ))}
 
-        {/* 流式中且没有内容：显示「思考中」占位 */}
-        {msg.streaming && msg.parts.length === 0 && (
-          <Text type="secondary" italic>
-            思考中…
-          </Text>
-        )}
-      </div>
+          {/* 流式中且没有内容：显示「思考中」占位 */}
+          {msg.streaming && msg.parts.length === 0 && (
+            <Text type="secondary" italic>
+              思考中…
+            </Text>
+          )}
+        </div>
+      )}
 
       {msg.error && (
         <MessageErrorNotice
