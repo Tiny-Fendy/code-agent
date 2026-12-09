@@ -77,7 +77,7 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
 - [x] 5.1 契约：扩展 `Tool` / `BaseTool`，更新 `ToolManager.test.ts` 替身工具
 - [x] 5.2 声明：9 个内置工具补齐字段；新增元数据契约测试与 `toDefinition()` 断言
 - [x] 5.3 消费：`ToolManager.clampResult` 改读 `truncate`；`ToolOrchestrator` 改读 `abortMode`
-- [ ] 5.4 `run_command`：黑名单、env 白名单、`detached` + 进程组 kill、尾部 10K、落盘试点
+- [x] 5.4 `run_command`：黑名单、env 白名单、`detached` + 进程组 kill、尾部 10K、落盘试点
 - [ ] 5.5 切换 `run_command` / `web_fetch` 为 `self`，补"信号后快速返回"契约测试
 - [ ] 5.6 PathGuard：`.git` / `.agent/` 写保护，补拒绝用例
 - [ ] 5.7 白名单生成器 + `ToolManager` 过滤接口，补 plan 集合断言
@@ -115,3 +115,17 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
   `ToolManager.test.ts` 补元数据完整性与头/尾截断用例。
 - 验证：agent-core 29 个文件 / 288 个用例通过；`build:agent` 通过。
 - 偏差：无。
+
+### 5.4（2026-12-09）
+
+- 新增 `commandSafety.ts`：灾难性命令黑名单（`rm -rf /`、`~`、`$HOME` 及其 `/*` 变体、
+  `mkfs`、`dd of=/dev/`、fork bomb）；其余高危命令仍由确认弹窗兜底。
+- `RunCommandTool`：env 只传白名单 + `CODE_AGENT_ENV_ALLOW` 补充项；`detached` 进程组 +
+  `killTree`（SIGTERM → 宽限 SIGKILL）；abort 时返回 `interrupted:true`；
+  输出保留尾部 10K、退出信息置尾；超过 10K 时完整输出落盘到
+  `.code-agent/tool-results/<toolCallId>.log`（目录 0700、文件 0600、自动 `.gitignore`）。
+- 新增 `RunCommandTool.test.ts` 12 个用例：黑名单、尾部、落盘权限、env 白名单/补充、
+  abort/已 abort、cwd 逃逸、超时。
+- 验证：agent-core 29 个文件 / 295 个用例通过；`build:agent` 通过。
+- 偏差：落盘清理由"会话关闭清理"改为"每次落盘后保留最近 50 个、并删除超过 7 天"；
+  会话层尚无关闭钩子，写在工具内更自洽。`abortMode` 仍为 `race`，5.5 再切 `self`。
