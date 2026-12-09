@@ -30,6 +30,12 @@ export class ListDirTool extends BaseTool<typeof listDirParams> {
   description = '列出指定目录下的文件和子目录。不传参数时列出项目根目录。';
   readonly parameters = listDirParams;
   requiresConfirmation = false;
+  readOnly = true;
+  destructive = false;
+  network = false;
+  abortMode: 'race' | 'self' = 'race';
+  maxResultSizeChars = 100_000;
+  truncate: 'head' | 'tail' = 'head';
 
   /** 路径安全校验（防逃逸、防符号链接穿越） */
   private pathGuard: PathGuard;

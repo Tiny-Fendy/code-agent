@@ -37,12 +37,6 @@ const ABORTED_RESULT: ToolResult = {
   error: '任务已中断，工具未执行',
 };
 
-/**
- * 自身已处理取消语义的工具：它们在内部 race 取消信号并返回精确文案，
- * 外层再竞速会覆盖成通用「可能已产生副作用」，造成误导。
- */
-const SELF_ABORTING_TOOLS = new Set(['ask_user']);
-
 export interface ToolOrchestratorDeps {
   toolManager: ToolManager;
   contextManager: ContextManager;
@@ -136,8 +130,8 @@ export class ToolOrchestrator {
       ...this.deps.getToolContext(),
       toolCallId: toolCall.id,
     });
-    // 自身已处理取消的工具（如 ask_user）直接用其结果，不套外层竞速
-    const selfAborting = SELF_ABORTING_TOOLS.has(toolCall.name);
+    // 自身已处理取消的工具（abortMode='self'）直接用其结果，不套外层竞速
+    const selfAborting = toolManager.get(toolCall.name)?.abortMode === 'self';
     const raced = selfAborting
       ? await execution
       : await raceAbort(execution, this.deps.getSignal());

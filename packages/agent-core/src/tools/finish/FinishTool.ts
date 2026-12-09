@@ -20,6 +20,12 @@ export class FinishTool extends BaseTool<typeof finishParams> {
   description = '任务完成时调用，输出最终总结并结束当前对话循环。仅在确认所有子任务已完成、无遗留问题时使用。';
   readonly parameters = finishParams;
   requiresConfirmation = false;
+  readOnly = true;
+  destructive = false;
+  network = false;
+  abortMode: 'race' | 'self' = 'race';
+  maxResultSizeChars = 100_000;
+  truncate: 'head' | 'tail' = 'head';
 
   protected async run(
     params: Type.Static<typeof finishParams>,

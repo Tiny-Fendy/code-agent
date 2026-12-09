@@ -35,6 +35,30 @@ export interface Tool {
   /** 是否需要用户确认后才能执行 */
   requiresConfirmation: boolean;
 
+  /** 只读：不修改项目内文件与外部状态 */
+  readOnly: boolean;
+
+  /** 破坏性：可能删除 / 覆盖数据或执行不可逆操作 */
+  destructive: boolean;
+
+  /** 需要出网 */
+  network: boolean;
+
+  /** 参数中与破坏性操作相关的字段名（后续策略消费，可选） */
+  paramPatterns?: string[];
+
+  /**
+   * 取消语义：'race' 由外层与取消信号竞速；'self' 工具自身监听信号
+   * 并返回精确结果，外层不得再用通用文案覆盖。
+   */
+  abortMode: 'race' | 'self';
+
+  /** 工具层结果预算（字符），由工具自身消费，不改变内核绝对上限 */
+  maxResultSizeChars: number;
+
+  /** 内核超限截断时保留的方向 */
+  truncate: 'head' | 'tail';
+
   /**
    * 执行工具
    * @param params LLM 解析出的参数（未经校验的原始值）
@@ -57,6 +81,12 @@ export abstract class BaseTool<S extends TSchema = TSchema> implements Tool {
   abstract description: string;
   abstract readonly parameters: S;
   abstract requiresConfirmation: boolean;
+  abstract readOnly: boolean;
+  abstract destructive: boolean;
+  abstract network: boolean;
+  abstract abortMode: 'race' | 'self';
+  abstract maxResultSizeChars: number;
+  abstract truncate: 'head' | 'tail';
 
   /** 参数校验器：首次 execute 时由 schema 编译并缓存，不随调用重建 */
   private validator?: Validator<S>;

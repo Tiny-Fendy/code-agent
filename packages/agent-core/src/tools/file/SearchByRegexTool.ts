@@ -31,6 +31,12 @@ export class SearchByRegexTool extends BaseTool<typeof searchByRegexParams> {
   description = '在项目中搜索匹配正则表达式的内容。返回文件路径、行号和匹配行。';
   readonly parameters = searchByRegexParams;
   requiresConfirmation = false;
+  readOnly = true;
+  destructive = false;
+  network = false;
+  abortMode: 'race' | 'self' = 'race';
+  maxResultSizeChars = 100_000;
+  truncate: 'head' | 'tail' = 'head';
 
   /** 路径安全校验（防逃逸、防符号链接穿越） */
   private pathGuard: PathGuard;

@@ -27,6 +27,12 @@ export class ReadFileTool extends BaseTool<typeof readFileParams> {
   description = '读取文件内容并显示行号。大文件需要分段读取。';
   readonly parameters = readFileParams;
   requiresConfirmation = false;
+  readOnly = true;
+  destructive = false;
+  network = false;
+  abortMode: 'race' | 'self' = 'race';
+  maxResultSizeChars = 100_000;
+  truncate: 'head' | 'tail' = 'head';
 
   /** 路径安全校验（防逃逸、防符号链接穿越） */
   private pathGuard: PathGuard;

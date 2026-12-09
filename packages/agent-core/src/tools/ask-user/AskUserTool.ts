@@ -47,6 +47,12 @@ export class AskUserTool extends BaseTool<typeof askUserParams> {
     '不要用它询问是否可以使用工具；能通过读文件、搜索自行确认的信息不要问用户。';
   readonly parameters = askUserParams;
   requiresConfirmation = false;
+  readOnly = true;
+  destructive = false;
+  network = false;
+  abortMode: 'race' | 'self' = 'self';
+  maxResultSizeChars = 100_000;
+  truncate: 'head' | 'tail' = 'head';
 
   protected async run(
     params: Type.Static<typeof askUserParams>,

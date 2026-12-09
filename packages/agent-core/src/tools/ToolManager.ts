@@ -24,8 +24,6 @@ import { WebFetchTool } from './web-fetch/index.js';
 
 /** 工具结果统一截断上限（字符）：超过后进入上下文前只保留一段 */
 const TOOL_RESULT_MAX_CHARS = 100_000;
-/** 这些工具的关键信息在输出尾部（退出码 / 汇总），截断时保留尾部 */
-const TAIL_TRUNCATED_TOOLS = new Set(['run_command']);
 
 export class ToolManager {
   private tools = new Map<string, Tool>();
@@ -116,24 +114,26 @@ export class ToolManager {
   /**
    * 工具结果出口截断（唯一截断点）
    *
-   * 默认保留头部（文件内容/报错起始），run_command 保留尾部（退出码/汇总）。
+   * 保留方向由被调用工具声明的 truncate 决定（找不到工具时按头部）；
+   * 绝对上限仍是内核常量，不随工具的 maxResultSizeChars 变化。
    */
   private clampResult(toolName: string, result: ToolResult): ToolResult {
     const content = result.content;
     if (content.length <= TOOL_RESULT_MAX_CHARS) return result;
 
+    const keep = this.tools.get(toolName)?.truncate ?? 'head';
     const omitted = content.length - TOOL_RESULT_MAX_CHARS;
     const marker = `\n...[已截断 ${omitted} 字符]...\n`;
-    const keep = TOOL_RESULT_MAX_CHARS - marker.length;
-    const truncated = TAIL_TRUNCATED_TOOLS.has(toolName)
-      ? marker + content.slice(content.length - keep)
-      : content.slice(0, keep) + marker;
+    const keptChars = TOOL_RESULT_MAX_CHARS - marker.length;
+    const truncated = keep === 'tail'
+      ? marker + content.slice(content.length - keptChars)
+      : content.slice(0, keptChars) + marker;
 
     this.logger.warn('工具结果超限截断', {
       tool: toolName,
       length: content.length,
       limit: TOOL_RESULT_MAX_CHARS,
-      keep: TAIL_TRUNCATED_TOOLS.has(toolName) ? 'tail' : 'head',
+      keep,
     });
     return { ...result, content: truncated };
   }

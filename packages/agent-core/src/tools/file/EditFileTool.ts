@@ -33,6 +33,12 @@ export class EditFileTool extends BaseTool<typeof editFileParams> {
     '如果 old_string 有多处匹配，需要设置 replace_all=true。';
   readonly parameters = editFileParams;
   requiresConfirmation = true;
+  readOnly = false;
+  destructive = false;
+  network = false;
+  abortMode: 'race' | 'self' = 'race';
+  maxResultSizeChars = 100_000;
+  truncate: 'head' | 'tail' = 'head';
 
   /** 路径安全校验（防逃逸、防符号链接穿越） */
   private pathGuard: PathGuard;

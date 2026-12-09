@@ -51,6 +51,12 @@ export class RunCommandTool extends BaseTool<typeof runCommandParams> {
 3. 优先使用非交互式命令，避免需要用户输入的场景`;
   readonly parameters = runCommandParams;
   requiresConfirmation = true;
+  readOnly = false;
+  destructive = true;
+  network = false;
+  abortMode: 'race' | 'self' = 'race';
+  maxResultSizeChars = 10_000;
+  truncate: 'head' | 'tail' = 'tail';
 
   private pathGuard: PathGuard;
 

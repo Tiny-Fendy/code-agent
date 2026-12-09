@@ -10,6 +10,12 @@ class BombTool extends BaseTool {
   description = 'test';
   parameters = { type: 'object', properties: {} } as any;
   requiresConfirmation = false;
+  readOnly = true;
+  destructive = false;
+  network = false;
+  abortMode: 'race' | 'self' = 'race';
+  maxResultSizeChars = 100_000;
+  truncate: 'head' | 'tail' = 'head';
   async execute(): Promise<any> {
     throw new Error('boom');
   }
@@ -24,9 +30,20 @@ class BigContentTool extends BaseTool {
   description = 'test';
   parameters = { type: 'object', properties: {} } as any;
   requiresConfirmation = false;
-  constructor(private readonly content: string, name = 'big') {
+  readOnly = true;
+  destructive = false;
+  network = false;
+  abortMode: 'race' | 'self' = 'race';
+  maxResultSizeChars = 100_000;
+  truncate: 'head' | 'tail';
+  constructor(
+    private readonly content: string,
+    name = 'big',
+    truncate: 'head' | 'tail' = 'head',
+  ) {
     super();
     this.name = name;
+    this.truncate = truncate;
   }
   protected async run() {
     return { success: true, content: this.content };
@@ -57,6 +74,28 @@ describe('ToolManager', () => {
       expect(def.name).toBeTruthy();
       expect(def.description).toBeTruthy();
       expect(def.parameters?.type).toBe('object');
+    }
+  });
+
+  it('内置工具均声明完整元数据，且 toDefinition 不暴露元数据', () => {
+    for (const name of tm.getToolNames()) {
+      const tool = tm.get(name)!;
+      expect(typeof tool.readOnly).toBe('boolean');
+      expect(typeof tool.destructive).toBe('boolean');
+      expect(typeof tool.network).toBe('boolean');
+      expect(typeof tool.requiresConfirmation).toBe('boolean');
+      expect(['race', 'self']).toContain(tool.abortMode);
+      expect(typeof tool.maxResultSizeChars).toBe('number');
+      expect(['head', 'tail']).toContain(tool.truncate);
+      expect(
+        tool.paramPatterns === undefined || Array.isArray(tool.paramPatterns),
+      ).toBe(true);
+
+      expect(Object.keys(tool.toDefinition()).sort()).toEqual([
+        'description',
+        'name',
+        'parameters',
+      ]);
     }
   });
 
@@ -96,9 +135,29 @@ describe('ToolManager', () => {
     expect(result.content).not.toContain('B');
   });
 
+  it('截断方向由工具元数据 truncate 决定', async () => {
+    const manager = new ToolManager(sandbox);
+    manager.register(
+      new BigContentTool('H'.repeat(120_000) + 'TAIL_MARK', 'head_tool', 'head'),
+    );
+    manager.register(
+      new BigContentTool('HEAD_MARK' + 'T'.repeat(120_000), 'tail_tool', 'tail'),
+    );
+
+    const head = await manager.execute('head_tool', {}, ctx);
+    expect(head.content.startsWith('H')).toBe(true);
+    expect(head.content).not.toContain('TAIL_MARK');
+
+    const tail = await manager.execute('tail_tool', {}, ctx);
+    expect(tail.content.endsWith('T')).toBe(true);
+    expect(tail.content).not.toContain('HEAD_MARK');
+  });
+
   it('run_command 超限时保留尾部（退出码/汇总在末尾）', async () => {
     const manager = new ToolManager(sandbox);
-    manager.register(new BigContentTool('A'.repeat(120_000) + 'EXIT_CODE=0', 'run_command'));
+    manager.register(
+      new BigContentTool('A'.repeat(120_000) + 'EXIT_CODE=0', 'run_command', 'tail'),
+    );
     const result = await manager.execute('run_command', {}, ctx);
     expect(result.content.length).toBeLessThanOrEqual(100_000);
     expect(result.content.endsWith('EXIT_CODE=0')).toBe(true);

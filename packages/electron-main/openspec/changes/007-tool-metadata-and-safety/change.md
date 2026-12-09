@@ -1,0 +1,117 @@
+# 变更记录：第五期（工具元数据与安全）
+
+- 日期 / 期次：2026-12-09 / 第五期（C）
+- 触发类型：原计划（[v1-delivery-plan §3 第五期](../../../../../docs/planning/v1-delivery-plan.md)）
+  + 第四期复盘承接项（M1 `normalizeDanglingToolCalls`、M2 事件坐标、M4 早到决议键、M5 截断/落盘）
+- 影响层：代码、`systems/`、mock 剧本
+- 原方案：[v1-delivery-plan §3 第五期](../../../../../docs/planning/v1-delivery-plan.md)、
+  [006 引擎健壮性复盘](../006-engine-resilience/change.md)
+
+## 0. 记录载体说明
+
+本期开工前建立本变更记录，承载范围、设计决策、任务与验收；实现完成后在 §6 补结果与偏差。
+不拆 spec / design / tasks / check 四文件，沿用 006 的单文件承载方式（同类偏差见 006 §0）。
+
+## 1. 范围
+
+### 1.1 本期做
+
+1. **工具元数据契约**：`readOnly / destructive / network / requiresConfirmation / paramPatterns /
+   abortMode / maxResultSizeChars / truncate`，内置工具全部声明。
+2. **`run_command` 安全边界**：危险命令黑名单、env 白名单、进程组终止、尾部保留与落盘试点。
+3. **PathGuard 保护目录**：`.git`、`.agent/`。
+4. **白名单生成器**：按 `plan` / `build` 产出工具子集 + `ToolManager` 过滤接口；不接 UI 模式。
+5. **承接复盘**：请求前 `normalizeDanglingToolCalls`、事件补 `{step, attempt}`、
+   早到确认键改为 `sessionId:runId:toolCallId`。
+
+### 1.2 本期不做
+
+Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板（第七期）、
+快照/diff/回滚（第七期）、Session 上移（v2）、完整权限规则引擎。
+
+## 2. 设计决策
+
+| 编号 | 决策 | 理由 |
+| --- | --- | --- |
+| D-5.1 | 元数据必填；`toDefinition()` 只输出 `name/description/parameters` | 让"忘声明"在编译期暴露；元数据是内核与宿主契约，不暴露给模型 |
+| D-5.2 | `destructive` = 可能不可逆地影响**外部**状态；文件写入不算 | 文件写入可由第七期快照回滚；命令/远程写入不能 |
+| D-5.3 | `run_command` 落盘目录沿用 M5 决议：`.code-agent/tool-results/<toolCallId>.log` | 与已记录的 M5 决议一致；工作区内可读、需 gitignore |
+| D-5.4 | 落盘文件 `0600`、会话关闭清理、默认不记录工具参数到日志 | 输出可能含密钥，先限制暴露面 |
+| D-5.5 | `abortMode` 分两步：本期先只在 `ask_user` 用 `self`；`run_command` / `web_fetch` 在完成取消处理后同批切换 | 工具未实现取消清理前标 `self` 会让 abort 挂起 |
+| D-5.6 | `normalizeDanglingToolCalls` 只规范化**请求副本**，不改写存储历史 | 历史仍保留真实发生的内容；补齐属请求合法性兜底 |
+
+## 3. 元数据契约
+
+`Tool` 新增字段（必填，`paramPatterns` 可选）：
+
+| 字段 | 类型 | 语义 |
+| --- | --- | --- |
+| `readOnly` | `boolean` | 不修改工作区、不产生外部副作用 |
+| `destructive` | `boolean` | 可能不可逆地影响外部状态 |
+| `network` | `boolean` | 会发起网络访问 |
+| `requiresConfirmation` | `boolean` | 默认是否需要用户确认（既有字段） |
+| `paramPatterns` | `string[]?` | 参数匹配模式；v1 只声明，不用于权限 |
+| `abortMode` | `'race' \| 'self'` | 中断收口归属（M3） |
+| `maxResultSizeChars` | `number` | 工具层结果预算（M5） |
+| `truncate` | `'head' \| 'tail'` | 超预算时的保留方向（M5） |
+
+`ToolManager.clampResult` 改用 `tool.truncate` 决定方向，删除 `TAIL_TRUNCATED_TOOLS`；
+内核绝对上限仍为 100KB，`maxResultSizeChars` 由工具自身消费。
+
+## 4. 内置工具目标声明
+
+| 工具 | readOnly | destructive | network | 确认 | abortMode（终态） | 预算 / 方向 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `list_dir` | ✓ | | | | race | 100K / head |
+| `read_file` | ✓ | | | | race | 100K / head |
+| `search_by_regex` | ✓ | | | | race | 100K / head |
+| `write_file` | | | | ✓ | race | 100K / head |
+| `edit_file` | | | | ✓ | race | 100K / head |
+| `run_command` | | ✓ | | ✓ | self（步骤 3 切换） | 10K / tail |
+| `web_fetch` | ✓ | | ✓ | ✓ | self（步骤 3 切换） | 100K / head |
+| `ask_user` | ✓ | | | | self | 100K / head |
+| `finish` | ✓ | | | | race | 100K / head |
+
+## 5. 任务清单
+
+- [x] 5.1 契约：扩展 `Tool` / `BaseTool`，更新 `ToolManager.test.ts` 替身工具
+- [x] 5.2 声明：9 个内置工具补齐字段；新增元数据契约测试与 `toDefinition()` 断言
+- [x] 5.3 消费：`ToolManager.clampResult` 改读 `truncate`；`ToolOrchestrator` 改读 `abortMode`
+- [ ] 5.4 `run_command`：黑名单、env 白名单、`detached` + 进程组 kill、尾部 10K、落盘试点
+- [ ] 5.5 切换 `run_command` / `web_fetch` 为 `self`，补"信号后快速返回"契约测试
+- [ ] 5.6 PathGuard：`.git` / `.agent/` 写保护，补拒绝用例
+- [ ] 5.7 白名单生成器 + `ToolManager` 过滤接口，补 plan 集合断言
+- [ ] 5.8 `normalizeDanglingToolCalls` + 事件 `{step, attempt}` 坐标
+- [ ] 5.9 早到确认键收窄为 `sessionId:runId:toolCallId`，Run 结束/abort/切换清理
+- [ ] 5.10 同步 mock 剧本与演示按钮；更新 `tool-system.md` / `agent-engine.md`；`pnpm check`
+
+## 6. 验收
+
+- 所有内置工具声明完整元数据，缺字段无法编译；`toDefinition()` 不含元数据。
+- plan 白名单不含写工具与 `run_command`，模型不可见。
+- 黑名单命令被拦截；子进程仅拿到白名单 env；abort 后无残留进程。
+- `run_command` 长输出保留尾部、退出码在末尾；完整日志落盘、权限 `0600`、可按路径读取。
+- 悬空 `tool_calls` 发请求前被补齐，存储历史不被改写。
+- `llm_retry` 同时带 `step/attempt`；会话 A 的早到决议不会命中会话 B。
+- `pnpm check` 全绿；mock 剧本覆盖新增行为。
+
+## 7. 风险
+
+- 黑名单无法穷举，确认卡片才是最后一道闸。
+- env 白名单可能打断 nvm / proxy，需要受控补充入口。
+- 进程组语义在 macOS 可用，Windows 不保证。
+- 落盘日志可能含密钥：`0600` + 会话清理 + 默认不记录工具参数。
+- 元数据命名一旦被第九期消费不宜再改，`destructive` 定义需一次说清。
+
+## 8. 实现结果与偏差
+
+### 5.1–5.3（2026-12-09）
+
+- `Tool` / `BaseTool` 元数据改为必填，9 个内置工具声明完成；`toDefinition()` 仍只输出
+  `name/description/parameters`。
+- `ToolManager.clampResult` 改读 `Tool.truncate`，删除 `TAIL_TRUNCATED_TOOLS`；
+  `ToolOrchestrator` 改读 `Tool.abortMode`，删除 `SELF_ABORTING_TOOLS`。
+- 新增 `ToolOrchestrator.test.ts`（self 精确结果 / 默认 race 通用文案），
+  `ToolManager.test.ts` 补元数据完整性与头/尾截断用例。
+- 验证：agent-core 29 个文件 / 288 个用例通过；`build:agent` 通过。
+- 偏差：无。

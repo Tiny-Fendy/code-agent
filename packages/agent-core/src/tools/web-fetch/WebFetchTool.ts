@@ -83,6 +83,12 @@ export class WebFetchTool extends BaseTool<typeof webFetchParams> {
 5. 不支持自定义请求头，需要鉴权的地址无法抓取`;
   readonly parameters = webFetchParams;
   requiresConfirmation = true;
+  readOnly = true;
+  destructive = false;
+  network = true;
+  abortMode: 'race' | 'self' = 'race';
+  maxResultSizeChars = 100_000;
+  truncate: 'head' | 'tail' = 'head';
 
   private readonly turndown = new TurndownService({
     headingStyle: 'atx',

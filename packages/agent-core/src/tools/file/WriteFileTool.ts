@@ -26,6 +26,12 @@ export class WriteFileTool extends BaseTool<typeof writeFileParams> {
   readonly parameters = writeFileParams;
   /** 整文件覆盖是高危操作，必须用户确认 */
   requiresConfirmation = true;
+  readOnly = false;
+  destructive = false;
+  network = false;
+  abortMode: 'race' | 'self' = 'race';
+  maxResultSizeChars = 100_000;
+  truncate: 'head' | 'tail' = 'head';
 
   /** 路径安全校验（防逃逸、防符号链接穿越） */
   private pathGuard: PathGuard;
