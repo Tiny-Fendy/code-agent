@@ -1,5 +1,5 @@
 /**
- * Conversation 聚合根单测：轮次生命周期、跨消息定位、快照与订阅
+ * Conversation 聚合根单测：轮次生命周期、轮次内定位、快照与订阅
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -15,9 +15,10 @@ function toolCallOf(conv: Conversation, index: number, toolIndex = 0) {
 }
 
 describe('Conversation', () => {
-  it('beginRun 追加一条用户消息与一条空助手消息', () => {
+  it('beginRun 追加一条用户消息与一条空助手消息，并返回 runId', () => {
     const conv = new Conversation();
-    conv.beginRun('你好');
+    const runId = conv.beginRun('你好');
+    expect(runId).toBeTruthy();
 
     const snap = conv.getSnapshot();
     expect(snap.messages).toHaveLength(2);
@@ -47,8 +48,8 @@ describe('Conversation', () => {
     const conv = new Conversation();
     expect(conv.getSnapshot()).toMatchObject({ status: 'idle', pendingConfirmId: null });
 
-    conv.beginRun('hi');
-    conv.endRun({ kind: 'done' });
+    const runId = conv.beginRun('hi');
+    conv.endRun(runId, { kind: 'done' });
     expect(conv.getSnapshot().status).toBe('idle');
   });
 
@@ -60,9 +61,9 @@ describe('Conversation', () => {
 
   it('连续文本增量归并到同一个文本片段', () => {
     const conv = new Conversation();
-    conv.beginRun('hi');
-    conv.appendText('你');
-    conv.appendText('好');
+    const runId = conv.beginRun('hi');
+    conv.appendText(runId, '你');
+    conv.appendText(runId, '好');
 
     const assistant = conv.getSnapshot().messages[1];
     expect(assistant.parts).toHaveLength(1);
@@ -71,10 +72,10 @@ describe('Conversation', () => {
 
   it('closeMessage 后再来文本会在同轮新开一条助手消息', () => {
     const conv = new Conversation();
-    conv.beginRun('hi');
-    conv.appendText('第一步');
-    conv.closeMessage();
-    conv.appendText('第二步');
+    const runId = conv.beginRun('hi');
+    conv.appendText(runId, '第一步');
+    conv.closeMessage(runId);
+    conv.appendText(runId, '第二步');
 
     const snap = conv.getSnapshot();
     expect(snap.messages).toHaveLength(3);
@@ -85,15 +86,15 @@ describe('Conversation', () => {
 
   it('已收口消息里的工具卡片仍能收到迟到结果', () => {
     const conv = new Conversation();
-    conv.beginRun('hi');
-    conv.appendToolCallArguments('t1', 'read_file', '{"path":');
-    conv.closeMessage();
-    conv.appendToolCallArguments('t1', 'read_file', '"/a.txt"}');
+    const runId = conv.beginRun('hi');
+    conv.appendToolCallArguments(runId, 't1', 'read_file', '{"path":');
+    conv.closeMessage(runId);
+    conv.appendToolCallArguments(runId, 't1', 'read_file', '"/a.txt"}');
 
     expect(toolCallOf(conv, 1).argumentsText).toBe('{"path":"/a.txt"}');
     expect(toolCallOf(conv, 1).status).toBe('running');
 
-    conv.completeToolCall('t1', { success: true, content: 'ok' });
+    conv.completeToolCall(runId, 't1', { success: true, content: 'ok' });
     expect(toolCallOf(conv, 1)).toMatchObject({
       status: 'success',
       result: { success: true, content: 'ok' },
@@ -104,8 +105,8 @@ describe('Conversation', () => {
 
   it('pendingConfirmId 由活动轮次的挂起卡片派生，放行后回到 running', () => {
     const conv = new Conversation();
-    conv.beginRun('hi');
-    conv.awaitToolConfirm('t1', 'write_file', '{"path":"/a.txt"}');
+    const runId = conv.beginRun('hi');
+    conv.awaitToolConfirm(runId, 't1', 'write_file', '{"path":"/a.txt"}');
 
     expect(conv.pendingConfirmId).toBe('t1');
     expect(conv.status).toBe('awaitingConfirm');
@@ -117,8 +118,8 @@ describe('Conversation', () => {
 
   it('用户拒绝后卡片进入 denied 终态', () => {
     const conv = new Conversation();
-    conv.beginRun('hi');
-    conv.awaitToolConfirm('t1', 'write_file', '{}');
+    const runId = conv.beginRun('hi');
+    conv.awaitToolConfirm(runId, 't1', 'write_file', '{}');
 
     conv.resolveConfirm('t1', false);
     expect(toolCallOf(conv, 1).status).toBe('denied');
@@ -127,8 +128,8 @@ describe('Conversation', () => {
 
   it('决议 id 不匹配时静默忽略，不改变任何挂起态', () => {
     const conv = new Conversation();
-    conv.beginRun('hi');
-    conv.awaitToolConfirm('t1', 'write_file', '{}');
+    const runId = conv.beginRun('hi');
+    conv.awaitToolConfirm(runId, 't1', 'write_file', '{}');
 
     conv.resolveConfirm('t2', true);
     expect(conv.pendingConfirmId).toBe('t1');
@@ -137,10 +138,10 @@ describe('Conversation', () => {
 
   it('endRun 失败时挂载错误并结束流式状态', () => {
     const conv = new Conversation();
-    conv.beginRun('hi');
-    conv.awaitToolConfirm('t1', 'write_file', '{}');
-    conv.appendText('回答');
-    conv.endRun({ kind: 'llmFailed', message: '模型调用失败' });
+    const runId = conv.beginRun('hi');
+    conv.awaitToolConfirm(runId, 't1', 'write_file', '{}');
+    conv.appendText(runId, '回答');
+    conv.endRun(runId, { kind: 'llmFailed', message: '模型调用失败' });
 
     const snap = conv.getSnapshot();
     expect(snap.status).toBe('idle');
@@ -152,9 +153,9 @@ describe('Conversation', () => {
 
   it('endRun 正常完成不挂载错误', () => {
     const conv = new Conversation();
-    conv.beginRun('hi');
-    conv.appendText('回答');
-    conv.endRun({ kind: 'done' });
+    const runId = conv.beginRun('hi');
+    conv.appendText(runId, '回答');
+    conv.endRun(runId, { kind: 'done' });
 
     const snap = conv.getSnapshot();
     expect(snap.status).toBe('idle');
@@ -166,26 +167,76 @@ describe('Conversation', () => {
     const conv = new Conversation();
     expect(conv.retryTarget).toBeNull();
 
-    conv.beginRun('第一问');
-    conv.endRun({ kind: 'done' });
+    const first = conv.beginRun('第一问');
+    conv.endRun(first, { kind: 'done' });
     expect(conv.retryTarget).toBe('第一问');
 
     conv.beginRun('第二问');
     expect(conv.retryTarget).toBe('第二问');
   });
 
+  it('跨轮复用同一 toolCallId：事件只作用于本轮，不触碰历史卡片', () => {
+    const conv = new Conversation();
+
+    const run1 = conv.beginRun('确认中中断');
+    conv.awaitToolConfirm(run1, 'call_confirm_abort', 'run_command', '{"command":"echo"}');
+    expect(conv.pendingConfirmId).toBe('call_confirm_abort');
+    conv.endRun(run1, { kind: 'aborted' });
+    const oldCard = toolCallOf(conv, 1);
+
+    const run2 = conv.beginRun('确认中中断');
+    conv.appendToolCallArguments(run2, 'call_confirm_abort', 'run_command', '{"command":');
+    conv.appendToolCallArguments(run2, 'call_confirm_abort', 'run_command', '"echo"}');
+    conv.awaitToolConfirm(run2, 'call_confirm_abort', 'run_command', '{"command":"echo"}');
+
+    // 新一轮拿到自己的卡片并处于挂起态
+    expect(conv.pendingConfirmId).toBe('call_confirm_abort');
+    expect(conv.status).toBe('awaitingConfirm');
+    expect(toolCallOf(conv, 3)).toMatchObject({
+      argumentsText: '{"command":"echo"}',
+      status: 'awaitingConfirm',
+    });
+    // 历史卡片保持收口时的形状，参数不再增长
+    expect(toolCallOf(conv, 1)).toEqual(oldCard);
+  });
+
+  it('旧流的迟到事件不会写入新一轮', () => {
+    const conv = new Conversation();
+    const run1 = conv.beginRun('第一问');
+    conv.awaitToolConfirm(run1, 't1', 'write_file', '{}');
+    conv.endRun(run1, { kind: 'aborted' });
+
+    const run2 = conv.beginRun('第二问');
+    // 旧轮 run1 的迟到文本 / 收口
+    conv.appendText(run1, '迟到文本');
+    conv.closeMessage(run1);
+    conv.endRun(run1, { kind: 'done' });
+
+    expect(conv.status).toBe('streaming');
+    expect(conv.getSnapshot().messages[3]).toMatchObject({
+      role: 'assistant',
+      streaming: true,
+      parts: [],
+    });
+    expect(conv.pendingConfirmId).toBeNull();
+
+    // 新一轮自己的事件照常生效
+    conv.appendText(run2, '正常输出');
+    expect(conv.getSnapshot().messages[3].parts).toEqual([{ kind: 'text', text: '正常输出' }]);
+  });
+
   it('无活动轮次时迟到的文本增量被安全忽略', () => {
     const conv = new Conversation();
-    expect(() => conv.appendText('迟到')).not.toThrow();
+    expect(() => conv.appendText('ghost-run', '迟到')).not.toThrow();
     expect(conv.getSnapshot().messages).toHaveLength(0);
   });
 
   it('快照按消息级缓存：未变更消息复用旧引用，变更消息换新引用', () => {
     const conv = new Conversation();
-    conv.beginRun('hi');
+    const runId = conv.beginRun('hi');
     const first = conv.getSnapshot();
 
-    conv.appendText('回答');
+    conv.appendText(runId, '回答');
     const second = conv.getSnapshot();
 
     expect(second.messages[0]).toBe(first.messages[0]);
@@ -197,12 +248,12 @@ describe('Conversation', () => {
     const listener = vi.fn();
     const unsubscribe = conv.subscribe(listener);
 
-    conv.beginRun('hi');
-    conv.appendText('回答');
+    const runId = conv.beginRun('hi');
+    conv.appendText(runId, '回答');
     expect(listener).toHaveBeenCalledTimes(2);
 
     unsubscribe();
-    conv.endRun({ kind: 'done' });
+    conv.endRun(runId, { kind: 'done' });
     expect(listener).toHaveBeenCalledTimes(2);
   });
 });

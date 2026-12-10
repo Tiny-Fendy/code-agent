@@ -125,21 +125,27 @@ export class Conversation {
   // ---- 变更（同步 + 守不变量）----
 
   /**
-   * 开启新一轮
+   * 开启新一轮，返回本轮 runId
+   *
+   * 返回 runId 是事件路由的前提：上游 toolCallId 只在一轮内唯一
+   * （mock 剧本会跨轮复用同一 id，真实模型也没有全局唯一承诺），
+   * 因此后续每个事件都必须带上 runId 才能定位到正确的轮次。
    *
    * 不变量：同一时刻只允许一轮在途。
    */
-  beginRun(userText: string): void {
+  beginRun(userText: string): string {
     if (this.currentRun) {
       throw new Error('已有在途轮次，不能重复开始');
     }
-    this.runs.push(new Run(userText));
+    const run = new Run(userText);
+    this.runs.push(run);
     this.emit();
+    return run.id;
   }
 
-  /** 追加文本增量到当前流式助手消息 */
-  appendText(delta: string): void {
-    const run = this.currentRun;
+  /** 追加文本增量到指定轮次的流式助手消息 */
+  appendText(runId: string, delta: string): void {
+    const run = this.activeRun(runId);
     if (!run) return; // 终局后的迟到事件，安全忽略
     const msg = run.currentAssistant ?? run.startAssistant();
     msg.appendText(delta);
@@ -148,20 +154,30 @@ export class Conversation {
   }
 
   /** 工具参数增量（首次出现时新建卡片，状态 running） */
-  appendToolCallArguments(toolCallId: string, toolName: string, delta: string): void {
-    const run = this.currentRun;
+  appendToolCallArguments(
+    runId: string,
+    toolCallId: string,
+    toolName: string,
+    delta: string,
+  ): void {
+    const run = this.activeRun(runId);
     if (!run) return;
-    const target = this.locate(toolCallId) ?? this.createToolCall(run, toolCallId, toolName);
+    const target = this.locate(run, toolCallId) ?? this.createToolCall(run, toolCallId, toolName);
     target.part.appendArguments(delta);
     this.touch(target.msg);
     this.emit();
   }
 
   /** 工具开始执行：参数为权威全量，覆盖此前拼接的增量 */
-  openToolCall(toolCallId: string, toolName: string, argumentsText: string): void {
-    const run = this.currentRun;
+  openToolCall(
+    runId: string,
+    toolCallId: string,
+    toolName: string,
+    argumentsText: string,
+  ): void {
+    const run = this.activeRun(runId);
     if (!run) return;
-    const target = this.locate(toolCallId) ?? this.createToolCall(run, toolCallId, toolName);
+    const target = this.locate(run, toolCallId) ?? this.createToolCall(run, toolCallId, toolName);
     // ask_user 的提问随 tool_call_start 送达，直接进入等待回答态
     if (toolName === ASK_USER_TOOL) {
       target.part.awaitInput(toolName, argumentsText);
@@ -173,18 +189,30 @@ export class Conversation {
   }
 
   /** 高危工具请求确认：落卡片并挂起 */
-  awaitToolConfirm(toolCallId: string, toolName: string, argumentsText: string): void {
-    const run = this.currentRun;
+  awaitToolConfirm(
+    runId: string,
+    toolCallId: string,
+    toolName: string,
+    argumentsText: string,
+  ): void {
+    const run = this.activeRun(runId);
     if (!run) return;
-    const target = this.locate(toolCallId) ?? this.createToolCall(run, toolCallId, toolName);
+    const target = this.locate(run, toolCallId) ?? this.createToolCall(run, toolCallId, toolName);
     target.part.awaitConfirm(toolName, argumentsText);
     this.touch(target.msg);
     this.emit();
   }
 
-  /** 工具执行完成 */
-  completeToolCall(toolCallId: string, result: ToolOutcome): void {
-    const target = this.locate(toolCallId);
+  /**
+   * 工具执行完成
+   *
+   * 允许写入已终局的轮次：中断时本地先收口，内核随后补发的「任务已中断」结果
+   * 仍需回填到原卡片上（id 作用于该轮，不会串到新一轮）。
+   */
+  completeToolCall(runId: string, toolCallId: string, result: ToolOutcome): void {
+    const run = this.findRun(runId);
+    if (!run) return;
+    const target = this.locate(run, toolCallId);
     if (!target) return;
     target.part.complete(result);
     this.touch(target.msg);
@@ -194,10 +222,12 @@ export class Conversation {
   /**
    * 回填用户决议
    *
-   * 只对挂起中的卡片生效；id 不匹配则静默忽略（避免误决议到别的在途确认）。
+   * 只对活动轮次中挂起中的卡片生效；id 不匹配则静默忽略（避免误决议到历史卡片）。
    */
   resolveConfirm(toolCallId: string, ok: boolean): void {
-    const target = this.locate(toolCallId);
+    const run = this.currentRun;
+    if (!run) return;
+    const target = this.locate(run, toolCallId);
     if (!target || !target.part.isAwaitingConfirm) return;
     target.part.resolveConfirm(ok);
     this.touch(target.msg);
@@ -210,7 +240,9 @@ export class Conversation {
    * 领域状态必须在 RPC 成功后回填，避免界面先于主进程显示「已回答」。
    */
   resolveAsk(toolCallId: string): void {
-    const target = this.locate(toolCallId);
+    const run = this.currentRun;
+    if (!run) return;
+    const target = this.locate(run, toolCallId);
     if (!target || !target.part.isAwaitingInput) return;
     target.part.resolveAsk();
     this.touch(target.msg);
@@ -223,8 +255,11 @@ export class Conversation {
    * 后续 text_delta 继续写入同一条消息，用户最终看到的是「提示 + 重试后的输出」；
    * 提示只存在于本地展示，不会回传主进程。
    */
-  noteLlmRetry(info: { attempt: number; maxAttempts: number; message: string }): void {
-    const run = this.currentRun;
+  noteLlmRetry(
+    runId: string,
+    info: { attempt: number; maxAttempts: number; message: string },
+  ): void {
+    const run = this.activeRun(runId);
     if (!run) return;
     const msg = run.currentAssistant ?? run.startAssistant();
     msg.resetContent();
@@ -235,9 +270,9 @@ export class Conversation {
     this.emit();
   }
 
-  /** 收口当前流式助手消息（下个事件会新开一条） */
-  closeMessage(): void {
-    const run = this.currentRun;
+  /** 收口指定轮次的流式助手消息（下个事件会新开一条） */
+  closeMessage(runId: string): void {
+    const run = this.activeRun(runId);
     if (!run) return;
     const msg = run.currentAssistant;
     if (!msg) return;
@@ -246,14 +281,21 @@ export class Conversation {
     this.emit();
   }
 
-  /** 结束本轮：收口消息，失败/中断时挂载错误 */
-  endRun(outcome: RunOutcome): void {
-    const run = this.currentRun;
-    if (!run) return;
-    // 中止 / 异常终局：未作答的提问按失败收口，面板随之关闭
+  /**
+   * 结束本轮：收口消息，失败/中断时挂载错误
+   *
+   * 已终局或被清空的轮次直接忽略：旧流迟到的 onEnd 不能收口新一轮。
+   */
+  endRun(runId: string, outcome: RunOutcome): void {
+    const run = this.findRun(runId);
+    if (!run || !run.isActive) return;
+    // 终局后不再存在可决议的挂起卡片：提问按失败收口，确认按中断收口
     for (const assistant of run.assistants) {
       for (const part of assistant.parts) {
-        if (part instanceof ToolCallPart) part.cancelAsk();
+        if (part instanceof ToolCallPart) {
+          part.cancelAsk();
+          part.cancelConfirm();
+        }
       }
     }
     const msg = run.currentAssistant ?? run.lastAssistant;
@@ -315,13 +357,22 @@ export class Conversation {
     return { msg, part };
   }
 
-  /** 跨轮次定位工具调用片段（迟到的结果可能指向已收口的消息） */
-  private locate(toolCallId: string): { msg: Message; part: ToolCallPart } | null {
-    for (const run of this.runs) {
-      for (const msg of run.assistants) {
-        const part = msg.findToolCall(toolCallId);
-        if (part) return { msg, part };
-      }
+  /** 按 id 查找轮次（含已终局的轮次） */
+  private findRun(runId: string): Run | null {
+    return this.runs.find((run) => run.id === runId) ?? null;
+  }
+
+  /** 按 id 查找仍在进行的轮次；终局后的迟到事件不得写入 */
+  private activeRun(runId: string): Run | null {
+    const run = this.findRun(runId);
+    return run && run.isActive ? run : null;
+  }
+
+  /** 在指定轮次内按 id 定位工具调用片段（跨消息，覆盖已收口的消息） */
+  private locate(run: Run, toolCallId: string): { msg: Message; part: ToolCallPart } | null {
+    for (const msg of run.assistants) {
+      const part = msg.findToolCall(toolCallId);
+      if (part) return { msg, part };
     }
     return null;
   }

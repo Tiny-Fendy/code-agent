@@ -296,6 +296,68 @@ describe('ChatSessionService', () => {
     });
   });
 
+  it('连续两次确认中断：新一轮的确认卡片独立，历史卡片不再被更新', () => {
+    const { service, streams } = createHarness();
+    const confirmEvent = {
+      toolCallId: 'call_confirm_abort',
+      toolName: 'run_command',
+      arguments: { command: 'echo should-not-run' },
+    };
+    const deltaEvent = {
+      toolCalls: [{ id: 'call_confirm_abort', name: 'run_command', arguments: '{"comm' }],
+      step: 1,
+      attempt: 1,
+    };
+
+    service.send('确认中中断');
+    streams[0].emit('tool_call_delta', deltaEvent);
+    streams[0].emit('tool_call_confirm', confirmEvent);
+    service.stop();
+    const oldMessage = service.getSnapshot().messages[1];
+
+    service.send('确认中中断');
+    streams[1].emit('tool_call_delta', deltaEvent);
+    streams[1].emit('tool_call_confirm', confirmEvent);
+
+    const snap = service.getSnapshot();
+    // 第二轮建立自己的卡片并挂起
+    expect(snap.status).toBe('awaitingConfirm');
+    expect(snap.pendingConfirmId).toBe('call_confirm_abort');
+    expect(snap.messages[3].parts[0]).toMatchObject({
+      kind: 'toolCall',
+      toolCall: { id: 'call_confirm_abort', status: 'awaitingConfirm' },
+    });
+    // 历史卡片自收口后引用都不再变化
+    expect(snap.messages[1]).toBe(oldMessage);
+  });
+
+  it('旧流的迟到事件不会写入新一轮，也不会收口新一轮', () => {
+    const { service, streams } = createHarness();
+    service.send('第一问');
+    streams[0].emit('tool_call_confirm', {
+      toolCallId: 't1',
+      toolName: 'write_file',
+      arguments: {},
+    });
+    service.stop();
+
+    service.send('第二问');
+    // 旧流迟到：文本、消息收口、流终局
+    streams[0].emit('text_delta', { delta: '迟到文本', step: 1, attempt: 1 });
+    streams[0].emit('message_complete', {
+      message: { role: 'assistant', content: '迟到文本' },
+      step: 1,
+      attempt: 1,
+    });
+    streams[0].finish({ status: 'completed', result: { status: 'completed', steps: 1 } });
+
+    const snap = service.getSnapshot();
+    expect(snap.status).toBe('streaming');
+    expect(snap.messages).toHaveLength(4);
+    expect(snap.messages[2].parts).toEqual([{ kind: 'text', text: '第二问' }]);
+    expect(snap.messages[3]).toMatchObject({ role: 'assistant', streaming: true, parts: [] });
+  });
+
   it('retry 重发最后一轮用户输入', () => {
     const { service, streams, send } = createHarness();
     service.send('第一问');

@@ -47,8 +47,13 @@ export interface ChatGateway {
 export class ChatSessionService {
   private readonly conversation: Conversation;
   private readonly gateway: ChatGateway;
-  /** 全局唯一在途流；为 null 表示当前没有进行中的轮次 */
-  private activeStream: ChatStreamPort | null = null;
+  /**
+   * 全局唯一在途流及其归属轮次
+   *
+   * runId 与句柄绑定存放：事件必须按轮次路由，否则旧流迟到的事件
+   * （文本、收口、onEnd）会写到已经开始的下一轮上。
+   */
+  private active: { stream: ChatStreamPort; runId: string } | null = null;
 
   constructor(gateway: ChatGateway, conversation: Conversation = new Conversation()) {
     this.gateway = gateway;
@@ -80,33 +85,33 @@ export class ChatSessionService {
   /** 发送一条消息；空白输入或在途时忽略 */
   send = (text: string): void => {
     const trimmed = text.trim();
-    if (!trimmed || this.activeStream) return;
+    if (!trimmed || this.active) return;
 
-    this.conversation.beginRun(trimmed);
+    const runId = this.conversation.beginRun(trimmed);
 
     let stream: ChatStreamPort;
     try {
       stream = this.gateway.send(trimmed);
     } catch (err) {
       // 同步建流失败（IPC 不可用等）：直接按 RPC 失败收口，界面可重试
-      this.conversation.endRun({
+      this.conversation.endRun(runId, {
         kind: 'rpcFailed',
         message: err instanceof Error ? err.message : '发送失败',
       });
       return;
     }
 
-    this.activeStream = stream;
-    this.attach(stream);
+    this.active = { stream, runId };
+    this.attach(stream, runId);
   };
 
   /** 停止当前流：先取消（终局由 stream 的 onEnd 兜底），再本地收口保证界面即时复位 */
   stop = (): void => {
-    const stream = this.activeStream;
-    if (!stream) return;
-    this.activeStream = null;
-    stream.abort();
-    this.conversation.endRun({ kind: 'aborted' });
+    const active = this.active;
+    if (!active) return;
+    this.active = null;
+    active.stream.abort();
+    this.conversation.endRun(active.runId, { kind: 'aborted' });
   };
 
   /**
@@ -150,16 +155,16 @@ export class ChatSessionService {
 
   /** 重试：重发最后一轮的用户输入（仅在空闲时允许） */
   retry = (): void => {
-    if (this.activeStream) return;
+    if (this.active) return;
     const text = this.conversation.retryTarget;
     if (text) this.send(text);
   };
 
   /** 清空会话；在途流先取消，避免清空后仍有事件写入 */
   clear = (): void => {
-    const stream = this.activeStream;
-    this.activeStream = null;
-    stream?.abort();
+    const active = this.active;
+    this.active = null;
+    active?.stream.abort();
     this.conversation.clear();
   };
 
@@ -168,41 +173,43 @@ export class ChatSessionService {
    * 主进程已完成新建；这里只做本地复位，失败重试由调用方处理。
    */
   newSession = (sessionId: string): void => {
-    const stream = this.activeStream;
-    this.activeStream = null;
-    stream?.abort();
+    const active = this.active;
+    this.active = null;
+    active?.stream.abort();
     this.conversation.clear();
     this.conversation.bindSessionId(sessionId);
   };
 
   // ---- 内部 ----
 
-  /** 把 7 种过程事件与终局接到聚合上（逐类订阅，保留精确类型，无需断言） */
-  private attach(stream: ChatStreamPort): void {
+  /** 把 7 种过程事件与终局按 runId 接到聚合上（逐类订阅，保留精确类型，无需断言） */
+  private attach(stream: ChatStreamPort, runId: string): void {
     const conv = this.conversation;
-    stream.on('text_delta', (data) => applyWireEvent(conv, { type: 'text_delta', data }));
+    stream.on('text_delta', (data) =>
+      applyWireEvent(conv, runId, { type: 'text_delta', data }),
+    );
     stream.on('tool_call_delta', (data) =>
-      applyWireEvent(conv, { type: 'tool_call_delta', data }),
+      applyWireEvent(conv, runId, { type: 'tool_call_delta', data }),
     );
     stream.on('tool_call_start', (data) =>
-      applyWireEvent(conv, { type: 'tool_call_start', data }),
+      applyWireEvent(conv, runId, { type: 'tool_call_start', data }),
     );
     stream.on('tool_call_confirm', (data) =>
-      applyWireEvent(conv, { type: 'tool_call_confirm', data }),
+      applyWireEvent(conv, runId, { type: 'tool_call_confirm', data }),
     );
     stream.on('tool_call_result', (data) =>
-      applyWireEvent(conv, { type: 'tool_call_result', data }),
+      applyWireEvent(conv, runId, { type: 'tool_call_result', data }),
     );
     stream.on('message_complete', (data) =>
-      applyWireEvent(conv, { type: 'message_complete', data }),
+      applyWireEvent(conv, runId, { type: 'message_complete', data }),
     );
     stream.on('context_compact', (data) =>
-      applyWireEvent(conv, { type: 'context_compact', data }),
+      applyWireEvent(conv, runId, { type: 'context_compact', data }),
     );
 
     stream.onEnd((end) => {
-      if (this.activeStream === stream) this.activeStream = null;
-      endTurnFromWire(conv, end);
+      if (this.active?.stream === stream) this.active = null;
+      endTurnFromWire(conv, runId, end);
     });
   }
 }

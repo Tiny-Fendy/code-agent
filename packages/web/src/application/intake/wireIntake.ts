@@ -54,22 +54,23 @@ export function toRunOutcome(result: SendResult): RunOutcome {
   }
 }
 
-/** 单个过程事件 → 聚合意图方法 */
-export function applyWireEvent(conv: Conversation, event: AgentEvent): void {
+/** 单个过程事件 → 聚合意图方法（runId 决定事件归属的轮次） */
+export function applyWireEvent(conv: Conversation, runId: string, event: AgentEvent): void {
   switch (event.type) {
     case 'text_delta':
-      conv.appendText(event.data.delta);
+      conv.appendText(runId, event.data.delta);
       break;
 
     case 'tool_call_delta':
       for (const tc of event.data.toolCalls) {
-        conv.appendToolCallArguments(tc.id, tc.name, tc.arguments);
+        conv.appendToolCallArguments(runId, tc.id, tc.name, tc.arguments);
       }
       break;
 
     case 'tool_call_start':
       // start 携带完整参数对象，是权威数据：交给 open 覆盖此前增量
       conv.openToolCall(
+        runId,
         event.data.toolCallId,
         event.data.toolName,
         JSON.stringify(event.data.arguments, null, 2),
@@ -78,6 +79,7 @@ export function applyWireEvent(conv: Conversation, event: AgentEvent): void {
 
     case 'tool_call_confirm':
       conv.awaitToolConfirm(
+        runId,
         event.data.toolCallId,
         event.data.toolName,
         JSON.stringify(event.data.arguments, null, 2),
@@ -85,12 +87,16 @@ export function applyWireEvent(conv: Conversation, event: AgentEvent): void {
       break;
 
     case 'tool_call_result':
-      conv.completeToolCall(event.data.toolCallId, toToolOutcome(event.data.result));
+      conv.completeToolCall(
+        runId,
+        event.data.toolCallId,
+        toToolOutcome(event.data.result),
+      );
       break;
 
     case 'message_complete':
       // 本步 LLM 响应收口，下个事件会新开一条助手消息
-      conv.closeMessage();
+      conv.closeMessage(runId);
       break;
 
     case 'context_compact':
@@ -99,22 +105,26 @@ export function applyWireEvent(conv: Conversation, event: AgentEvent): void {
 
     case 'llm_retry':
       // 自动重试：丢弃已收到的半截输出，改写为可感知的重试提示
-      conv.noteLlmRetry(event.data);
+      conv.noteLlmRetry(runId, event.data);
       break;
   }
 }
 
 /** 流终局 → 轮次收口（含 RPC 层失败与中断） */
-export function endTurnFromWire(conv: Conversation, end: ChatStreamEnd): void {
+export function endTurnFromWire(
+  conv: Conversation,
+  runId: string,
+  end: ChatStreamEnd,
+): void {
   switch (end.status) {
     case 'completed':
-      conv.endRun(toRunOutcome(end.result));
+      conv.endRun(runId, toRunOutcome(end.result));
       break;
     case 'failed':
-      conv.endRun({ kind: 'rpcFailed', message: end.error.message });
+      conv.endRun(runId, { kind: 'rpcFailed', message: end.error.message });
       break;
     case 'aborted':
-      conv.endRun({ kind: 'aborted' });
+      conv.endRun(runId, { kind: 'aborted' });
       break;
   }
 }

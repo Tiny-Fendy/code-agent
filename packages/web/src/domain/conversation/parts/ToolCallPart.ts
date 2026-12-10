@@ -6,7 +6,8 @@
  *   (delta) ──▶ running ──(start)──▶ running
  *                  │
  *                  ├──(confirm)──▶ awaitingConfirm ──(resolve true)──▶ running
- *                  │                        └───────(resolve false)──▶ denied
+ *                  │                        ├───────(resolve false)──▶ denied
+ *                  │                        └───────(轮次终局)───────▶ failed
  *                  ├──(ask_user)──▶ awaitingInput ──(answer)──▶ running
  *                  │                        └──(abort)──────▶ failed
  *                  ├──(result ok)──▶ success
@@ -105,6 +106,13 @@ export class ToolCallPart extends Part {
   cancelAsk(): void {
     if (this.status !== 'awaitingInput') return;
     this.result = { success: false, content: '', error: '会话已中止，问题未作答' };
+    this.status = 'failed';
+  }
+
+  /** 轮次终局：未决议的确认收口，历史卡片不再停留在「等待确认」 */
+  cancelConfirm(): void {
+    if (this.status !== 'awaitingConfirm') return;
+    this.result = { success: false, content: '', error: '任务已中断，工具未执行' };
     this.status = 'failed';
   }
 
