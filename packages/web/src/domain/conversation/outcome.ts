@@ -45,7 +45,7 @@ export type RunOutcome =
   | ({ kind: 'llmFailed'; message: string } & LlmFailureDetails)
   | { kind: 'maxSteps' }
   | { kind: 'aborted' }
-  | { kind: 'rpcFailed'; message: string };
+  | { kind: 'rpcFailed'; message: string; retryable?: boolean };
 
 /**
  * 会话当前所处的阶段（由聚合派生，不单独存储）
@@ -79,7 +79,7 @@ export function toRunError(outcome: RunOutcome): RunError | null {
         hint: outcome.hint,
       };
     case 'rpcFailed':
-      return { kind: 'rpcFailed', message: outcome.message };
+      return { kind: 'rpcFailed', message: outcome.message, retryable: outcome.retryable };
     case 'maxSteps':
       return { kind: 'maxSteps' };
     case 'aborted':

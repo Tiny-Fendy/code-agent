@@ -16,9 +16,11 @@ const { Text } = Typography;
 
 interface MessageItemProps {
   message: MessageSnapshot;
+  /** 是否为会话最后一条消息：重试只能作用于最新一轮，历史消息不提供入口 */
+  isLast: boolean;
 }
 
-export default function MessageItem({ message: msg }: MessageItemProps) {
+export default function MessageItem({ message: msg, isLast }: MessageItemProps) {
   const { retry, isStreaming } = useChatStream();
   const isUser = msg.role === 'user';
   const ctx = { role: msg.role, streaming: msg.streaming };
@@ -46,6 +48,7 @@ export default function MessageItem({ message: msg }: MessageItemProps) {
         <MessageErrorNotice
           error={msg.error}
           canRetry={
+            isLast &&
             !isStreaming &&
             msg.error.kind !== 'aborted' &&
             msg.error.retryable !== false

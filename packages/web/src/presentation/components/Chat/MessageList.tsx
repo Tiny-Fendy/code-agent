@@ -34,8 +34,12 @@ export default function MessageList() {
   return (
     <div className="message-list-wrapper">
       <div ref={containerRef} className="message-list" onScroll={handleScroll}>
-        {messages.map((msg) => (
-          <MessageItem key={msg.id} message={msg} />
+        {messages.map((msg, index) => (
+          <MessageItem
+            key={msg.id}
+            message={msg}
+            isLast={index === messages.length - 1}
+          />
         ))}
       </div>
 

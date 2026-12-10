@@ -110,6 +110,9 @@ export function applyWireEvent(conv: Conversation, runId: string, event: AgentEv
   }
 }
 
+/** 业务阻断类 RPC 错误：会话被占用 / 已关闭，重发同一输入只会再次失败 */
+const NON_RETRYABLE_RPC_CODES = new Set(['chat.BUSY', 'chat.CLOSED']);
+
 /** 流终局 → 轮次收口（含 RPC 层失败与中断） */
 export function endTurnFromWire(
   conv: Conversation,
@@ -121,7 +124,11 @@ export function endTurnFromWire(
       conv.endRun(runId, toRunOutcome(end.result));
       break;
     case 'failed':
-      conv.endRun(runId, { kind: 'rpcFailed', message: end.error.message });
+      conv.endRun(runId, {
+        kind: 'rpcFailed',
+        message: end.error.message,
+        ...(NON_RETRYABLE_RPC_CODES.has(end.error.code) ? { retryable: false } : {}),
+      });
       break;
     case 'aborted':
       conv.endRun(runId, { kind: 'aborted' });

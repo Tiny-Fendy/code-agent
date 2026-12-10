@@ -152,6 +152,24 @@ describe('endTurnFromWire', () => {
     });
   });
 
+  it('业务阻断类 RPC 失败标记为不可重试', () => {
+    const conv = new Conversation();
+    const runId = startRun(conv);
+    endTurnFromWire(conv, runId, {
+      status: 'failed',
+      error: {
+        code: 'chat.BUSY',
+        message: '会话 s-1 当前状态为 awaiting_confirm，不能开始新的周转',
+      },
+    });
+
+    expect(conv.getSnapshot().messages[1].error).toEqual({
+      kind: 'rpcFailed',
+      message: '会话 s-1 当前状态为 awaiting_confirm，不能开始新的周转',
+      retryable: false,
+    });
+  });
+
   it('RPC 失败与中断分别映射为 rpcFailed / aborted', () => {
     const conv = new Conversation();
     const runId = startRun(conv);
