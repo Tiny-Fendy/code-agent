@@ -443,6 +443,35 @@ describe('SessionHost 生命周期', () => {
     expect(() => h.host.getSessionInfo()).toThrow('会话尚未初始化');
   });
 
+  it('recover 中止孤儿轮次并等待回到 idle', async () => {
+    const h = createHarness((session) => async function* () {
+      await new Promise<void>((resolve) => session.onAbort(resolve));
+      return { runId: 'run-1', outcome: { status: 'interrupted' } };
+    });
+    await h.host.init();
+
+    // 模拟渲染进程失联：轮次已开始，但生成器无人消费
+    void h.host.send('go');
+    expect(h.host.currentStatus).toBe('running');
+
+    await h.host.recover();
+
+    expect(h.sessions[0].aborted).toBe(true);
+    expect(h.host.currentStatus).toBe('idle');
+  });
+
+  it('recover 在 idle / closed 时是 no-op', async () => {
+    const h = createHarness();
+    await h.host.init();
+
+    await h.host.recover();
+    expect(h.sessions[0].aborted).toBe(false);
+
+    await h.host.close();
+    await h.host.recover();
+    expect(h.host.currentStatus).toBe('closed');
+  });
+
   it('创建失败后允许重试', async () => {
     let attempt = 0;
     const logger = new FakeLogger();

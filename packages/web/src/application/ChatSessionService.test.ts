@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { AgentEvent, UserInputResponse } from '@code-agent/contracts';
+import type { AgentEvent, SessionInfo, UserInputResponse } from '@code-agent/contracts';
 import { ChatSessionService, type ChatGateway, type ChatStreamPort } from './ChatSessionService';
 import type { ChatStreamEnd } from './intake/wireIntake';
 
@@ -47,7 +47,7 @@ class FakeStream {
   }
 }
 
-function createHarness() {
+function createHarness(sessionStatus: SessionInfo['status'] = 'idle') {
   const streams: FakeStream[] = [];
   const send = vi.fn((_text: string) => {
     const stream = new FakeStream();
@@ -59,21 +59,46 @@ function createHarness() {
   const answerUserInput = vi.fn(
     async (_toolCallId: string, _response: UserInputResponse) => {},
   );
-  const getSession = vi.fn(async () => ({
+  const sessionInfo: SessionInfo = {
     sessionId: 'web-session-1',
-    status: 'idle' as const,
+    status: sessionStatus,
     scope: { workspace: '/tmp/project', configSnapshot: {} },
-  }));
+  };
+  const getSession = vi.fn(async () => sessionInfo);
+  const recover = vi.fn(async () => ({ ...sessionInfo, status: 'idle' as const }));
 
-  const gateway: ChatGateway = { send, confirmTool, answerUserInput, getSession };
+  const gateway: ChatGateway = {
+    send,
+    confirmTool,
+    answerUserInput,
+    getSession,
+    recover,
+  };
   const service = new ChatSessionService(gateway);
-  return { service, streams, send, confirmTool, answerUserInput, getSession };
+  return { service, streams, send, confirmTool, answerUserInput, getSession, recover };
 }
 
 describe('ChatSessionService', () => {
   it('启动时读取主进程会话信息（用于绑定 Conversation.id）', () => {
     const { getSession } = createHarness();
     expect(getSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('启动时主进程仍挂起则自动恢复，随后绑定会话 id', async () => {
+    const { service, recover } = createHarness('awaiting_confirm');
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(service.sessionId).toBe('web-session-1');
+  });
+
+  it('启动时主进程空闲则不触发恢复', async () => {
+    const { recover } = createHarness('idle');
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(recover).not.toHaveBeenCalled();
   });
 
   it('newSession 取消在途流、清空轮次并绑定新的会话 id', async () => {

@@ -61,6 +61,13 @@ export interface ChatService extends ServiceDef<'chat'> {
   answerUserInput(toolCallId: string, response: UserInputResponse): Promise<void>;
   /** 读取当前会话信息（sessionId / 状态 / 固定作用域） */
   getSession(): Promise<SessionInfo>;
+  /**
+   * 重连恢复：收口渲染进程失联后遗留的轮次，返回恢复后的会话信息
+   *
+   * 渲染进程 reload 后旧流句柄已不存在，但主进程的轮次仍可能停在
+   * running / awaiting_confirm；不恢复则后续 send 会一直命中 busy。
+   */
+  recover(): Promise<SessionInfo>;
   /** 历史列表；恢复失败信息随列表返回，渲染侧据此提示 */
   listSessions(): Promise<SessionListResult>;
   /** 读取指定会话的只读流水；不切换当前活动会话 */

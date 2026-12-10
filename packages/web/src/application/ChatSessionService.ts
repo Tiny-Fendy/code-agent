@@ -42,6 +42,12 @@ export interface ChatGateway {
   answerUserInput(toolCallId: string, response: UserInputResponse): Promise<void>;
   /** 读取主进程会话信息（sessionId 用于绑定 Conversation.id） */
   getSession(): Promise<SessionInfo>;
+  /**
+   * 重连恢复：收口渲染进程失联后遗留的轮次，返回恢复后的会话信息
+   *
+   * 仅在启动时检测到主进程仍处于非 idle 状态时调用。
+   */
+  recover(): Promise<SessionInfo>;
 }
 
 export class ChatSessionService {
@@ -61,8 +67,14 @@ export class ChatSessionService {
     // 异步绑定真实 sessionId；失败只记录日志，会话仍可用占位 id
     void gateway
       .getSession()
-      .then((info) => this.conversation.bindSessionId(info.sessionId))
-      .catch((err: unknown) => console.error('getSession 失败', err));
+      .then((info) => {
+        this.conversation.bindSessionId(info.sessionId);
+        if (info.status === 'idle') return;
+        // 渲染进程重连：主进程仍挂着上一轮的孤儿轮次（如 awaiting_confirm），
+        // 旧流句柄已不存在，不收口的话后续 send 会一直命中 chat.BUSY。
+        return gateway.recover().then(() => undefined);
+      })
+      .catch((err: unknown) => console.error('会话初始化失败', err));
   }
 
   // ---- 只读面（presentation 的数据源）----

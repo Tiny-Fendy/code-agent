@@ -133,6 +133,18 @@ export class ChatServiceImpl implements ChatService {
     return this.sessionHost.getSessionInfo();
   }
 
+  /**
+   * 重连恢复：收口渲染进程失联后遗留的轮次
+   *
+   * reload 后旧流无人消费，会话可能停在 awaiting_confirm；先收口待答项，
+   * 再让宿主中止孤儿轮次，返回恢复后的会话信息（正常情况下已是 idle）。
+   */
+  async recover(): Promise<SessionInfo> {
+    this.settleAsks();
+    await this.sessionHost.recover();
+    return this.sessionHost.getSessionInfo();
+  }
+
   async listSessions(): Promise<SessionListResult> {
     return this.sessionHost.listSessions();
   }

@@ -15,6 +15,7 @@ const gateway: ChatGateway = {
   confirmTool: (toolCallId, ok) => rpc.chat.confirmTool(toolCallId, ok),
   answerUserInput: (toolCallId, response) => rpc.chat.answerUserInput(toolCallId, response),
   getSession: () => rpc.chat.getSession(),
+  recover: () => rpc.chat.recover(),
 };
 
 export const chatSession = new ChatSessionService(gateway);

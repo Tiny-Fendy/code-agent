@@ -59,6 +59,7 @@ function createHost(script: Script) {
     abort: vi.fn(),
     confirm: vi.fn(),
     getSessionInfo: vi.fn(() => SESSION_INFO),
+    recover: vi.fn(async () => {}),
     setAskUserHandler: vi.fn((handler: typeof askHandler) => {
       askHandler = handler;
     }),
@@ -176,6 +177,15 @@ describe('ChatServiceImpl 其余方法', () => {
     });
 
     await expect(service.getSession()).resolves.toEqual(SESSION_INFO);
+  });
+
+  it('recover 收口宿主遗留轮次并返回最新会话信息', async () => {
+    const { host, service } = createService(() => async function* () {
+      return { runId: 't-1', outcome: { status: 'completed', steps: 0 } };
+    });
+
+    await expect(service.recover()).resolves.toEqual(SESSION_INFO);
+    expect(host.recover).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -113,6 +113,10 @@ interface ConfirmTarget {
 /** 早到决议的存活时间：超过仍无对应确认请求则视为无主条目丢弃 */
 const CONFIRM_DECISION_TTL_MS = 30_000;
 
+/** 重连恢复的等待上限：abort 后内核需要排空生成器，通常毫秒级 */
+const RECOVER_WAIT_TIMEOUT_MS = 2_000;
+const RECOVER_WAIT_INTERVAL_MS = 20;
+
 /** 确认决议键：sessionId:runId:toolCallId */
 function confirmKey(request: ToolConfirmRequest): string {
   return `${request.sessionId}:${request.runId}:${request.toolCall.id}`;
@@ -235,6 +239,36 @@ export class SessionHost {
     this.session?.abort();
     this.settleConfirms(false);
     this.clearEarlyDecisions('中断');
+  }
+
+  /**
+   * 重连恢复：收口渲染进程失联后遗留的轮次，等待会话回到 idle
+   *
+   * reload 后旧流句柄已消失，主进程的泵仍在消费生成器，会话会停在
+   * running / awaiting_confirm，新的 send 永远命中 busy。孤儿轮次已无人可见，
+   * 复用中断链路驱动内核自然终局；closed 是终态，无可恢复。
+   */
+  async recover(): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    if (session.currentStatus === 'idle' || session.currentStatus === 'closed') return;
+    this.abort();
+    await this.waitUntilIdle(session);
+  }
+
+  /** 等待会话离开非 idle 状态；兜底超时避免恢复请求永久挂起 */
+  private async waitUntilIdle(session: SessionLike): Promise<void> {
+    const deadline = Date.now() + RECOVER_WAIT_TIMEOUT_MS;
+    while (session.currentStatus !== 'idle' && session.currentStatus !== 'closed') {
+      if (Date.now() >= deadline) {
+        this.deps.logger.warn('会话恢复等待超时', {
+          sessionId: session.id,
+          status: session.currentStatus,
+        });
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, RECOVER_WAIT_INTERVAL_MS));
+    }
   }
 
   /** 关闭会话（终态只读）；幂等 */

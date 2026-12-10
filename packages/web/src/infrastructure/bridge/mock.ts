@@ -414,6 +414,18 @@ export function createMockTransport(): Transport {
           };
         }
 
+        // ---- chat.recover：浏览器 mock 无孤儿轮次，直接回会话信息 ----
+        if (service === 'chat' && method === 'recover') {
+          return {
+            ok: true,
+            data: {
+              sessionId: activeSessionId,
+              status: 'idle',
+              scope: { workspace: DEMO_ROOT, configSnapshot: { model: 'mock' } },
+            },
+          };
+        }
+
         // ---- chat.listSessions ----
         if (service === 'chat' && method === 'listSessions') {
           return {
