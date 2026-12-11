@@ -46,7 +46,7 @@ import { LLMProvider, type LLMRequest } from '../llm/LLMProvider.js';
 import { OpenAICompatibleProvider } from '../llm/OpenAICompatible.js';
 import { ToolManager } from '../tools/ToolManager.js';
 import { ContextManager } from '../context/ContextManager.js';
-import { NullLogger } from '@/logging/index.js';
+import { NullLogger } from '../logging/index.js';
 import { Compactor } from './Compactor.js';
 import { LLMCaller } from './LLMCaller.js';
 import { ReActLoop } from './ReActLoop.js';
