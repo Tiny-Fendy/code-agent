@@ -41,13 +41,17 @@
 | D-8.9 | CI 层只扫 `.github/workflows/*.yml|yaml` 的 `run:` 步骤（含 `run: |` 块），只保留测试类命令 | 先覆盖事实标准入口；GitLab / Jenkins 等格式差异大，不做过早猜测 |
 | D-8.10 | 探测结果损坏或形状不符按「未配置」处理，可被下一次确认覆盖 | 配置可随时重建，不必为损坏文件引入迁移 / 修复分支 |
 | D-8.11 | 渲染侧只在**已打开项目**时探测；「暂不」仅本次运行内置灰，不写任何文件 | 未打开项目时宿主工作区是应用自身 cwd，不能把它当成待配置仓库 |
+| D-8.12 | 验证判定只认「精确命令匹配」：`run_command` 实参规范化（去首尾空白、折叠连续空白）后与 `scope.verificationCommand` 完全相等；多次命中取最后一次 | 判定规则可解释、无误报；子串 / 语义匹配会把无关命令算成验证 |
+| D-8.13 | 本期不做「模型显式声明」兜底（未扩展 `run_command` 参数） | 为一处 UI 标注改工具协议不划算；精确匹配的漏报只会显示「未验证」，不会误报「已验证」 |
+| D-8.14 | 退出码取 `run_command` 输出末尾的 `退出码: N` 约定行；解析不到记 `failed` + `exitCode: null`，中断记 `not_executed` | 结构化退出码需要改工具结果协议，留待后续演进；约定行是当前唯一可观测证据 |
+| D-8.15 | 验证失败只写 `Run.verification`，不改 Run 终局 | 验证失败属于工具结果，不是轮次失败；UI 依据记录展示「未通过」，轮次仍可为 `completed` |
 
 ## 3. 任务清单
 
 - [x] 6.1 `SessionScope.projectMemory` 契约 + 落盘往返测试
 - [x] 6.2 宿主读取 `AGENTS.md`（缺失 / 空白 / 超长 / 读取失败）+ 提示词注入
 - [x] 6.3 验证路径探测与首次确认，写入 `.agent/`
-- [ ] 6.4 验证命令识别规则（spec 定死）与 `VerificationRecord` 落盘
+- [x] 6.4 验证命令识别规则（spec 定死）与 `VerificationRecord` 落盘
 - [ ] 6.5 UI：未验证 / 已验证标注、命令 + 退出码、超长记忆提示
 - [ ] 6.6 分层测试补齐
 - [ ] 6.7 文档与 mock 剧本（验证通过 / 验证失败）
@@ -95,6 +99,21 @@
 - 验证：`pnpm check` 全绿（agent-core 323 / electron-main 187 / web 104）。
 - 偏差：6.3 只做到「探测 + 确认 + 写入」，命令执行识别与 `Run.verification` 落盘仍属 6.4。
   渲染侧确认条是最小交互（不含未验证 / 已验证标注，那是 6.5）。
+
+### 6.4（2026-12-11）
+
+- `SessionScope` 新增可选 `verificationCommand`：宿主在创建会话时读 `.agent/verification.json`
+  （`VerificationPort.readCommand`），恢复以落盘 `meta.scope` 为准；读取失败只告警、不阻断建会话。
+- 内核新增验证证据采集（`Session.createVerificationTracker`）：观察 `tool_call_start` 记下
+  `run_command` 的实参，`tool_call_result` 时按 D-8.12 精确匹配，命中即构建 `VerificationRecord`，
+  随 `finishRun` 写入 `Run.verification`（`status / command / exitCode / verifiedAt / output` 尾部 2000 字符）。
+- 判定与降级：退出码取自工具输出的 `退出码: N`（D-8.14）；验证失败只写记录、不改 Run 终局（D-8.15）；
+  未命中或 scope 未配置时不写字段，供 6.5 判定「未验证」。
+- 测试：内核 5 例（成功 / 非 0 退出码 / 空白规范化 / 命令不匹配 / 未配置）跑真实 `run_command`；
+  宿主 3 例（命令入 scope、未配置不带字段、读取失败告警降级）。
+- 验证：`pnpm build:agent` + `pnpm check` 全绿（agent-core 328 / electron-main 193 / web 104）。
+- 顺带修正：`Agent` 的 `NullLogger` 使用了 `@/` 路径别名，`tsc` 产物无法解析，改为相对导入。
+- 偏差：未做模型显式声明兜底（D-8.13）——漏报只影响「已验证」标注，不会误报；结构化退出码同样留待后续。
 
 ### 基础设施调整（2026-12-11）
 

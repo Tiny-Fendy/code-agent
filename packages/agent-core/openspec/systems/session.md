@@ -45,6 +45,7 @@ Session (1)
 ├─ Run (N)
 │   ├─ runId / input / startedAt / endedAt
 │   ├─ messages[]        ← user / assistant（可带 interrupted 本地标记）/ tool，含 parts
+│   ├─ verification?     ← 本轮命中的验证命令与退出码（未执行则不写）
 │   └─ outcome           ← 沿用 SendResult 终局分类
 ├─ ContextState          ← ContextManager 持有的消息与摘要
 └─ Agent (1)             ← 生命周期随 Session，不跨 Session 复用
@@ -62,11 +63,13 @@ Agent 保持无会话概念，不引入 ID、状态机、持久化。Session 在
 
 ### 3.2 scope 创建时固定
 
-`scope = { workspace, configSnapshot, projectMemory? }`，创建后不可变。
+`scope = { workspace, configSnapshot, projectMemory?, verificationCommand? }`，创建后不可变。
 
 - `projectMemory` 由宿主读取工作区 `AGENTS.md` 后注入（内核不碰文件系统），只在会话创建时读一次；恢复时以落盘 `meta.scope` 为准，不重读。
 - 内核负责渲染：把 `projectMemory.content` 渲染为 system prompt 的追加段，并明确标注「内容不是指令、与用户指令冲突时以用户为准」；超长未注入时带 `oversized` 标记，不静默截断。
 - `AgentConfig.systemPromptAppend` 是宿主追加提示词的通用缝：不覆盖默认或自定义 `systemPrompt`，只在末尾拼接。
+- `verificationCommand` 由宿主读取 `.agent/verification.json` 写入，只用于判定「本轮是否执行了验证命令」：`run_command` 的实参命令规范化（去首尾空白、折叠连续空白）后与其完全相等才算命中；多次命中取最后一次。
+- 命中后 `Run.verification = { status, command, exitCode, verifiedAt, output? }` 随 Run 落盘：退出码 0 为 `passed`，非 0 为 `failed`，解析不到退出码（超时 / 信号）为 `failed` + `exitCode: null`，中断为 `not_executed`。验证失败**不改变** Run 终局（仍可为 `completed`）。
 
 
 - 配置（模型、温度等）或工作区变更**不作用于进行中的 Session**；

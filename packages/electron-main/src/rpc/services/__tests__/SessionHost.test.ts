@@ -768,7 +768,11 @@ describe('SessionHost 验证路径', () => {
       suggestions: [],
       workspace,
     }));
-    const h = createHarness(undefined, undefined, { getSetup, confirm: vi.fn() });
+    const h = createHarness(undefined, undefined, {
+      getSetup,
+      confirm: vi.fn(),
+      readCommand: vi.fn(async () => undefined),
+    });
 
     await expect(h.host.getVerificationSetup()).resolves.toMatchObject({
       status: 'none',
@@ -787,12 +791,62 @@ describe('SessionHost 验证路径', () => {
         confirmedAt: 1_700_000_000_000,
       }),
     );
-    const h = createHarness(undefined, undefined, { getSetup: vi.fn(), confirm });
+    const h = createHarness(undefined, undefined, {
+      getSetup: vi.fn(),
+      confirm,
+      readCommand: vi.fn(async () => undefined),
+    });
 
     await expect(h.host.confirmVerification('pnpm check', 'memory')).resolves.toMatchObject({
       command: 'pnpm check',
       source: 'memory',
     });
     expect(confirm).toHaveBeenCalledWith('/tmp/project', 'pnpm check', 'memory');
+  });
+
+  it('建会话把已确认命令写入 scope，供内核判定本轮验证', async () => {
+    const readCommand = vi.fn(async () => 'pnpm test');
+    const h = createHarness(undefined, undefined, {
+      getSetup: vi.fn(),
+      confirm: vi.fn(),
+      readCommand,
+    });
+
+    await h.host.init();
+
+    expect(readCommand).toHaveBeenCalledWith('/tmp/project');
+    expect(h.sessions[0]!.options.scope.verificationCommand).toBe('pnpm test');
+  });
+
+  it('未配置验证命令时 scope 不带该字段', async () => {
+    const h = createHarness(undefined, undefined, {
+      getSetup: vi.fn(),
+      confirm: vi.fn(),
+      readCommand: vi.fn(async () => undefined),
+    });
+
+    await h.host.init();
+
+    expect(h.sessions[0]!.options.scope).not.toHaveProperty('verificationCommand');
+  });
+
+  it('读取验证命令失败只告警，不阻断建会话', async () => {
+    const h = createHarness(undefined, undefined, {
+      getSetup: vi.fn(),
+      confirm: vi.fn(),
+      readCommand: vi.fn(async () => {
+        throw new Error('EACCES');
+      }),
+    });
+
+    await expect(h.host.init()).resolves.toBeUndefined();
+
+    expect(h.sessions).toHaveLength(1);
+    expect(h.sessions[0]!.options.scope.verificationCommand).toBeUndefined();
+    expect(
+      h.logger.logs.some(
+        (log) => log.level === 'warn' && log.message === '读取验证命令失败，已跳过',
+      ),
+    ).toBe(true);
   });
 });

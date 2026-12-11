@@ -63,6 +63,12 @@ export interface SessionScope {
   configSnapshot: Record<string, unknown>;
   /** 项目记忆：创建会话时读入一次，之后不重读 */
   projectMemory?: ProjectMemory;
+  /**
+   * 用户确认过的验证命令（宿主读 `.agent/verification.json` 写入）
+   *
+   * 内核只用它做「本轮是否执行了验证命令」的精确匹配，不执行、不校验命令本身。
+   */
+  verificationCommand?: string;
 }
 
 /** 会话对外信息（RPC `chat.getSession` 返回值） */

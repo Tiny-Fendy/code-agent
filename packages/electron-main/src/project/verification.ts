@@ -257,6 +257,13 @@ export async function confirmVerification(
   return config;
 }
 
+/** 读取已确认的命令（未配置 / 形状不符为 undefined），供会话 scope 使用 */
+export async function readConfirmedCommand(
+  workspace: string,
+): Promise<string | undefined> {
+  return (await readVerificationConfig(workspace))?.command;
+}
+
 /** 宿主对外端口：便于 SessionHost 注入替身 */
 export interface VerificationPort {
   getSetup(workspace: string): Promise<VerificationSetup>;
@@ -265,9 +272,12 @@ export interface VerificationPort {
     command: string,
     source?: VerificationSource,
   ): Promise<VerificationConfig>;
+  /** 会话作用域需要的最小信息：已确认的命令 */
+  readCommand(workspace: string): Promise<string | undefined>;
 }
 
 export const verificationPort: VerificationPort = {
   getSetup: readVerificationSetup,
   confirm: confirmVerification,
+  readCommand: readConfirmedCommand,
 };

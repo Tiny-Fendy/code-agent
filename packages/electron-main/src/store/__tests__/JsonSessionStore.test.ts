@@ -117,6 +117,21 @@ describe('分区与建会话', () => {
     });
   });
 
+  it('scope.verificationCommand 随会话落盘并原样读回', async () => {
+    const store = new JsonSessionStore({ paths });
+    await store.create({
+      ...makeMeta('s-verify', 1),
+      scope: {
+        workspace: '/tmp/project',
+        configSnapshot: { model: 'mock-model' },
+        verificationCommand: 'pnpm test',
+      },
+    });
+
+    const loaded = await store.load('s-verify');
+    expect(loaded.meta.scope.verificationCommand).toBe('pnpm test');
+  });
+
   it('未知会话的写操作抛 SessionNotFoundError，且不创建目录', async () => {
     const store = new JsonSessionStore({ paths });
     await expect(

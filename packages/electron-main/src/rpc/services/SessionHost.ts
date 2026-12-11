@@ -509,11 +509,13 @@ export class SessionHost {
   /**
    * 组装内核选项
    *
-   * 创建时 scope 来自当前配置、工作区与项目记忆；恢复时 `Session.load`
-   * 以持久化 meta 的 scope 为准（含 `projectMemory`），这里传入的 scope 不生效，
-   * config 仍取当前配置（凭据不落盘）。
+   * 创建时 scope 来自当前配置、工作区、项目记忆与已确认的验证命令；恢复时
+   * `Session.load` 以持久化 meta 的 scope 为准（含 `projectMemory` 与
+   * `verificationCommand`），这里传入的 scope 不生效，config 仍取当前配置（凭据不落盘）。
    */
-  private buildOptions(memory?: ProjectMemory): SessionCreateOptions {
+  private buildOptions(
+    extra: { memory?: ProjectMemory; verificationCommand?: string } = {},
+  ): SessionCreateOptions {
     const appConfig = this.deps.config.getCached();
     const config: AgentConfig = {
       apiKey: appConfig.api.apiKey,
@@ -532,7 +534,8 @@ export class SessionHost {
         temperature: config.temperature,
         maxTokens: config.maxTokens,
       },
-      ...(memory ? { projectMemory: memory } : {}),
+      ...(extra.memory ? { projectMemory: extra.memory } : {}),
+      ...(extra.verificationCommand ? { verificationCommand: extra.verificationCommand } : {}),
     };
     const ports: SessionPorts = {
       store: this.store,
@@ -547,7 +550,9 @@ export class SessionHost {
   }
 
   private async createFromSnapshot(): Promise<SessionLike> {
-    const options = this.buildOptions(await this.loadProjectMemory());
+    const memory = await this.loadProjectMemory();
+    const verificationCommand = await this.loadVerificationCommand();
+    const options = this.buildOptions({ memory, verificationCommand });
     const session = await this.createSession(options);
     this.deps.logger.info('会话就绪', {
       sessionId: session.id,
@@ -564,6 +569,20 @@ export class SessionHost {
       return await this.readProjectMemory(workspace);
     } catch (err) {
       this.deps.logger.warn('读取项目记忆失败，已跳过', {
+        workspace,
+        error: errorMessage(err),
+      });
+      return undefined;
+    }
+  }
+
+  /** 读取已确认的验证命令；失败只告警，不阻断建会话 */
+  private async loadVerificationCommand(): Promise<string | undefined> {
+    const workspace = this.workspace();
+    try {
+      return await this.verification.readCommand(workspace);
+    } catch (err) {
+      this.deps.logger.warn('读取验证命令失败，已跳过', {
         workspace,
         error: errorMessage(err),
       });

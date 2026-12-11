@@ -15,13 +15,16 @@
 
 import type {
   AgentConfig,
+  AgentEvent,
   ChatMessage,
   SessionEvent,
   SessionId,
   SessionInfo,
   SessionStatus,
   ToolCall,
+  ToolResult,
   RunId,
+  VerificationRecord,
 } from '../types.js';
 import { Agent } from '../agent/Agent.js';
 import { ContextManager } from '../context/ContextManager.js';
@@ -51,6 +54,48 @@ const TRANSITIONS: Record<SessionStatus, readonly SessionStatus[]> = {
   aborting: ['idle', 'closed'],
   closed: [],
 };
+
+/** 唯一可能产生验证证据的工具 */
+const RUN_COMMAND_TOOL = 'run_command';
+
+/** 验证记录保留的输出尾部（字符） */
+const VERIFICATION_OUTPUT_CHARS = 2_000;
+
+/** run_command 结果末行的退出码约定（与工具输出格式一致） */
+const EXIT_CODE_PATTERN = /退出码:\s*(-?\d+)/;
+
+/** 命令规范化：折叠空白后比较，避免缩进 / 多空格造成漏判 */
+function normalizeCommand(command: string): string {
+  return command.trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * 由工具结果构建验证记录
+ *
+ * 退出码是唯一判定依据；解析不到（超时 / 被信号终止）记 `failed` + `exitCode: null`，
+ * 中断按 `not_executed` 收口。验证失败只写记录，不改 Run 终局。
+ */
+function buildVerificationRecord(
+  command: string,
+  result: ToolResult,
+  verifiedAt: number,
+): VerificationRecord {
+  const matched = EXIT_CODE_PATTERN.exec(result.content);
+  const exitCode = matched ? Number(matched[1]) : null;
+  const status: VerificationRecord['status'] = result.interrupted
+    ? 'not_executed'
+    : exitCode === 0
+      ? 'passed'
+      : 'failed';
+  const output = result.content.slice(-VERIFICATION_OUTPUT_CHARS);
+  return {
+    status,
+    command,
+    exitCode,
+    verifiedAt,
+    ...(output ? { output } : {}),
+  };
+}
 
 /** 当前进行中的轮次上下文（确认包装、摘要落盘与终局补全需要） */
 interface ActiveRun {
@@ -229,12 +274,14 @@ export class Session implements SessionLike {
 
     this.recording = true;
 
+    // 验证证据只在本轮采集：命令命中 scope 中的验证命令才算数
+    const verification = this.createVerificationTracker();
     let finalized = false;
     try {
       // 中断发生在生成器开始迭代之前：直接以 aborted 收口，不启动 Agent
       if (this.status === 'aborting') {
         finalized = true;
-        return await this.finishRun(run, { status: 'aborted' }, true);
+        return await this.finishRun(run, { status: 'aborted' }, true, verification.result());
       }
 
       let outcome: RunRecord['outcome'];
@@ -242,6 +289,7 @@ export class Session implements SessionLike {
         const gen = this.agent.run(run.input);
         let step = await gen.next();
         while (!step.done) {
+          verification.observe(step.value);
           yield { ...step.value, sessionId: this.meta.id, runId: run.runId };
           step = await gen.next();
         }
@@ -251,7 +299,7 @@ export class Session implements SessionLike {
       }
 
       finalized = true;
-      return await this.finishRun(run, outcome, true);
+      return await this.finishRun(run, outcome, true, verification.result());
     } finally {
       // 消费方强制 return（RPC 取消）：生成器不再推进，由这里兜底收口
       if (!finalized) {
@@ -260,7 +308,7 @@ export class Session implements SessionLike {
           runId: run.runId,
         });
         this.agent.abort();
-        await this.finishRun(run, { status: 'aborted' }, true);
+        await this.finishRun(run, { status: 'aborted' }, true, verification.result());
       }
     }
   }
@@ -270,6 +318,7 @@ export class Session implements SessionLike {
     run: ActiveRun,
     outcome: RunRecord['outcome'],
     persist: boolean,
+    verification?: VerificationRecord,
   ): Promise<RunResult> {
     this.recording = false;
     const messages = this.recorded;
@@ -289,6 +338,7 @@ export class Session implements SessionLike {
         endedAt,
         outcome,
         messages,
+        ...(verification ? { verification } : {}),
       };
       try {
         await this.ports.store.finalizeRun(this.meta.id, record);
@@ -307,6 +357,39 @@ export class Session implements SessionLike {
     }
 
     return { runId: run.runId, outcome };
+  }
+
+  /**
+   * 验证证据采集器
+   *
+   * 判定规则（6.4 spec）：只有「`run_command` 的实参命令规范化后与
+   * `scope.verificationCommand` 完全相等」的执行才算验证，命中多次时取最后一次。
+   * 退出码从工具结果文本的 `退出码: N` 行读取；解析不到（超时 / 信号 / 中断）
+   * 记为 `failed` 且 `exitCode: null`，中断按 `not_executed` 收口。
+   */
+  private createVerificationTracker(): {
+    observe(event: AgentEvent): void;
+    result(): VerificationRecord | undefined;
+  } {
+    const expected = normalizeCommand(this.meta.scope.verificationCommand ?? '');
+    const commands = new Map<string, string>();
+    let record: VerificationRecord | undefined;
+
+    return {
+      observe: (event) => {
+        if (!expected) return;
+        if (event.type === 'tool_call_start' && event.data.toolName === RUN_COMMAND_TOOL) {
+          commands.set(event.data.toolCallId, String(event.data.arguments.command ?? ''));
+          return;
+        }
+        if (event.type !== 'tool_call_result' || event.data.toolName !== RUN_COMMAND_TOOL) return;
+
+        const command = commands.get(event.data.toolCallId);
+        if (!command || normalizeCommand(command) !== expected) return;
+        record = buildVerificationRecord(command, event.data.result, this.ports.clock.now());
+      },
+      result: () => record,
+    };
   }
 
   /** 高危工具确认：进入 awaiting_confirm，缺失或异常一律拒绝（fail closed） */
