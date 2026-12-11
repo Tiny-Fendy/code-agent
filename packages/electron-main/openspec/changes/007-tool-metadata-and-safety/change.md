@@ -208,3 +208,31 @@ Plan/Build 的 UI 与 `ToolPolicy`（第九期）、运行轨迹落盘与面板�
   abort 分工与已知限制；`agent-engine.md` 更新事件坐标、中断三分类的 self/race 表现、崩溃兜底状态与限制。
 - 验证：mock JSON 可解析；`pnpm check` 全绿。
 - 偏差：`maxResultSizeChars` 仍只是工具自身声明，内核未按工具预算做二次截断；`ToolResult` 仍无结构化截断元数据。
+
+## 9. 期次复审（2026-12-11）
+
+### 9.1 本期完成度
+
+- 5.1–5.10 全部完成（§5 勾选），§6 的验收条目均有实现结果（§8）对应，无遗留 `.skip` / `.only`。
+- `pnpm check` 全绿（typecheck + 全仓测试 + 依赖边界六规则）。
+- 双同步：`tool-system.md` / `agent-engine.md` 已在 5.10 更新；mock 剧本与演示按钮同步；本期四项偏离均记录在 §8，无悬空项。
+
+### 9.2 后续前提一致性
+
+| 后续期次 | 前提核对 | 结论 |
+| --- | --- | --- |
+| 第六期 验证 | `Run.verification` 已预留并具备落盘往返；`.agent/` 写保护已完成（5.6）；`run_command` 尾部保留使命令退出码可读（5.4）；`SessionScope.projectMemory` 缺失、宿主无 `AGENTS.md` 读取与 `.agent/` 写入口 | 偏差 D1/D2/D4：均为加法，不改期次结构；D1 已在 6.1 关闭 |
+| 第七期 审阅 | `snapshots/` 分区与 `Run.changeSet` 已就绪；事件已带 `{step, attempt}` 坐标（5.8），满足轨迹投影前提；工具元数据 `readOnly/destructive` 稳定，可支撑「高危命令不可回滚」提示；`SnapshotPort` 与保留策略仍缺 | 偏差 D5/D6：端口与文档在第七期首任务补；本期未新增阻塞 |
+| 第八期 评测 | 错误分类（第四期）、验证（第六期）、审阅（第七期）为前置；`normalizeDanglingToolCalls` 与事件坐标已具备回放与轨迹断言基础；Provider 注入缝未改动 | 无本期偏差；待第六、七期完成后复核 |
+| 第九期（条件） | `ToolPolicy` 只消费本期元数据，字段已按 D-5.1/D-5.2/D-5.8 定稳；`paramPatterns` 只声明不参与匹配（与 Q1 一致）；白名单生成器与 `ToolManager` 过滤接口已就绪；`permissions.json` 版本仍未定义 | 无本期偏差；版本随第九期首次写入定义 |
+
+### 9.3 偏差清单
+
+| 编号 | 偏差内容 | 影响期次 | 建议处置 | 落点 |
+| --- | --- | --- | --- | --- |
+| D1 | `SessionScope.projectMemory` 未预留 | 第六期 | 加可选字段 `{ sourcePath, content?, oversized? }`；可选字段无 migration | 已完成（6.1） |
+| D2 | 宿主尚无 `AGENTS.md` 读取与 prompt 注入缝 | 第六期 | 6.2 在创建会话时读取一次并写入 scope；内核不碰文件系统 | 第六期 6.2 |
+| D3 | 「本轮执行了验证命令」的识别规则未定义 | 第六期 | 6.4 前在 spec 定死判定规则（精确命令匹配优先、模型显式声明兜底），否则 UI「未验证」会误报 | 第六期 6.4 |
+| D4 | `.agent/` 只有工具侧写保护，宿主没有写入口 | 第六期 | 6.3 由宿主直写验证命令配置；PathGuard 继续拒绝模型写入 | 第六期 6.3 |
+| D5 | `maxResultSizeChars` 只声明未消费，`ToolResult` 无结构化截断元数据 | 第七期观测 | 不影响「命令 + 退出码」；第七期轨迹只记录截断标记，不再改结构 | 第七期首任务复核 |
+| D6 | `SnapshotPort` 与快照保留策略缺失 | 第七期 | 沿用 005 / 006 记录，第七期首任务补端口与 `storage.md` | 第七期 T1 |
