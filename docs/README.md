@@ -21,6 +21,10 @@
 
 同级冲突时改下位文档；改上位文档必须留变更记录。安全要求见 [安全编码规范](./engineering/security-guidelines.md)，其优先级高于功能与进度。
 
+## 结构视图（参考，非权威）
+
+- [agent-core 结构 UML](./blueprint/agent-core-uml.md)：包内分层、类关系、关键时序与 Session 状态机，随代码演进同步更新。
+
 ## 归档与历史档案
 
 - `docs/archive/phase1/` 是**一期交付时的历史快照**，只读不改；后续代码演进不回填该目录，也不在其中补记新决策。
