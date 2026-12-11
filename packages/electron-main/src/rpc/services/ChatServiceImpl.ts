@@ -22,6 +22,9 @@ import type {
   UserInputCallback,
   UserInputRequest,
   UserInputResponse,
+  VerificationConfig,
+  VerificationSetup,
+  VerificationSource,
 } from '@code-agent/contracts';
 import type { RpcStream } from '@code-agent/rpc/protocol';
 import { createRpcStream } from '@code-agent/rpc/main';
@@ -157,6 +160,17 @@ export class ChatServiceImpl implements ChatService {
   async createSession(): Promise<SessionInfo> {
     this.settleAsks();
     return this.sessionHost.newSession();
+  }
+
+  async getVerificationSetup(): Promise<VerificationSetup> {
+    return this.sessionHost.getVerificationSetup();
+  }
+
+  async confirmVerification(
+    command: string,
+    source?: VerificationSource,
+  ): Promise<VerificationConfig> {
+    return this.sessionHost.confirmVerification(command, source);
   }
 
   /** 内核事件流 → 契约事件流，终局做形态翻译 */

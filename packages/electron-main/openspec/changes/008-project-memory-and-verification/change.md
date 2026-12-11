@@ -35,12 +35,18 @@
 | D-8.3 | 项目记忆只在**新建会话**时读取，恢复时以落盘 `meta.scope` 为准 | 满足「会话中不重读」；恢复不依赖当前磁盘状态 |
 | D-8.4 | 注入上限 4000 字符；超长不注入、不截断，只带 `oversized` | 避免静默丢内容；UI 在 6.5 提示用户精简 |
 | D-8.5 | 记忆内容按不可信上下文渲染，明确标注「不是新的指令」 | `AGENTS.md` 来自被操作仓库，不能当系统指令 |
+| D-8.6 | `.agent/verification.json` = `{ version: 1, command, source, confirmedAt }`；目录 / 文件权限 0700 / 0600，同目录临时文件 + rename | 形状最小可演进；收紧权限避免同机其他用户读到项目配置；原子写避免半截 JSON 覆盖唯一一份配置 |
+| D-8.7 | `source` 记录建议来源（`override / memory / ci / marker / manual`），确认时透传建议来源 | 事后能解释「这条命令为什么被推荐」，不把人工输入与探测结果混为一谈 |
+| D-8.8 | 记忆层只识别 `AGENTS.md` 的约定行（`验证命令：pnpm test`，允许列表符号与中英文冒号） | 与蓝图「按事实标准原样读入、不做结构化解析」一致；约定行足够机器读取又不引入新格式 |
+| D-8.9 | CI 层只扫 `.github/workflows/*.yml|yaml` 的 `run:` 步骤（含 `run: |` 块），只保留测试类命令 | 先覆盖事实标准入口；GitLab / Jenkins 等格式差异大，不做过早猜测 |
+| D-8.10 | 探测结果损坏或形状不符按「未配置」处理，可被下一次确认覆盖 | 配置可随时重建，不必为损坏文件引入迁移 / 修复分支 |
+| D-8.11 | 渲染侧只在**已打开项目**时探测；「暂不」仅本次运行内置灰，不写任何文件 | 未打开项目时宿主工作区是应用自身 cwd，不能把它当成待配置仓库 |
 
 ## 3. 任务清单
 
 - [x] 6.1 `SessionScope.projectMemory` 契约 + 落盘往返测试
 - [x] 6.2 宿主读取 `AGENTS.md`（缺失 / 空白 / 超长 / 读取失败）+ 提示词注入
-- [ ] 6.3 验证路径探测与首次确认，写入 `.agent/`
+- [x] 6.3 验证路径探测与首次确认，写入 `.agent/`
 - [ ] 6.4 验证命令识别规则（spec 定死）与 `VerificationRecord` 落盘
 - [ ] 6.5 UI：未验证 / 已验证标注、命令 + 退出码、超长记忆提示
 - [ ] 6.6 分层测试补齐
@@ -67,6 +73,26 @@
   宿主读取与失败降级、读取器边界（4000 / 4001 / 空白 / 缺失）。
 - 验证：`pnpm build:agent` + `pnpm check` 全绿（agent-core 323 / electron-main 173 / web 98）。
 - 偏差：无。
+
+### 6.3（2026-12-11）
+
+- 新增 `src/project/verificationConfig.ts`：`.agent/verification.json` 读写；缺失 / 损坏 / 形状不符
+  一律返回 `undefined`（D-8.10），写入走「同目录临时文件 + rename」并把目录 / 文件权限收紧到 0700 / 0600。
+- 新增 `src/project/verification.ts`：纯函数探测（注入 `WorkspaceReader`），顺序为
+  记忆（`AGENTS.md` 约定行）> CI（`.github/workflows/*.yml|yaml` 的 `run:` 步骤，含块）> 标记文件
+  （`package.json` test 脚本 + lockfile 判定包管理器、`Cargo.toml`、`go.mod`、`pytest` 相关清单、
+  `pom.xml`、Gradle、`Makefile` test 目标）；按命令去重，全部无信号时返回空建议（交给模型自选）。
+  `verificationPort` 暴露 `getSetup` / `confirm`，`SessionHostDeps.verification` 可注入。
+- 契约新增 `VerificationConfig` / `VerificationSuggestion` / `VerificationSetup` 与
+  `chat.getVerificationSetup` / `chat.confirmVerification`；`SessionHost` 以当前工作区调用端口，
+  `ChatServiceImpl` 直接转发。
+- web 新增 `verificationStore` 与 `VerificationPrompt`：打开项目后探测，确认条可改写命令，
+  确认即以建议来源写入；「暂不」只做本次运行内的抑制（D-8.11）。mock 通道同步两条方法。
+- 测试：探测优先级 / CI 提取（含 `run: |`）/ 标记文件回退 / 去重 / 无信号；配置往返、权限、
+  损坏与形状不符；宿主端口透传（不触发建会话）；web 探测、确认、空命令与失败重试。
+- 验证：`pnpm check` 全绿（agent-core 323 / electron-main 187 / web 104）。
+- 偏差：6.3 只做到「探测 + 确认 + 写入」，命令执行识别与 `Run.verification` 落盘仍属 6.4。
+  渲染侧确认条是最小交互（不含未验证 / 已验证标注，那是 6.5）。
 
 ### 基础设施调整（2026-12-11）
 

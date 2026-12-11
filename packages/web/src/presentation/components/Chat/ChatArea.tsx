@@ -8,6 +8,7 @@ import { Empty } from 'antd';
 import { useChatStore } from '@/presentation/store/chatStore';
 import MessageList from './MessageList';
 import ChatInput from './ChatInput';
+import VerificationPrompt from './VerificationPrompt';
 
 export default function ChatArea() {
   const hasMessages = useChatStore((s) => s.messages.length > 0);
@@ -24,6 +25,7 @@ export default function ChatArea() {
           />
         </div>
       )}
+      <VerificationPrompt />
       <ChatInput />
     </div>
   );

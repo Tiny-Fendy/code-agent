@@ -7,8 +7,8 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentEvent, SessionInfo, UserInputResponse } from '@code-agent/contracts';
-import { ChatSessionService, type ChatGateway, type ChatStreamPort } from './ChatSessionService';
-import type { ChatStreamEnd } from './intake/wireIntake';
+import { ChatSessionService, type ChatGateway, type ChatStreamPort } from '../ChatSessionService';
+import type { ChatStreamEnd } from '../intake/wireIntake';
 
 /** 可手动推事件 / 终局 / 记录取消的假流 */
 class FakeStream {
@@ -66,6 +66,17 @@ function createHarness(sessionStatus: SessionInfo['status'] = 'idle') {
   };
   const getSession = vi.fn(async () => sessionInfo);
   const recover = vi.fn(async () => ({ ...sessionInfo, status: 'idle' as const }));
+  const getVerificationSetup = vi.fn(async () => ({
+    status: 'none' as const,
+    suggestions: [],
+    workspace: '/tmp/project',
+  }));
+  const confirmVerification = vi.fn(async (command: string) => ({
+    version: 1 as const,
+    command,
+    source: 'manual' as const,
+    confirmedAt: Date.now(),
+  }));
 
   const gateway: ChatGateway = {
     send,
@@ -73,9 +84,21 @@ function createHarness(sessionStatus: SessionInfo['status'] = 'idle') {
     answerUserInput,
     getSession,
     recover,
+    getVerificationSetup,
+    confirmVerification,
   };
   const service = new ChatSessionService(gateway);
-  return { service, streams, send, confirmTool, answerUserInput, getSession, recover };
+  return {
+    service,
+    streams,
+    send,
+    confirmTool,
+    answerUserInput,
+    getSession,
+    recover,
+    getVerificationSetup,
+    confirmVerification,
+  };
 }
 
 describe('ChatSessionService', () => {

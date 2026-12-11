@@ -14,6 +14,11 @@ import type { AppConfig, ConfigStatus, TestConnResult } from '../app-config/conf
 import type { UserInputResponse } from '../capabilities/index.js';
 import type { FileNode } from '../file/node.js';
 import type { SessionInfo, SessionId, SessionListResult, SessionTranscript } from '../session/index.js';
+import type {
+  VerificationConfig,
+  VerificationSetup,
+  VerificationSource,
+} from '../verification/index.js';
 import type { RpcStream } from '@code-agent/rpc/protocol';
 
 // ---- 服务元定义 ----
@@ -74,6 +79,19 @@ export interface ChatService extends ServiceDef<'chat'> {
   getTranscript(sessionId: SessionId): Promise<SessionTranscript>;
   /** 新建并切换到新会话 */
   createSession(): Promise<SessionInfo>;
+  /**
+   * 验证路径探测：已配置则返回落盘命令，否则返回按优先级排列的建议
+   *
+   * 只读：探测结果不写入 `.agent/`，也不执行任何命令。
+   */
+  getVerificationSetup(): Promise<VerificationSetup>;
+  /**
+   * 确认验证命令：由宿主写入工作区 `.agent/verification.json`
+   *
+   * `source` 记录建议来源（直接确认建议时透传，手工输入为 `manual`）；
+   * 空命令或写入失败直接抛错，UI 保持未确认态可重试。
+   */
+  confirmVerification(command: string, source?: VerificationSource): Promise<VerificationConfig>;
 }
 
 export interface FileService extends ServiceDef<'file'> {

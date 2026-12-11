@@ -13,6 +13,7 @@ import type {
   SessionEvent,
   SessionInfo,
   SessionStatus,
+  VerificationSource,
 } from '@code-agent/contracts';
 import type {
   SessionLike,
@@ -23,6 +24,7 @@ import type {
 } from '@code-agent/agent-core';
 import { SessionHost, type SessionCreateOptions } from '../SessionHost';
 import type { ProjectMemoryReader } from '../../../project/projectMemory';
+import type { VerificationPort } from '../../../project/verification';
 
 class FakeLogger implements Logger {
   readonly logs: Array<{ level: string; message: string; context?: Record<string, unknown> }> = [];
@@ -110,6 +112,7 @@ class FakeSession implements SessionLike {
 function createHarness(
   scriptFor?: (session: FakeSession) => Script,
   readProjectMemory?: ProjectMemoryReader,
+  verification?: VerificationPort,
 ) {
   const config = { value: structuredClone(APP_CONFIG) };
   const project = { projectPath: '/tmp/project' as string | null };
@@ -120,6 +123,7 @@ function createHarness(
     project,
     logger,
     readProjectMemory: readProjectMemory ?? (async () => undefined),
+    ...(verification ? { verification } : {}),
     createSession: async (options) => {
       const session = new FakeSession(options);
       if (scriptFor) session.script = scriptFor(session);
@@ -757,3 +761,38 @@ describe('SessionHost ask_user 绑定', () => {
   });
 });
 
+describe('SessionHost 验证路径', () => {
+  it('getVerificationSetup 以当前工作区探测，不触发建会话', async () => {
+    const getSetup = vi.fn(async (workspace: string) => ({
+      status: 'none' as const,
+      suggestions: [],
+      workspace,
+    }));
+    const h = createHarness(undefined, undefined, { getSetup, confirm: vi.fn() });
+
+    await expect(h.host.getVerificationSetup()).resolves.toMatchObject({
+      status: 'none',
+      workspace: '/tmp/project',
+    });
+    expect(getSetup).toHaveBeenCalledWith('/tmp/project');
+    expect(h.sessions).toHaveLength(0);
+  });
+
+  it('confirmVerification 透传命令与来源，返回落盘结果', async () => {
+    const confirm = vi.fn(
+      async (_workspace: string, command: string, source?: VerificationSource) => ({
+        version: 1 as const,
+        command,
+        source: source ?? ('manual' as const),
+        confirmedAt: 1_700_000_000_000,
+      }),
+    );
+    const h = createHarness(undefined, undefined, { getSetup: vi.fn(), confirm });
+
+    await expect(h.host.confirmVerification('pnpm check', 'memory')).resolves.toMatchObject({
+      command: 'pnpm check',
+      source: 'memory',
+    });
+    expect(confirm).toHaveBeenCalledWith('/tmp/project', 'pnpm check', 'memory');
+  });
+});

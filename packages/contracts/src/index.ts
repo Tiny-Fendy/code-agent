@@ -24,6 +24,9 @@ export * from './session/index.js';
 export * from './app-config/config.js';
 export * from './file/node.js';
 
+// 验证路径（探测建议 / 已确认命令）
+export * from './verification/index.js';
+
 // 错误契约（错误码三层归属 + 跨进程 WireError）
 export * from './errors/index.js';
 

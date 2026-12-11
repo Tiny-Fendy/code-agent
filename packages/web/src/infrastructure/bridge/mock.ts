@@ -22,6 +22,8 @@ import {
   type SessionSummary,
   type TranscriptMessage,
   type UserInputResponse,
+  type VerificationConfig,
+  type VerificationSuggestion,
 } from '@code-agent/contracts';
 
 type SendResult =
@@ -164,10 +166,18 @@ function makeAskDecision(): AskDecision {
   return { resolve, promise };
 }
 
+/** 验证路径的假建议：mock 不以真实工作区探测，直接给一条可确认的命令 */
+const MOCK_VERIFICATION_SUGGESTIONS: VerificationSuggestion[] = [
+  { command: 'pnpm test', source: 'memory', detail: 'AGENTS.md 中的验证命令约定（mock）' },
+  { command: 'pnpm vitest run', source: 'ci', detail: '.github/workflows/ci.yml 中执行的测试步骤（mock）' },
+];
+
 export function createMockTransport(): Transport {
   let configStore: AppConfig = structuredClone(DEFAULT_CONFIG);
   let pendingConfirm: ConfirmDecision | null = null;
   let pendingAsk: AskDecision | null = null;
+  /** 验证命令：null 表示尚未确认（首次打开项目的状态） */
+  let mockVerification: VerificationConfig | null = null;
 
   // 历史会话假数据：验证列表、只读流水与新建会话交互
   let activeSessionId = 'mock-session-1';
@@ -479,6 +489,43 @@ export function createMockTransport(): Transport {
               scope: { workspace: DEMO_ROOT, configSnapshot: { model: 'mock' } },
             },
           };
+        }
+
+        // ---- chat.getVerificationSetup ----
+        if (service === 'chat' && method === 'getVerificationSetup') {
+          return {
+            ok: true,
+            data: mockVerification
+              ? {
+                  status: 'configured',
+                  current: mockVerification,
+                  suggestions: [],
+                  workspace: DEMO_ROOT,
+                }
+              : {
+                  status: 'suggested',
+                  suggestions: structuredClone(MOCK_VERIFICATION_SUGGESTIONS),
+                  workspace: DEMO_ROOT,
+                },
+          };
+        }
+
+        // ---- chat.confirmVerification ----
+        if (service === 'chat' && method === 'confirmVerification') {
+          const command = String(args[0] ?? '').trim();
+          if (!command) {
+            return {
+              ok: false,
+              error: { code: 'RPC_HANDLER_ERROR', message: '验证命令不能为空' },
+            };
+          }
+          mockVerification = {
+            version: 1,
+            command,
+            source: (args[1] as VerificationConfig['source'] | undefined) ?? 'manual',
+            confirmedAt: Date.now(),
+          };
+          return { ok: true, data: { ...mockVerification } };
         }
 
         // ---- chat.confirmTool ----

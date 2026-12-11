@@ -26,6 +26,9 @@ import type {
   SessionTranscript,
   TranscriptMessage,
   UserInputCallback,
+  VerificationConfig,
+  VerificationSetup,
+  VerificationSource,
 } from '@code-agent/contracts';
 import {
   InMemorySessionStore,
@@ -38,6 +41,10 @@ import {
   readProjectMemory as defaultReadProjectMemory,
   type ProjectMemoryReader,
 } from '../../project/projectMemory';
+import {
+  verificationPort as defaultVerificationPort,
+  type VerificationPort,
+} from '../../project/verification';
 import type {
   SessionLike,
   SessionMeta,
@@ -88,6 +95,8 @@ export interface SessionHostDeps {
   loadSession?: SessionLoader;
   /** 项目记忆读取：缺省读取工作区 `AGENTS.md`，测试可注入替身 */
   readProjectMemory?: ProjectMemoryReader;
+  /** 验证路径探测与 `.agent/` 写入：缺省使用真实工作区，测试可注入替身 */
+  verification?: VerificationPort;
 }
 
 /** 待决确认：完整键与决议函数 */
@@ -141,6 +150,7 @@ export class SessionHost {
   private readonly createSession: SessionFactory;
   private readonly loadSession: SessionLoader;
   private readonly readProjectMemory: ProjectMemoryReader;
+  private readonly verification: VerificationPort;
   private readonly pendingConfirms = new Map<string, PendingConfirm>();
   /** 确认归属：转发 confirm 事件时登记 toolCallId → session/run */
   private readonly confirmTargets = new Map<string, ConfirmTarget>();
@@ -157,6 +167,7 @@ export class SessionHost {
     this.loadSession =
       deps.loadSession ?? ((sessionId, options) => Session.load(sessionId, options));
     this.readProjectMemory = deps.readProjectMemory ?? defaultReadProjectMemory;
+    this.verification = deps.verification ?? defaultVerificationPort;
   }
 
   /** 绑定用户输入端口；必须在 init 前调用，端口在会话创建时固化 */
@@ -290,6 +301,29 @@ export class SessionHost {
 
   getSessionInfo(): SessionInfo {
     return this.requireSession().getSessionInfo();
+  }
+
+  /**
+   * 验证路径探测：只读
+   *
+   * 已配置则返回 `.agent/verification.json` 的落盘内容，否则按
+   * 「记忆 > CI 实测命令 > 标记文件」给出建议；不写文件、不执行命令。
+   */
+  async getVerificationSetup(): Promise<VerificationSetup> {
+    return this.verification.getSetup(this.workspace());
+  }
+
+  /** 用户确认验证命令：由宿主写入工作区 `.agent/`（模型的写工具不允许） */
+  async confirmVerification(
+    command: string,
+    source?: VerificationSource,
+  ): Promise<VerificationConfig> {
+    return this.verification.confirm(this.workspace(), command, source);
+  }
+
+  /** 当前工作区：与建会话时的快照规则一致 */
+  private workspace(): string {
+    return this.deps.project.projectPath ?? process.cwd();
   }
 
   /**

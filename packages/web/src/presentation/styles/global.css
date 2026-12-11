@@ -281,6 +281,45 @@ body {
   justify-content: center;
 }
 
+/* ---- 验证命令首次确认 ---- */
+
+.verification-prompt {
+  border-top: 1px solid #f0f0f0;
+  background: #fafafa;
+  padding: 8px 24px;
+}
+
+.verification-prompt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.verification-prompt-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.verification-prompt-title {
+  font-size: 13px;
+  color: rgba(0, 0, 0, 0.88);
+}
+
+.verification-prompt-detail {
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.verification-prompt-input {
+  width: 240px;
+}
+
+.verification-prompt-error {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #cf1322;
+}
+
 /* ---- 消息列表 ---- */
 
 .message-list-wrapper {

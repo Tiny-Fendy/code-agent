@@ -12,7 +12,14 @@
  * 且 ChatInput / MessageItem / ToolCallCard 都经同一服务停止流，天然共享。
  */
 
-import type { AgentEvent, SessionInfo, UserInputResponse } from '@code-agent/contracts';
+import type {
+  AgentEvent,
+  SessionInfo,
+  UserInputResponse,
+  VerificationConfig,
+  VerificationSetup,
+  VerificationSource,
+} from '@code-agent/contracts';
 import { Conversation, type ConversationSnapshot } from '@/domain/conversation';
 import {
   applyWireEvent,
@@ -48,6 +55,10 @@ export interface ChatGateway {
    * 仅在启动时检测到主进程仍处于非 idle 状态时调用。
    */
   recover(): Promise<SessionInfo>;
+  /** 验证路径探测（只读）：已配置或返回建议命令 */
+  getVerificationSetup(): Promise<VerificationSetup>;
+  /** 确认验证命令：主进程写入工作区 `.agent/` */
+  confirmVerification(command: string, source?: VerificationSource): Promise<VerificationConfig>;
 }
 
 export class ChatSessionService {

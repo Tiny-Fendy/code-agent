@@ -71,6 +71,7 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 | `chat.send` | Server Streaming | Agent 事件流（机制第一个深接入使用方，见 §5） |
 | `chat.confirmTool` / `chat.answerUserInput` | Unary | 工具确认与 ask_user 回答回传 |
 | `chat.listSessions` / `chat.getTranscript` / `chat.createSession` | Unary | 历史列表、只读流水与新建会话（§5.4） |
+| `chat.getVerificationSetup` / `chat.confirmVerification` | Unary | 验证路径探测与首次确认（只读探测 + 宿主写 `.agent/`，§5.7） |
 | `chat.getRunTrace` | Unary | 读取单次 Run 的运行轨迹（只读；第七期，§5.6） |
 
 机制支持的全部模式（含未落地的 client-stream / bidi 演进路径）见 rpc 包文档。
@@ -164,6 +165,18 @@ RPC 的取消语义是**立即收口**，内核的收口语义是**必须记账*
 - 轨迹只含结构元数据，不含 `text_delta`、工具参数与完整结果；缺失 trace 的旧 Run 返回空数组。
 - 崩溃只做观测，不触发恢复；恢复仍走 §5.1 的既有语义。
 
+### 5.7 验证路径探测与首次确认
+
+- `chat.getVerificationSetup` 只读：已配置返回 `.agent/verification.json` 的落盘内容（`status: 'configured'`），
+  否则按「人工覆盖 > 记忆 > CI 实测命令 > 标记文件」返回建议（`suggested` / `none`）。
+  探测只决定**建议命令**，不执行命令、不写文件。
+- `chat.confirmVerification(command, source?)` 是 `.agent/` 的唯一写入口：宿主以原子写落盘，
+  目录 / 文件权限 0700 / 0600；模型的 `write_file` / `edit_file` 被 PathGuard 拒绝（`path_agent_denied`）。
+- 记忆层只识别 `AGENTS.md` 的约定行（`验证命令：pnpm test` 形态），不做结构化解析；
+  CI 层只认 `run:` 步骤中的测试类命令；标记文件层按 lockfile / 构建清单给出该生态默认测试入口。
+- 渲染侧仅在打开项目后探测，确认条「暂不」只做本次运行内的抑制，不落盘。
+
+
 ---
 
 ## 6. 错误模型应用约定
@@ -204,6 +217,9 @@ RPC 的取消语义是**立即收口**，内核的收口语义是**必须记账*
 
 ## 9. 变更记录
 
+- 2026-12：ChatService 增加 `getVerificationSetup` / `confirmVerification`（§5.7）：
+  探测只产出建议，确认后由宿主写 `.agent/verification.json`。记录见
+  [changes/008-project-memory-and-verification/change.md](../changes/008-project-memory-and-verification/change.md)。
 - 2026-12：规划第七期观测：新增只读 `chat.getRunTrace`（§5.6），崩溃 Run 返回已有轨迹与 `crashed`，
   不参与恢复。仅记录设计，不在本期实现。
 - 2026-11：第四期引擎健壮性接入：`chat.NOT_INITIALIZED` 业务码；确认早到决议缓冲（30s TTL）；
