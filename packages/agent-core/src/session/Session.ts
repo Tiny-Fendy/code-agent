@@ -25,6 +25,7 @@ import type {
 } from '../types.js';
 import { Agent } from '../agent/Agent.js';
 import { ContextManager } from '../context/ContextManager.js';
+import { withProjectMemory } from './projectMemory.js';
 import {
   SessionBusyError,
   SessionClosedError,
@@ -93,14 +94,19 @@ export class Session implements SessionLike {
     this.ports = options.ports;
     this.meta = meta;
     this.status = meta.status;
-    this.agent = new Agent(options.config, meta.scope.workspace, {
-      onConfirm: (toolCall) => this.handleConfirm(toolCall),
-      onAskUser: options.ports.askUser,
-      logger: options.ports.logger,
-      initialMessages: history,
-      onMessage: (message) => this.handleMessage(message),
-      onSummary: (summary) => this.handleSummary(summary),
-    });
+    // 项目记忆来自 scope（创建时读入、恢复时从 meta 带回），内核不重读文件
+    this.agent = new Agent(
+      withProjectMemory(options.config, meta.scope.projectMemory),
+      meta.scope.workspace,
+      {
+        onConfirm: (toolCall) => this.handleConfirm(toolCall),
+        onAskUser: options.ports.askUser,
+        logger: options.ports.logger,
+        initialMessages: history,
+        onMessage: (message) => this.handleMessage(message),
+        onSummary: (summary) => this.handleSummary(summary),
+      },
+    );
   }
 
   /** 创建并持久化一个新会话 */

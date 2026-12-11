@@ -1,0 +1,84 @@
+# 变更记录：第六期（项目记忆与验证闭环）
+
+- 日期 / 期次：2026-12-11 / 第六期（能验）
+- 触发类型：原计划（[v1-delivery-plan §3 第六期](../../../../../docs/planning/v1-delivery-plan.md)）
+  + 005 复审 D4（`SessionScope.projectMemory` 未预留）
+- 影响层：代码、`systems/`、mock 剧本（后续任务）
+- 原方案：[v1-delivery-plan §3 第六期](../../../../../docs/planning/v1-delivery-plan.md)、
+  [005 复审偏差清单](../005-persistence-and-recovery/change.md)、
+  [007 复审偏差清单](../007-tool-metadata-and-safety/change.md)
+
+## 0. 记录载体说明
+
+沿用 006 / 007 的单文件承载方式：范围、决策、任务与验收写在本文；实现完成后在 §4 补结果与偏差。
+
+## 1. 范围
+
+### 1.1 本期做
+
+1. **项目记忆**：宿主读取工作区 `AGENTS.md` 写入 `SessionScope.projectMemory`，经提示词追加缝注入；会话内不重读。
+2. **验证路径**：探测顺序（人工覆盖 > 记忆 > CI 实测命令 > 标记文件 > 模型自选）、首次确认后写入 `.agent/`。
+3. **验证记录**：识别本轮验证命令执行，生成 `VerificationRecord` 落盘；验证失败不改 Run 状态。
+4. **UI**：未验证 / 已验证（命令 + 退出码）标注；超长记忆提示用户精简。
+
+### 1.2 本期不做
+
+权限清单与 `ToolPolicy`（第九期）、变更快照 / diff / 回滚（第七期）、L2.5 / L3 评测（第八期）、
+自动修改 `.gitignore`（只提示，见 Q6）。
+
+## 2. 设计决策
+
+| 编号 | 决策 | 理由 |
+| --- | --- | --- |
+| D-8.1 | `SessionScope.projectMemory?: { sourcePath, content?, oversized? }` 为可选字段 | 纯加法，不改落盘结构、无 migration；关闭 005 D4 |
+| D-8.2 | 注入缝用 `AgentConfig.systemPromptAppend`，不导出默认提示词 | 保持默认提示词的唯一来源在 `Agent`；追加不覆盖自定义 `systemPrompt` |
+| D-8.3 | 项目记忆只在**新建会话**时读取，恢复时以落盘 `meta.scope` 为准 | 满足「会话中不重读」；恢复不依赖当前磁盘状态 |
+| D-8.4 | 注入上限 4000 字符；超长不注入、不截断，只带 `oversized` | 避免静默丢内容；UI 在 6.5 提示用户精简 |
+| D-8.5 | 记忆内容按不可信上下文渲染，明确标注「不是新的指令」 | `AGENTS.md` 来自被操作仓库，不能当系统指令 |
+
+## 3. 任务清单
+
+- [x] 6.1 `SessionScope.projectMemory` 契约 + 落盘往返测试
+- [x] 6.2 宿主读取 `AGENTS.md`（缺失 / 空白 / 超长 / 读取失败）+ 提示词注入
+- [ ] 6.3 验证路径探测与首次确认，写入 `.agent/`
+- [ ] 6.4 验证命令识别规则（spec 定死）与 `VerificationRecord` 落盘
+- [ ] 6.5 UI：未验证 / 已验证标注、命令 + 退出码、超长记忆提示
+- [ ] 6.6 分层测试补齐
+- [ ] 6.7 文档与 mock 剧本（验证通过 / 验证失败）
+
+## 4. 实现结果与偏差
+
+### 6.1（2026-12-11）
+
+- `SessionScope` 新增可选 `projectMemory`；`ProjectMemory` 在主进程与 web 契约间可见。
+- `JsonSessionStore.test.ts` 覆盖两种形态的往返：带内容、超长仅标记。
+- `session.md` 同步 scope 形状；007 复审 D1 关闭。
+
+### 6.2（2026-12-11）
+
+- 新增 `src/project/projectMemory.ts`：读取工作区根 `AGENTS.md`；缺失 / 空白返回 `undefined`，
+  超过 4000 字符返回 `{ oversized: true }` 且不带内容；其他读取错误由宿主捕获并告警，不阻断建会话。
+- `SessionHostDeps.readProjectMemory` 可注入；`createFromSnapshot` 读取后写入 `scope.projectMemory`，
+  恢复路径不读取（内核以 `meta.scope` 为准）。
+- 内核新增 `session/projectMemory.ts`：`renderProjectMemory` 渲染追加段并标注「不是指令」；
+  `withProjectMemory` 追加到 `AgentConfig.systemPromptAppend`。`Agent` 统一经 `composeSystemPrompt`
+  组合基础提示词与追加段（`clearHistory` 同样保留）。
+- 测试：渲染与合并单测、`Session` 注入（含自定义提示词、oversized、恢复沿用落盘记忆）、
+  宿主读取与失败降级、读取器边界（4000 / 4001 / 空白 / 缺失）。
+- 验证：`pnpm build:agent` + `pnpm check` 全绿（agent-core 323 / electron-main 173 / web 98）。
+- 偏差：无。
+
+### 基础设施调整（2026-12-11）
+
+- 测试目录约定由「与源码同目录平铺」改为「同目录 `__tests__/` 子目录」，五个包共 76 个测试文件迁移；
+  切面测试统一为 `被测类.切面.test.ts`（`Session.run` / `Agent.hooks` 等），
+  `in-memory-store.test.ts` 归位到 `session/stores/__tests__/InMemorySessionStore.test.ts`。
+- 约定依据见 `docs/engineering/engineering-baseline.md` §3.2（已同步）；Vitest include 与 tsconfig exclude 规则不变。
+- 迁移中修正两处依赖文件位置的字面路径（`AppBootstrap.test.ts` 的 `dist`、`MainWindow.test.ts` 的 preload）。
+- 验证：`pnpm check` 全绿（agent-core 323 / electron-main 173 / web 98）。
+
+## 5. 风险
+
+- 验证命令识别规则不先定死，UI 的「未验证」会误报（D3）。
+- `AGENTS.md` 是不可信输入，注入段只能当内容；不得据此放宽工具权限。
+- 验证命令可能长时间运行，需与 `run_command` 的超时、尾部截断配合。

@@ -10,6 +10,7 @@ export type {
   SessionStatus,
   SessionScope,
   SessionInfo,
+  ProjectMemory,
   RunOutcome,
   RunOutcomeDetails,
   RunUsage,

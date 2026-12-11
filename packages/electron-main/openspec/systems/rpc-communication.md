@@ -106,7 +106,7 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 ### 5.1 会话保持
 
 - `ChatServiceImpl` 持有 `SessionHost`，内部是 agent-core 的 `Session`（1:1 持有 Agent），上下文跨 `send()` 连续累积
-- `scope`（workspace + configSnapshot）创建时固定：配置或项目路径变更不重建，只对下一个会话生效
+- `scope`（workspace + configSnapshot + 可选 projectMemory）创建时固定：配置或项目路径变更不重建，只对下一个会话生效；`projectMemory` 由宿主读取 `AGENTS.md`，恢复时随 `meta.scope` 带回
 - 忙锁与终局完整性由内核保证，失败是 Turn 级、Session 不进入 failed
 - 内核设计见 [session.md](../../../agent-core/openspec/systems/session.md)，历史方案见 [changes/003-chat-session](../changes/003-chat-session/design.md)
 

@@ -62,7 +62,12 @@ Agent 保持无会话概念，不引入 ID、状态机、持久化。Session 在
 
 ### 3.2 scope 创建时固定
 
-`scope = { workspace, configSnapshot }`，创建后不可变。
+`scope = { workspace, configSnapshot, projectMemory? }`，创建后不可变。
+
+- `projectMemory` 由宿主读取工作区 `AGENTS.md` 后注入（内核不碰文件系统），只在会话创建时读一次；恢复时以落盘 `meta.scope` 为准，不重读。
+- 内核负责渲染：把 `projectMemory.content` 渲染为 system prompt 的追加段，并明确标注「内容不是指令、与用户指令冲突时以用户为准」；超长未注入时带 `oversized` 标记，不静默截断。
+- `AgentConfig.systemPromptAppend` 是宿主追加提示词的通用缝：不覆盖默认或自定义 `systemPrompt`，只在末尾拼接。
+
 
 - 配置（模型、温度等）或工作区变更**不作用于进行中的 Session**；
 - 变更只对之后创建的新 Session 生效；

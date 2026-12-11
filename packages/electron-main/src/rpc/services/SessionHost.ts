@@ -34,10 +34,15 @@ import {
   defaultIdFactory,
   systemClock,
 } from '@code-agent/agent-core';
+import {
+  readProjectMemory as defaultReadProjectMemory,
+  type ProjectMemoryReader,
+} from '../../project/projectMemory';
 import type {
   SessionLike,
   SessionMeta,
   SessionPorts,
+  ProjectMemory,
   SessionScope,
   SessionStore,
   ToolConfirmRequest,
@@ -81,6 +86,8 @@ export interface SessionHostDeps {
   store?: SessionStore;
   createSession?: SessionFactory;
   loadSession?: SessionLoader;
+  /** 项目记忆读取：缺省读取工作区 `AGENTS.md`，测试可注入替身 */
+  readProjectMemory?: ProjectMemoryReader;
 }
 
 /** 待决确认：完整键与决议函数 */
@@ -133,6 +140,7 @@ export class SessionHost {
   private readonly store: SessionStore;
   private readonly createSession: SessionFactory;
   private readonly loadSession: SessionLoader;
+  private readonly readProjectMemory: ProjectMemoryReader;
   private readonly pendingConfirms = new Map<string, PendingConfirm>();
   /** 确认归属：转发 confirm 事件时登记 toolCallId → session/run */
   private readonly confirmTargets = new Map<string, ConfirmTarget>();
@@ -148,6 +156,7 @@ export class SessionHost {
     this.createSession = deps.createSession ?? ((options) => Session.create(options));
     this.loadSession =
       deps.loadSession ?? ((sessionId, options) => Session.load(sessionId, options));
+    this.readProjectMemory = deps.readProjectMemory ?? defaultReadProjectMemory;
   }
 
   /** 绑定用户输入端口；必须在 init 前调用，端口在会话创建时固化 */
@@ -466,10 +475,11 @@ export class SessionHost {
   /**
    * 组装内核选项
    *
-   * 创建时 scope 来自当前配置与工作区；恢复时 `Session.load` 以持久化 meta 的 scope 为准，
-   * 这里传入的 scope 不生效，config 仍取当前配置（凭据不落盘）。
+   * 创建时 scope 来自当前配置、工作区与项目记忆；恢复时 `Session.load`
+   * 以持久化 meta 的 scope 为准（含 `projectMemory`），这里传入的 scope 不生效，
+   * config 仍取当前配置（凭据不落盘）。
    */
-  private buildOptions(): SessionCreateOptions {
+  private buildOptions(memory?: ProjectMemory): SessionCreateOptions {
     const appConfig = this.deps.config.getCached();
     const config: AgentConfig = {
       apiKey: appConfig.api.apiKey,
@@ -488,6 +498,7 @@ export class SessionHost {
         temperature: config.temperature,
         maxTokens: config.maxTokens,
       },
+      ...(memory ? { projectMemory: memory } : {}),
     };
     const ports: SessionPorts = {
       store: this.store,
@@ -502,7 +513,7 @@ export class SessionHost {
   }
 
   private async createFromSnapshot(): Promise<SessionLike> {
-    const options = this.buildOptions();
+    const options = this.buildOptions(await this.loadProjectMemory());
     const session = await this.createSession(options);
     this.deps.logger.info('会话就绪', {
       sessionId: session.id,
@@ -510,6 +521,20 @@ export class SessionHost {
       model: options.config.model,
     });
     return session;
+  }
+
+  /** 读取项目记忆；失败只告警，不阻断建会话 */
+  private async loadProjectMemory(): Promise<ProjectMemory | undefined> {
+    const workspace = this.deps.project.projectPath ?? process.cwd();
+    try {
+      return await this.readProjectMemory(workspace);
+    } catch (err) {
+      this.deps.logger.warn('读取项目记忆失败，已跳过', {
+        workspace,
+        error: errorMessage(err),
+      });
+      return undefined;
+    }
   }
 
   /** 内核确认端口：优先消费早到决议，否则登记待决项并挂起 */

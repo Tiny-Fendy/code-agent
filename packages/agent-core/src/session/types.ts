@@ -36,6 +36,21 @@ export type SessionStatus =
   | 'closed';
 
 /**
+ * 项目记忆（宿主读取工作区记忆文件后写入）
+ *
+ * 内核不碰文件系统：内容只用于 system prompt 组装，不进入对话历史。
+ * 超长时不注入、也不静默截断，由 `oversized` 告知渲染侧提示用户精简。
+ */
+export interface ProjectMemory {
+  /** 来源文件的工作区相对路径（当前固定为 `AGENTS.md`） */
+  sourcePath: string;
+  /** 注入用内容；超长未注入时缺省 */
+  content?: string;
+  /** 内容超过注入上限，未进入 system prompt */
+  oversized?: boolean;
+}
+
+/**
  * 会话创建时固定的作用域
  *
  * 创建后不可变：配置或工作区变更不作用于已有会话。
@@ -46,6 +61,8 @@ export interface SessionScope {
   workspace: string;
   /** 创建时的配置快照（模型等非敏感字段） */
   configSnapshot: Record<string, unknown>;
+  /** 项目记忆：创建会话时读入一次，之后不重读 */
+  projectMemory?: ProjectMemory;
 }
 
 /** 会话对外信息（RPC `chat.getSession` 返回值） */

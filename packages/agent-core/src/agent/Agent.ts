@@ -46,7 +46,7 @@ import { LLMProvider, type LLMRequest } from '../llm/LLMProvider.js';
 import { OpenAICompatibleProvider } from '../llm/OpenAICompatible.js';
 import { ToolManager } from '../tools/ToolManager.js';
 import { ContextManager } from '../context/ContextManager.js';
-import { NullLogger } from '../logging/NullLogger.js';
+import { NullLogger } from '@/logging/index.js';
 import { Compactor } from './Compactor.js';
 import { LLMCaller } from './LLMCaller.js';
 import { ReActLoop } from './ReActLoop.js';
@@ -78,6 +78,13 @@ ask_user 工具的使用：
 - 代码要清晰、有注释
 - 解释要简洁明了
 - 遵循最佳实践`;
+
+/** 组合最终系统提示词：基础提示词 + 宿主追加段（项目记忆等） */
+function composeSystemPrompt(config: AgentConfig): string {
+  const base = config.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
+  const append = config.systemPromptAppend?.trim();
+  return append ? `${base}\n\n${append}` : base;
+}
 
 export class Agent {
   private config: AgentConfig;
@@ -167,7 +174,7 @@ export class Agent {
     });
 
     // 初始化系统提示词
-    const systemPrompt = config.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
+    const systemPrompt = composeSystemPrompt(config);
     this.contextManager.addMessage({
       role: 'system',
       content: systemPrompt,
@@ -230,7 +237,7 @@ export class Agent {
   clearHistory(): void {
     this.contextManager.clear();
     // 重新添加系统提示词
-    const systemPrompt = this.config.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
+    const systemPrompt = composeSystemPrompt(this.config);
     this.contextManager.addMessage({
       role: 'system',
       content: systemPrompt,

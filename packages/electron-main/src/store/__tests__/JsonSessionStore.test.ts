@@ -12,12 +12,12 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RunRecord } from '@code-agent/agent-core';
 import { SessionNotFoundError } from '@code-agent/agent-core';
-import { JsonFileStore } from './JsonFileStore.js';
-import type { FileSystemLike } from './JsonFileStore.js';
-import { JsonSessionStore } from './JsonSessionStore.js';
-import type { StoredErrorKind } from './schema.js';
-import { StoragePaths } from './StoragePaths.js';
-import { makeMeta, makeRecord } from './sessionStoreContract.testkit.js';
+import { JsonFileStore } from '../JsonFileStore.js';
+import type { FileSystemLike } from '../JsonFileStore.js';
+import { JsonSessionStore } from '../JsonSessionStore.js';
+import type { StoredErrorKind } from '../schema.js';
+import { StoragePaths } from '../StoragePaths.js';
+import { makeMeta, makeRecord } from '../sessionStoreContract.testkit.js';
 
 let root: string;
 let paths: StoragePaths;
@@ -83,6 +83,38 @@ describe('分区与建会话', () => {
     ]) {
       expect((await fs.stat(dir)).isDirectory()).toBe(true);
     }
+  });
+
+  it('scope.projectMemory 随会话落盘并原样读回', async () => {
+    const store = new JsonSessionStore({ paths });
+    await store.create({
+      ...makeMeta('s-memory', 1),
+      scope: {
+        workspace: '/tmp/project',
+        configSnapshot: { model: 'mock-model' },
+        projectMemory: { sourcePath: 'AGENTS.md', content: '# 约定\n- 用 pnpm' },
+      },
+    });
+    await store.create({
+      ...makeMeta('s-oversized', 2),
+      scope: {
+        workspace: '/tmp/project',
+        configSnapshot: {},
+        projectMemory: { sourcePath: 'AGENTS.md', oversized: true },
+      },
+    });
+
+    const loaded = await store.load('s-memory');
+    expect(loaded.meta.scope.projectMemory).toEqual({
+      sourcePath: 'AGENTS.md',
+      content: '# 约定\n- 用 pnpm',
+    });
+
+    const oversized = await store.load('s-oversized');
+    expect(oversized.meta.scope.projectMemory).toEqual({
+      sourcePath: 'AGENTS.md',
+      oversized: true,
+    });
   });
 
   it('未知会话的写操作抛 SessionNotFoundError，且不创建目录', async () => {

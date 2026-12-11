@@ -21,7 +21,8 @@ import type {
   RunResult,
   ToolConfirmRequest,
 } from '@code-agent/agent-core';
-import { SessionHost, type SessionCreateOptions } from './SessionHost';
+import { SessionHost, type SessionCreateOptions } from '../SessionHost';
+import type { ProjectMemoryReader } from '../../../project/projectMemory';
 
 class FakeLogger implements Logger {
   readonly logs: Array<{ level: string; message: string; context?: Record<string, unknown> }> = [];
@@ -106,7 +107,10 @@ class FakeSession implements SessionLike {
   }
 }
 
-function createHarness(scriptFor?: (session: FakeSession) => Script) {
+function createHarness(
+  scriptFor?: (session: FakeSession) => Script,
+  readProjectMemory?: ProjectMemoryReader,
+) {
   const config = { value: structuredClone(APP_CONFIG) };
   const project = { projectPath: '/tmp/project' as string | null };
   const logger = new FakeLogger();
@@ -115,6 +119,7 @@ function createHarness(scriptFor?: (session: FakeSession) => Script) {
     config: { getCached: () => config.value },
     project,
     logger,
+    readProjectMemory: readProjectMemory ?? (async () => undefined),
     createSession: async (options) => {
       const session = new FakeSession(options);
       if (scriptFor) session.script = scriptFor(session);
@@ -193,6 +198,30 @@ describe('SessionHost 会话创建', () => {
     });
     expect(h.host.sessionId).toBe('s-fake');
     expect(h.host.currentStatus).toBe('idle');
+  });
+
+  it('新会话把 AGENTS.md 读入 scope.projectMemory', async () => {
+    const h = createHarness(undefined, async () => ({
+      sourcePath: 'AGENTS.md',
+      content: '- 统一用 pnpm',
+    }));
+    await h.host.init();
+
+    expect(h.sessions[0].options.scope.projectMemory).toEqual({
+      sourcePath: 'AGENTS.md',
+      content: '- 统一用 pnpm',
+    });
+  });
+
+  it('项目记忆读取失败不阻断建会话，仅记录告警', async () => {
+    const h = createHarness(undefined, async () => {
+      throw new Error('EACCES: permission denied');
+    });
+    await h.host.init();
+
+    expect(h.sessions).toHaveLength(1);
+    expect(h.sessions[0].options.scope.projectMemory).toBeUndefined();
+    expect(h.logger.logs.some((log) => log.level === 'warn')).toBe(true);
   });
 
   it('项目路径缺省时使用进程工作目录', async () => {
@@ -727,3 +756,4 @@ describe('SessionHost ask_user 绑定', () => {
     expect(h.sessions[0]!.options.ports.askUser).toBeUndefined();
   });
 });
+

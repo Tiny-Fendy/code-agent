@@ -37,6 +37,7 @@ export type {
   SessionOptions,
   SessionLike,
   SessionScope,
+  ProjectMemory,
   SessionMeta,
   RunHeader,
   RunRecord,
