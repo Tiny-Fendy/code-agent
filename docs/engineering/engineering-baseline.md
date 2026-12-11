@@ -318,11 +318,15 @@ export const chatSchemas = {
 
 ### 3.2 测试文件位置统一
 
-现状：五个包（agent-core / electron-main / web / rpc / fetch-sse-client）的测试均已与源码同目录（colocate），原 `test/` 目录已移除。
+现状：五个包（agent-core / electron-main / web / rpc / fetch-sse-client）统一采用「与源码同目录的 `__tests__/` 子目录」：`src/foo/Bar.ts` 的测试放在 `src/foo/__tests__/Bar.test.ts`。
 
-决策依据：**统一为 colocate**。理由：重命名与移动文件时测试跟着走，不会漏；镜像目录结构靠人维护，早晚漂移。
+决策依据：**colocate 到 `__tests__/`**。
 
-连带调整：`tsc` 构建的包必须在 `tsconfig` 中 `exclude: ["src/**/*.test.ts", "src/**/*.testkit.ts"]`，并另建 `tsconfig.test.json`（`rootDir: "."`、`noEmit`、`composite: false`）把测试纳入类型检查，否则测试会被编译进 `dist`。
+- 跟着文件走：重命名或移动被测文件时，`__tests__/` 目录一起移动，不会漏；
+- 视觉分离：源码目录只放实现，测试集中在 `__tests__/`，避免同目录混排；
+- 按切面拆多个测试文件时集中在同一 `__tests__/`，统一命名为 `被测类.切面.test.ts`（如 `Session.run.test.ts`、`Agent.hooks.test.ts`）。
+
+连带调整：`tsc` 构建的包必须在 `tsconfig` 中 `exclude: ["src/**/*.test.ts", "src/**/*.testkit.ts"]`，并另建 `tsconfig.test.json`（`rootDir: "."`、`noEmit`、`composite: false`）把测试纳入类型检查，否则测试会被编译进 `dist`；Vitest 的 `include` 仍写 `src/**/*.test.ts`，无需为 `__tests__` 单独配置。
 
 ### 3.3 模块规模
 
@@ -351,7 +355,7 @@ session/
 
 - 每个模块目录必须有 `index.ts`，这是 1.2「模块之间只经 index.ts 交互」的载体。
 - `index.ts` 只做导出，不写实现。
-- 测试与被测文件同目录，不进入 `index.ts`。
+- 测试放在被测文件同目录的 `__tests__/`，不进入 `index.ts`。
 
 ### 3.5 禁止的形态
 

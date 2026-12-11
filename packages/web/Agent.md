@@ -159,7 +159,7 @@ pnpm dev
 
 ### 测试
 
-Vitest，测试文件与源码同目录（`*.test.ts`）：
+Vitest，测试文件放在被测源码同目录的 `__tests__/` 子目录（`*.test.ts`）：
 
 ```bash
 pnpm --filter @code-agent/web test
