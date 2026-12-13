@@ -45,6 +45,10 @@
 | D-8.13 | 本期不做「模型显式声明」兜底（未扩展 `run_command` 参数） | 为一处 UI 标注改工具协议不划算；精确匹配的漏报只会显示「未验证」，不会误报「已验证」 |
 | D-8.14 | 退出码取 `run_command` 输出末尾的 `退出码: N` 约定行；解析不到记 `failed` + `exitCode: null`，中断记 `not_executed` | 结构化退出码需要改工具结果协议，留待后续演进；约定行是当前唯一可观测证据 |
 | D-8.15 | 验证失败只写 `Run.verification`，不改 Run 终局 | 验证失败属于工具结果，不是轮次失败；UI 依据记录展示「未通过」，轮次仍可为 `completed` |
+| D-8.16 | 本轮证据经 `RunResult`（`verification` / `filesChanged`）→ 契约 `ChatSendResult`（`SendResult & RunEvidence`）→ web `RunOutcome` 一线贯通，不新增过程事件 | 证据只在终局产生，走事件流会让 UI 在校验未结束时提前渲染；复用终局帧改动面最小 |
+| D-8.17 | `filesChanged` 由 `write_file` / `edit_file` 成功执行判定（`run_command` 间接改动不计） | 工具元数据尚无「写文件」标记，工具名判定可解释；只用于决定是否提示「未验证」，不参与验证判定 |
+| D-8.18 | 徽标挂在本轮最后一条助手消息上，与既有消息级错误同一挂载点 | 快照按消息展开、无独立 Run 节点；沿用错误挂载点避免为 UI 引入 Run 分组结构 |
+| D-8.19 | 「未验证」仅在 `filesChanged && !verification` 时展示，纯问答不显示 | 避免每条回复都挂无意义标签；「未验证」提示只在文件被改动、应当验证时才有意义 |
 
 ## 3. 任务清单
 
@@ -52,7 +56,7 @@
 - [x] 6.2 宿主读取 `AGENTS.md`（缺失 / 空白 / 超长 / 读取失败）+ 提示词注入
 - [x] 6.3 验证路径探测与首次确认，写入 `.agent/`
 - [x] 6.4 验证命令识别规则（spec 定死）与 `VerificationRecord` 落盘
-- [ ] 6.5 UI：未验证 / 已验证标注、命令 + 退出码、超长记忆提示
+- [x] 6.5 UI：未验证 / 已验证标注、命令 + 退出码、超长记忆提示
 - [ ] 6.6 分层测试补齐
 - [ ] 6.7 文档与 mock 剧本（验证通过 / 验证失败）
 
@@ -114,6 +118,27 @@
 - 验证：`pnpm build:agent` + `pnpm check` 全绿（agent-core 328 / electron-main 193 / web 104）。
 - 顺带修正：`Agent` 的 `NullLogger` 使用了 `@/` 路径别名，`tsc` 产物无法解析，改为相对导入。
 - 偏差：未做模型显式声明兜底（D-8.13）——漏报只影响「已验证」标注，不会误报；结构化退出码同样留待后续。
+
+### 6.5（2026-12-13）
+
+- 内核：`RunResult` 扩展为 `RunEvidence`（`verification?` + `filesChanged?`），会话证据采集器由
+  `createVerificationTracker` 扩为 `createRunEvidenceTracker`，在采集验证记录的同时按
+  `write_file` / `edit_file` 成功执行标记文件改动（D-8.17）；`finishRun` 原样带回证据。
+- 契约：新增 `ChatSendResult = SendResult & RunEvidence`，`chat.send` 终局由 `SendResult` 换成
+  `ChatSendResult`；`ChatServiceImpl.toSendResult` 从 `RunResult` 合并证据后透传（D-8.16）。
+- web 领域：`RunOutcome` 以 `RunEvidence` 扩展，`VerificationEvidence` 只保留 `status / command /
+  exitCode`；`wireIntake.toRunOutcome` 完成契约 → 领域投影，`Conversation.endRun` 把证据挂到本轮最后
+  一条助手消息（D-8.18），快照新增 `verification` / `filesChanged`。
+- UI：新增 `RunVerificationNotice`——已验证（命令 + 退出码）/ 验证未通过（命令 + 退出码）/ 未验证
+  （文件改动但未验证，或命令执行被中断）；纯问答不显示（D-8.19）。
+- 超长记忆：`ChatSessionService` 从 `getSession` / `recover` / `newSession` 的 scope 读取
+  `projectMemory.oversized`，写入 `Conversation`；`ChatArea` 新增 `ProjectMemoryNotice` 提示精简后新建会话。
+- 测试：内核证据透传与 `filesChanged`；ChatServiceImpl 终局合并证据；wireIntake 证据投影；
+  Conversation 超长标记；sessionHistoryStore 新会话参数。
+- 验证：`pnpm build:agent` + `pnpm build:contracts` + `pnpm check` 全绿
+  （agent-core 329 / electron-main 194 / web 107）。
+- 偏差：mock 通道未注入验证剧本（验证通过 / 失败剧本属 6.7）；未验证标注依赖 `filesChanged`，
+  `run_command` 间接改动文件时不提示。
 
 ### 基础设施调整（2026-12-11）
 
