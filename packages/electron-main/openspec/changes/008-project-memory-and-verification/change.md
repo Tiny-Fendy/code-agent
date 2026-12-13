@@ -58,7 +58,7 @@
 - [x] 6.4 验证命令识别规则（spec 定死）与 `VerificationRecord` 落盘
 - [x] 6.5 UI：未验证 / 已验证标注、命令 + 退出码、超长记忆提示
 - [x] 6.6 分层测试补齐
-- [ ] 6.7 文档与 mock 剧本（验证通过 / 验证失败）
+- [x] 6.7 文档与 mock 剧本（验证通过 / 验证失败）
 
 ## 4. 实现结果与偏差
 
@@ -150,6 +150,15 @@
 - L2.5 / L3：按基线 §5.2 的建设时机不在本期（录制回放待错误分类稳定，任务评测待工具集收敛）。
 - 检查：无 `.skip` / `.only`；`pnpm build:agent` + `pnpm check` 全绿
   （agent-core 329 / electron-main 196 / web 107）。
+
+### 6.7（2026-12-13）
+
+- mock 通道新增验证剧本：发送 `/verify-pass` / `/verify-fail` 时模拟执行 `run_command`，
+  终局携带 `verification`（passed / failed + 命令 + 退出码）与 `filesChanged`，浏览器内可直接看到
+  「已验证 / 验证未通过」标注；mock 终局类型改用契约 `ChatSendResult`，避免与真实链路漂移。
+- 文档同步：`systems/rpc-communication.md` 的 `chat.send` 终局说明更新为
+  `ChatSendResult = SendResult & RunEvidence`；`systems/session.md` 已在 6.5 记录 `RunResult` 证据。
+- 验证：`pnpm check` 全绿（agent-core 329 / electron-main 196 / web 107）。
 
 ### 基础设施调整（2026-12-11）
 
