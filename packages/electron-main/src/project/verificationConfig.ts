@@ -32,6 +32,14 @@ export function verificationConfigPath(workspace: string): string {
   return path.join(workspace, AGENT_DIR, VERIFICATION_FILE);
 }
 
+/** 合法的命令来源；与 `VerificationSource` 的联合成员一一对应 */
+const VERIFICATION_SOURCES: ReadonlySet<VerificationSource> = new Set([
+  'memory',
+  'ci',
+  'marker',
+  'manual',
+]);
+
 /** 校验落盘形状；形状不符视为未配置（用户重新确认即可覆盖） */
 function parseConfig(raw: unknown): VerificationConfig | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
@@ -39,7 +47,9 @@ function parseConfig(raw: unknown): VerificationConfig | undefined {
   if (value.version !== VERIFICATION_VERSION) return undefined;
   if (typeof value.command !== 'string' || !value.command.trim()) return undefined;
   if (typeof value.confirmedAt !== 'number') return undefined;
-  if (typeof value.source !== 'string') return undefined;
+  if (typeof value.source !== 'string' || !VERIFICATION_SOURCES.has(value.source as VerificationSource)) {
+    return undefined;
+  }
   return {
     version: VERIFICATION_VERSION,
     command: value.command,

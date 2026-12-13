@@ -69,4 +69,15 @@ describe('verificationConfig', () => {
     );
     await expect(readVerificationConfig(workspace)).resolves.toBeUndefined();
   });
+
+  it('来源不在白名单内时按未配置处理（含已废弃的 override）', async () => {
+    await writeVerificationConfig(workspace, CONFIG);
+    await fs.writeFile(
+      verificationConfigPath(workspace),
+      JSON.stringify({ ...CONFIG, source: 'override' }),
+      'utf8',
+    );
+
+    await expect(readVerificationConfig(workspace)).resolves.toBeUndefined();
+  });
 });

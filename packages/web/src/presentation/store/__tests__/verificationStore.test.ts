@@ -60,7 +60,7 @@ describe('verificationStore', () => {
     const current = {
       version: 1 as const,
       command: 'pnpm check',
-      source: 'override' as const,
+      source: 'ci' as const,
       confirmedAt: 1,
     };
     mocks.getVerificationSetup.mockResolvedValue({

@@ -5,10 +5,13 @@
  * 工作区 `.agent/verification.json`（模型写工具被 PathGuard 拒绝）。
  */
 
-/** 命令来源（决定 UI 提示语与优先级说明） */
+/**
+ * 命令来源（provenance，决定 UI 提示语与优先级说明）
+ *
+ * 只描述「这条命令是怎么被找到/输入的」，不表示配置状态；
+ * 「已有人工覆盖」由 `VerificationSetup.status === 'configured'` 表达。
+ */
 export type VerificationSource =
-  /** 人工覆盖：`.agent/verification.json` 已写入 */
-  | 'override'
   /** 项目记忆：`AGENTS.md` 中的约定行 */
   | 'memory'
   /** CI 配置中实际执行的测试命令 */
