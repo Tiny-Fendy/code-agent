@@ -57,7 +57,7 @@
 - [x] 6.3 验证路径探测与首次确认，写入 `.agent/`
 - [x] 6.4 验证命令识别规则（spec 定死）与 `VerificationRecord` 落盘
 - [x] 6.5 UI：未验证 / 已验证标注、命令 + 退出码、超长记忆提示
-- [ ] 6.6 分层测试补齐
+- [x] 6.6 分层测试补齐
 - [ ] 6.7 文档与 mock 剧本（验证通过 / 验证失败）
 
 ## 4. 实现结果与偏差
@@ -139,6 +139,17 @@
   （agent-core 329 / electron-main 194 / web 107）。
 - 偏差：mock 通道未注入验证剧本（验证通过 / 失败剧本属 6.7）；未验证标注依赖 `filesChanged`，
   `run_command` 间接改动文件时不提示。
+
+### 6.6（2026-12-13）
+
+- L1：覆盖新增纯逻辑与领域行为——`projectMemory` 读取边界、验证路径探测与 `.agent/` 配置读写、
+  内核 `renderProjectMemory` / `withProjectMemory`、web `Conversation` 超长标记与 `wireIntake` 证据投影。
+- L2：`Session.verification` 走真实 `run_command` 验证记录与 `filesChanged`；
+  全链路 e2e 新增两例——执行 scope 中的验证命令终局带 `verification`（passed + 退出码），
+  写文件成功终局带 `filesChanged` 且不臆造验证记录。
+- L2.5 / L3：按基线 §5.2 的建设时机不在本期（录制回放待错误分类稳定，任务评测待工具集收敛）。
+- 检查：无 `.skip` / `.only`；`pnpm build:agent` + `pnpm check` 全绿
+  （agent-core 329 / electron-main 196 / web 107）。
 
 ### 基础设施调整（2026-12-11）
 

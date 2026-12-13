@@ -12,7 +12,7 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AgentEvent, AppConfig, Logger, SendResult } from '@code-agent/contracts';
+import type { AgentEvent, AppConfig, ChatSendResult, Logger } from '@code-agent/contracts';
 import type { MainServices } from '@code-agent/contracts';
 import type { MockTurn } from '@code-agent/agent-core';
 import {
@@ -148,7 +148,9 @@ function observe(transport: Transport) {
   return { frames, waitFor, off };
 }
 
-function endOf(stream: RpcStreamHandle<AgentEvent, SendResult>): Promise<StreamEnd<SendResult>> {
+function endOf(
+  stream: RpcStreamHandle<AgentEvent, ChatSendResult>,
+): Promise<StreamEnd<ChatSendResult>> {
   return new Promise((resolve) => stream.onEnd(resolve));
 }
 
@@ -487,5 +489,89 @@ describe('全链路 e2e：busy', () => {
     first.abort();
     await endOf(first);
     recorder.off();
+  });
+});
+
+describe('全链路 e2e：验证与文件改动证据', () => {
+  /** 写入已确认的验证命令（等价于用户此前确认过一次） */
+  async function seedVerification(command: string) {
+    await fs.mkdir(path.join(workspace, '.agent'), { recursive: true });
+    await fs.writeFile(
+      path.join(workspace, '.agent', 'verification.json'),
+      `${JSON.stringify(
+        { version: 1, command, source: 'manual', confirmedAt: 1 },
+        null,
+        2,
+      )}\n`,
+      'utf8',
+    );
+  }
+
+  /** 等到 run_command 的确认帧并放行 */
+  async function confirmNextTool(
+    client: RpcClient<MainServices>,
+    recorder: ReturnType<typeof observe>,
+  ) {
+    const frame = await recorder.waitFor(
+      (item) => item.kind === 'next' && (item.value as AgentEvent).type === 'tool_call_confirm',
+    );
+    const { toolCallId } = (frame.value as AgentEvent).data as { toolCallId: string };
+    await client.chat.confirmTool(toolCallId, true);
+  }
+
+  it('执行 scope 中的验证命令，终局带回 verification（passed + 退出码）', async () => {
+    await seedVerification('printf e2e-verify');
+    const command = 'printf e2e-verify';
+    const { client, transport } = await createHarness([
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'call-verify', name: 'run_command', arguments: { command } }],
+      },
+      { role: 'assistant', content: '验证完成' },
+    ]);
+    const recorder = observe(transport);
+
+    const stream = client.chat.send('跑验证');
+    await confirmNextTool(client, recorder);
+    const end = await endOf(stream);
+    recorder.off();
+
+    expect(end.status).toBe('completed');
+    if (end.status !== 'completed') return;
+    expect(end.result.verification).toMatchObject({
+      status: 'passed',
+      command,
+      exitCode: 0,
+    });
+    expect(end.result.filesChanged).toBeUndefined();
+  });
+
+  it('写文件成功时终局带回 filesChanged，且不臆造验证记录', async () => {
+    const { client, transport } = await createHarness([
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [
+          {
+            id: 'call-write',
+            name: 'write_file',
+            arguments: { file_path: 'out.txt', content: 'hi' },
+          },
+        ],
+      },
+      { role: 'assistant', content: '已写入' },
+    ]);
+    const recorder = observe(transport);
+
+    const stream = client.chat.send('写个文件');
+    await confirmNextTool(client, recorder);
+    const end = await endOf(stream);
+    recorder.off();
+
+    expect(end.status).toBe('completed');
+    if (end.status !== 'completed') return;
+    expect(end.result.filesChanged).toBe(true);
+    expect(end.result.verification).toBeUndefined();
   });
 });
