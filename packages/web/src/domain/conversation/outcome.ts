@@ -39,13 +39,34 @@ export interface LlmFailureDetails {
   hint?: string;
 }
 
+/**
+ * 验证证据（领域投影）
+ *
+ * 保留命令与退出码即可支撑徽标文案；output 等细节不进领域。
+ */
+export interface VerificationEvidence {
+  status: 'passed' | 'failed' | 'not_executed';
+  command: string;
+  exitCode: number | null;
+}
+
+/** 一轮终局附带的本轮证据（与错误正交） */
+export interface RunEvidence {
+  /** 本轮验证记录；未执行验证命令时缺省 */
+  verification?: VerificationEvidence;
+  /** 本轮是否有文件改动（决定是否提示「未验证」） */
+  filesChanged?: boolean;
+}
+
 /** 一轮对话的终局 */
-export type RunOutcome =
-  | { kind: 'done' }
-  | ({ kind: 'llmFailed'; message: string } & LlmFailureDetails)
-  | { kind: 'maxSteps' }
-  | { kind: 'aborted' }
-  | { kind: 'rpcFailed'; message: string; retryable?: boolean };
+export type RunOutcome = RunEvidence &
+  (
+    | { kind: 'done' }
+    | ({ kind: 'llmFailed'; message: string } & LlmFailureDetails)
+    | { kind: 'maxSteps' }
+    | { kind: 'aborted' }
+    | { kind: 'rpcFailed'; message: string; retryable?: boolean }
+  );
 
 /**
  * 会话当前所处的阶段（由聚合派生，不单独存储）

@@ -40,6 +40,8 @@ export class Conversation {
   private readonly listeners = new Set<() => void>();
   /** 消息级快照缓存：touch 后失效 */
   private readonly messageSnapshots = new Map<string, MessageSnapshot>();
+  /** 项目记忆超长（宿主 getSession 返回 scope 后设置） */
+  private projectMemoryOversized = false;
 
   constructor(init: ConversationInit = {}) {
     this.sessionId = init.id ?? 'default';
@@ -54,6 +56,18 @@ export class Conversation {
   bindSessionId(sessionId: string): void {
     if (this.runs.length > 0 || this.sessionId === sessionId) return;
     this.sessionId = sessionId;
+    this.emit();
+  }
+
+  /**
+   * 记录项目记忆是否超长
+   *
+   * 由宿主的会话 scope 派生（内核在超长时不注入、也不截断），
+   * 渲染侧据此提示用户精简 `AGENTS.md` 后新建会话。
+   */
+  setProjectMemoryOversized(oversized: boolean): void {
+    if (this.projectMemoryOversized === oversized) return;
+    this.projectMemoryOversized = oversized;
     this.emit();
   }
 
@@ -302,6 +316,7 @@ export class Conversation {
     if (msg) {
       msg.close();
       msg.setError(toRunError(outcome));
+      msg.setRunEvidence(outcome);
       this.touch(msg);
     }
     run.finish(outcome);
@@ -312,6 +327,7 @@ export class Conversation {
   clear(): void {
     this.runs.length = 0;
     this.messageSnapshots.clear();
+    this.projectMemoryOversized = false;
     this.emit();
   }
 
@@ -328,6 +344,7 @@ export class Conversation {
       pendingConfirmId: this.pendingConfirmId,
       pendingAskId: this.pendingAskId,
       status: this.status,
+      projectMemoryOversized: this.projectMemoryOversized,
     };
   }
 

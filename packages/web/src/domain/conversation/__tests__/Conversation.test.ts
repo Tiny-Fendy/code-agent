@@ -243,6 +243,17 @@ describe('Conversation', () => {
     expect(second.messages[1]).not.toBe(first.messages[1]);
   });
 
+  it('项目记忆超长标记进入快照，清空会话后复位', () => {
+    const conv = new Conversation();
+    expect(conv.getSnapshot().projectMemoryOversized).toBe(false);
+
+    conv.setProjectMemoryOversized(true);
+    expect(conv.getSnapshot().projectMemoryOversized).toBe(true);
+
+    conv.clear();
+    expect(conv.getSnapshot().projectMemoryOversized).toBe(false);
+  });
+
   it('subscribe 在每次变更后通知，取消订阅后不再通知', () => {
     const conv = new Conversation();
     const listener = vi.fn();

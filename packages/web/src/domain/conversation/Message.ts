@@ -12,7 +12,7 @@ import { TextPart, ToolCallPart } from './parts';
 import type { Part } from './parts';
 import { newMessageId } from './ids';
 import type { MessageSnapshot, PartSnapshot } from './snapshot';
-import type { RunError } from './outcome';
+import type { RunError, RunEvidence, VerificationEvidence } from './outcome';
 
 export type MessageRole = 'user' | 'assistant';
 
@@ -23,6 +23,10 @@ export class Message {
   /** 是否仍在流式输出中 */
   streaming: boolean;
   error?: RunError;
+  /** 本轮验证证据（终局挂到本轮最后一条助手消息上） */
+  verification?: VerificationEvidence;
+  /** 本轮是否有文件改动（与终局一同挂载） */
+  filesChanged?: boolean;
 
   private constructor(role: MessageRole, streaming: boolean, id?: string) {
     this.id = id ?? newMessageId();
@@ -97,6 +101,12 @@ export class Message {
     }
   }
 
+  /** 挂载本轮终局证据（验证记录与文件改动信号） */
+  setRunEvidence(evidence: RunEvidence): void {
+    if (evidence.verification) this.verification = evidence.verification;
+    if (evidence.filesChanged) this.filesChanged = true;
+  }
+
   toSnapshot(): MessageSnapshot {
     const parts: PartSnapshot[] = this.parts.map((p) => p.toSnapshot());
     return {
@@ -105,6 +115,8 @@ export class Message {
       parts,
       streaming: this.streaming,
       ...(this.error ? { error: this.error } : {}),
+      ...(this.verification ? { verification: this.verification } : {}),
+      ...(this.filesChanged ? { filesChanged: true } : {}),
     };
   }
 }

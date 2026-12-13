@@ -231,7 +231,7 @@ describe('新建会话', () => {
     await useSessionHistoryStore.getState().createSession();
 
     const state = useSessionHistoryStore.getState();
-    expect(mocks.newSession).toHaveBeenCalledWith('new');
+    expect(mocks.newSession).toHaveBeenCalledWith('new', false);
     expect(state.activeSessionId).toBe('new');
     expect(state.drawerOpen).toBe(false);
     expect(state.selectedSessionId).toBeNull();

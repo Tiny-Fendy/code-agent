@@ -27,6 +27,8 @@ export type {
   ToolOutcome,
   RunError,
   RunOutcome,
+  RunEvidence,
+  VerificationEvidence,
   LlmFailureDetails,
 } from './outcome';
 export { toRunError } from './outcome';

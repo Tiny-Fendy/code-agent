@@ -98,7 +98,10 @@ export const useSessionHistoryStore = create<SessionHistoryState>((set, get) => 
     set({ creating: true, error: null });
     try {
       const info = await rpc.chat.createSession();
-      chatSession.newSession(info.sessionId);
+      chatSession.newSession(
+        info.sessionId,
+        Boolean(info.scope.projectMemory?.oversized),
+      );
       set({
         activeSessionId: info.sessionId,
         drawerOpen: false,

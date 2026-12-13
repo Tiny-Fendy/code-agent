@@ -5,7 +5,13 @@
  * 组件只读快照、只调应用服务，不触碰实体。
  */
 
-import type { ConversationStatus, ToolCallState, ToolOutcome, RunError } from './outcome';
+import type {
+  ConversationStatus,
+  ToolCallState,
+  ToolOutcome,
+  RunError,
+  VerificationEvidence,
+} from './outcome';
 
 export type PartKind = 'text' | 'toolCall';
 
@@ -37,6 +43,10 @@ export interface MessageSnapshot {
   /** 是否仍在流式输出中 */
   streaming: boolean;
   error?: RunError;
+  /** 本轮验证证据（挂在本轮最后一条助手消息上） */
+  verification?: VerificationEvidence;
+  /** 本轮是否有文件改动（与终局一同挂载） */
+  filesChanged?: boolean;
 }
 
 export interface ConversationSnapshot {
@@ -48,4 +58,6 @@ export interface ConversationSnapshot {
   pendingAskId: string | null;
   /** 会话阶段：idle / streaming / awaitingConfirm / awaitingInput */
   status: ConversationStatus;
+  /** 项目记忆（AGENTS.md）超长，未注入本轮上下文 */
+  projectMemoryOversized: boolean;
 }

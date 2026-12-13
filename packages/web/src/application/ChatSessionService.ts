@@ -80,10 +80,17 @@ export class ChatSessionService {
       .getSession()
       .then((info) => {
         this.conversation.bindSessionId(info.sessionId);
+        this.conversation.setProjectMemoryOversized(
+          Boolean(info.scope.projectMemory?.oversized),
+        );
         if (info.status === 'idle') return;
         // 渲染进程重连：主进程仍挂着上一轮的孤儿轮次（如 awaiting_confirm），
         // 旧流句柄已不存在，不收口的话后续 send 会一直命中 chat.BUSY。
-        return gateway.recover().then(() => undefined);
+        return gateway.recover().then((recovered) => {
+          this.conversation.setProjectMemoryOversized(
+            Boolean(recovered.scope.projectMemory?.oversized),
+          );
+        });
       })
       .catch((err: unknown) => console.error('会话初始化失败', err));
   }
@@ -195,12 +202,13 @@ export class ChatSessionService {
    * 切换到新建会话：取消在途流、清空领域状态并绑定新 sessionId。
    * 主进程已完成新建；这里只做本地复位，失败重试由调用方处理。
    */
-  newSession = (sessionId: string): void => {
+  newSession = (sessionId: string, projectMemoryOversized = false): void => {
     const active = this.active;
     this.active = null;
     active?.stream.abort();
     this.conversation.clear();
     this.conversation.bindSessionId(sessionId);
+    this.conversation.setProjectMemoryOversized(projectMemoryOversized);
   };
 
   // ---- 内部 ----

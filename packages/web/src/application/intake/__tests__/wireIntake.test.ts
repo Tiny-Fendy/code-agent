@@ -152,6 +152,47 @@ describe('endTurnFromWire', () => {
     });
   });
 
+  it('终局证据投影到助手消息：验证记录只留命令与退出码', () => {
+    const conv = new Conversation();
+    const runId = startRun(conv);
+    endTurnFromWire(conv, runId, {
+      status: 'completed',
+      result: {
+        status: 'completed',
+        steps: 1,
+        verification: {
+          status: 'passed',
+          command: 'pnpm test',
+          exitCode: 0,
+          verifiedAt: 1,
+          output: '全部通过',
+        },
+        filesChanged: true,
+      },
+    });
+
+    const msg = conv.getSnapshot().messages[1];
+    expect(msg.verification).toEqual({
+      status: 'passed',
+      command: 'pnpm test',
+      exitCode: 0,
+    });
+    expect(msg.filesChanged).toBe(true);
+  });
+
+  it('无验证记录但改过文件：filesChanged 供「未验证」判定', () => {
+    const conv = new Conversation();
+    const runId = startRun(conv);
+    endTurnFromWire(conv, runId, {
+      status: 'completed',
+      result: { status: 'completed', steps: 1, filesChanged: true },
+    });
+
+    const msg = conv.getSnapshot().messages[1];
+    expect(msg.verification).toBeUndefined();
+    expect(msg.filesChanged).toBe(true);
+  });
+
   it('业务阻断类 RPC 失败标记为不可重试', () => {
     const conv = new Conversation();
     const runId = startRun(conv);

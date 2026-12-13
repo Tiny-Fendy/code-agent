@@ -9,17 +9,18 @@
  * 约定：未识别的新事件类型安全忽略 —— 上游协议演进不应让界面崩溃。
  */
 
-import type { AgentEvent, SendResult, ToolResult } from '@code-agent/contracts';
+import type { AgentEvent, ChatSendResult, ToolResult } from '@code-agent/contracts';
 import type {
   Conversation,
   LlmFailureDetails,
   ToolOutcome,
   RunOutcome,
+  VerificationEvidence,
 } from '@/domain/conversation';
 
 /** 流终局：与 RPC 协议的 StreamEnd 结构一致，但只保留 web 需要的字段 */
 export type ChatStreamEnd =
-  | { status: 'completed'; result: SendResult }
+  | { status: 'completed'; result: ChatSendResult }
   | { status: 'failed'; error: { code: string; message: string } }
   | { status: 'aborted' };
 
@@ -33,8 +34,26 @@ export function toToolOutcome(result: ToolResult): ToolOutcome {
   };
 }
 
+/** 终局证据 → 领域投影（只保留徽标需要的命令与退出码） */
+function toVerificationEvidence(
+  verification: ChatSendResult['verification'],
+): VerificationEvidence | undefined {
+  if (!verification) return undefined;
+  return {
+    status: verification.status,
+    command: verification.command,
+    exitCode: verification.exitCode,
+  };
+}
+
 /** SendResult → 轮次终局（completed / finished 都算正常完成） */
-export function toRunOutcome(result: SendResult): RunOutcome {
+export function toRunOutcome(result: ChatSendResult): RunOutcome {
+  const evidence = {
+    ...(result.verification
+      ? { verification: toVerificationEvidence(result.verification) }
+      : {}),
+    ...(result.filesChanged ? { filesChanged: true } : {}),
+  };
   switch (result.status) {
     case 'llmFailed': {
       const details: LlmFailureDetails = {};
@@ -42,15 +61,15 @@ export function toRunOutcome(result: SendResult): RunOutcome {
       if (result.retryable !== undefined) details.retryable = result.retryable;
       if (result.attempts !== undefined) details.attempts = result.attempts;
       if (result.hint) details.hint = result.hint;
-      return { kind: 'llmFailed', message: result.message, ...details };
+      return { kind: 'llmFailed', message: result.message, ...details, ...evidence };
     }
     case 'maxSteps':
-      return { kind: 'maxSteps' };
+      return { kind: 'maxSteps', ...evidence };
     case 'aborted':
-      return { kind: 'aborted' };
+      return { kind: 'aborted', ...evidence };
     case 'completed':
     case 'finished':
-      return { kind: 'done' };
+      return { kind: 'done', ...evidence };
   }
 }
 

@@ -399,6 +399,28 @@ body {
   max-width: 100%;
 }
 
+/* ---- 本轮验证标注 ---- */
+
+.run-verification {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.55);
+}
+
+.run-verification-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- 项目记忆超长提示 ---- */
+
+.project-memory-notice {
+  margin: 8px 24px;
+}
+
 /* ---- 工具调用卡片 ---- */
 
 .tool-call-card {

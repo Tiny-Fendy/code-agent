@@ -10,6 +10,7 @@ import { Typography } from 'antd';
 import type { MessageSnapshot } from '@/domain/conversation';
 import { partKey, renderPart } from './partRenderers';
 import MessageErrorNotice from './MessageErrorNotice';
+import RunVerificationNotice from './RunVerificationNotice';
 import { useChatStream } from '@/presentation/hooks/useChatStream';
 
 const { Text } = Typography;
@@ -56,6 +57,8 @@ export default function MessageItem({ message: msg, isLast }: MessageItemProps) 
           onRetry={retry}
         />
       )}
+
+      {!isUser && <RunVerificationNotice message={msg} />}
     </div>
   );
 }
