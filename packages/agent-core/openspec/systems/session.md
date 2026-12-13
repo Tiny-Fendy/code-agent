@@ -46,6 +46,7 @@ Session (1)
 │   ├─ runId / input / startedAt / endedAt
 │   ├─ messages[]        ← user / assistant（可带 interrupted 本地标记）/ tool，含 parts
 │   ├─ verification?     ← 本轮命中的验证命令与退出码（未执行则不写）
+│   ├─ filesChanged?     ← 本轮是否改动了工作区文件（终局随 RunResult 返回，不落盘）
 │   └─ outcome           ← 沿用 SendResult 终局分类
 ├─ ContextState          ← ContextManager 持有的消息与摘要
 └─ Agent (1)             ← 生命周期随 Session，不跨 Session 复用
@@ -111,6 +112,10 @@ close(): 任意非 closed 状态 → closed（终态，幂等）
 - 固化后的 assistant 消息带 `interrupted: true`（落盘持久化，发送前由 Provider 剥离该本地标记）；
 - 回填的 tool 消息保证与 `tool_call` 成对，恢复重放时历史合法；
 - `abort` 是**正常终局**：Session 回到 `idle`，可继续下一轮，不进入 `failed`。
+
+`startRun` 的生成器返回值 `RunResult = RunEvidence & { runId, outcome }`：除终局外还带回本轮
+`verification` 与 `filesChanged`（`write_file` / `edit_file` 成功执行即置真），供宿主透传到 UI
+展示「已验证 / 验证未通过 / 未验证」。`filesChanged` 只服务展示，不落盘。
 
 ## 5. 身份体系
 

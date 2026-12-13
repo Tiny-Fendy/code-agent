@@ -25,6 +25,7 @@ import type {
   ToolResult,
   RunId,
   VerificationRecord,
+  RunEvidence,
 } from '../types.js';
 import { Agent } from '../agent/Agent.js';
 import { ContextManager } from '../context/ContextManager.js';
@@ -57,6 +58,9 @@ const TRANSITIONS: Record<SessionStatus, readonly SessionStatus[]> = {
 
 /** 唯一可能产生验证证据的工具 */
 const RUN_COMMAND_TOOL = 'run_command';
+
+/** 会改动工作区文件的工具（成功执行才计为文件改动） */
+const MUTATING_TOOLS = new Set(['write_file', 'edit_file']);
 
 /** 验证记录保留的输出尾部（字符） */
 const VERIFICATION_OUTPUT_CHARS = 2_000;
@@ -274,14 +278,14 @@ export class Session implements SessionLike {
 
     this.recording = true;
 
-    // 验证证据只在本轮采集：命令命中 scope 中的验证命令才算数
-    const verification = this.createVerificationTracker();
+    // 终局证据只在本轮采集：验证命令命中 scope 才算数，文件改动按 mutating 工具成功判定
+    const evidence = this.createRunEvidenceTracker();
     let finalized = false;
     try {
       // 中断发生在生成器开始迭代之前：直接以 aborted 收口，不启动 Agent
       if (this.status === 'aborting') {
         finalized = true;
-        return await this.finishRun(run, { status: 'aborted' }, true, verification.result());
+        return await this.finishRun(run, { status: 'aborted' }, true, evidence.snapshot());
       }
 
       let outcome: RunRecord['outcome'];
@@ -289,7 +293,7 @@ export class Session implements SessionLike {
         const gen = this.agent.run(run.input);
         let step = await gen.next();
         while (!step.done) {
-          verification.observe(step.value);
+          evidence.observe(step.value);
           yield { ...step.value, sessionId: this.meta.id, runId: run.runId };
           step = await gen.next();
         }
@@ -299,7 +303,7 @@ export class Session implements SessionLike {
       }
 
       finalized = true;
-      return await this.finishRun(run, outcome, true, verification.result());
+      return await this.finishRun(run, outcome, true, evidence.snapshot());
     } finally {
       // 消费方强制 return（RPC 取消）：生成器不再推进，由这里兜底收口
       if (!finalized) {
@@ -308,7 +312,7 @@ export class Session implements SessionLike {
           runId: run.runId,
         });
         this.agent.abort();
-        await this.finishRun(run, { status: 'aborted' }, true, verification.result());
+        await this.finishRun(run, { status: 'aborted' }, true, evidence.snapshot());
       }
     }
   }
@@ -318,7 +322,7 @@ export class Session implements SessionLike {
     run: ActiveRun,
     outcome: RunRecord['outcome'],
     persist: boolean,
-    verification?: VerificationRecord,
+    evidence?: RunEvidence,
   ): Promise<RunResult> {
     this.recording = false;
     const messages = this.recorded;
@@ -338,7 +342,7 @@ export class Session implements SessionLike {
         endedAt,
         outcome,
         messages,
-        ...(verification ? { verification } : {}),
+        ...(evidence?.verification ? { verification: evidence.verification } : {}),
       };
       try {
         await this.ports.store.finalizeRun(this.meta.id, record);
@@ -356,39 +360,51 @@ export class Session implements SessionLike {
       await this.persistStatus('idle', endedAt);
     }
 
-    return { runId: run.runId, outcome };
+    return { runId: run.runId, outcome, ...(evidence ?? {}) };
   }
 
   /**
-   * 验证证据采集器
+   * 终局证据采集器
    *
-   * 判定规则（6.4 spec）：只有「`run_command` 的实参命令规范化后与
+   * 验证判定（6.4 spec）：只有「`run_command` 的实参命令规范化后与
    * `scope.verificationCommand` 完全相等」的执行才算验证，命中多次时取最后一次。
    * 退出码从工具结果文本的 `退出码: N` 行读取；解析不到（超时 / 信号 / 中断）
    * 记为 `failed` 且 `exitCode: null`，中断按 `not_executed` 收口。
+   * 文件改动：`write_file` / `edit_file` 成功执行即视为改动了工作区。
    */
-  private createVerificationTracker(): {
+  private createRunEvidenceTracker(): {
     observe(event: AgentEvent): void;
-    result(): VerificationRecord | undefined;
+    snapshot(): RunEvidence;
   } {
     const expected = normalizeCommand(this.meta.scope.verificationCommand ?? '');
     const commands = new Map<string, string>();
-    let record: VerificationRecord | undefined;
+    let verification: VerificationRecord | undefined;
+    let filesChanged = false;
 
     return {
       observe: (event) => {
-        if (!expected) return;
         if (event.type === 'tool_call_start' && event.data.toolName === RUN_COMMAND_TOOL) {
-          commands.set(event.data.toolCallId, String(event.data.arguments.command ?? ''));
+          if (expected) commands.set(event.data.toolCallId, String(event.data.arguments.command ?? ''));
+          return;
+        }
+        if (
+          event.type === 'tool_call_result' &&
+          MUTATING_TOOLS.has(event.data.toolName) &&
+          event.data.result.success
+        ) {
+          filesChanged = true;
           return;
         }
         if (event.type !== 'tool_call_result' || event.data.toolName !== RUN_COMMAND_TOOL) return;
 
         const command = commands.get(event.data.toolCallId);
         if (!command || normalizeCommand(command) !== expected) return;
-        record = buildVerificationRecord(command, event.data.result, this.ports.clock.now());
+        verification = buildVerificationRecord(command, event.data.result, this.ports.clock.now());
       },
-      result: () => record,
+      snapshot: () => ({
+        ...(verification ? { verification } : {}),
+        ...(filesChanged ? { filesChanged: true } : {}),
+      }),
     };
   }
 

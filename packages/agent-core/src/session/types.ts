@@ -184,8 +184,19 @@ export interface SummaryRecord {
   createdAt: number;
 }
 
+/**
+ * 终局附带的本轮证据（与 LLM 状态正交，6.5 UI 展示用）
+ *
+ * - verification：本轮是否执行了验证命令及结果；未命中时缺省
+ * - filesChanged：本轮是否有文件改动；UI 据此决定是否提示「未验证」
+ */
+export interface RunEvidence {
+  verification?: VerificationRecord;
+  filesChanged?: boolean;
+}
+
 /** 一轮的终局结果（`startRun` 事件流的生成器返回值） */
-export interface RunResult {
+export interface RunResult extends RunEvidence {
   runId: RunId;
   outcome: RunOutcome;
 }

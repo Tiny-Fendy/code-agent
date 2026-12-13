@@ -3,21 +3,21 @@
  *
  * 会话内核与宿主适配在 SessionHost（见 openspec/systems/session.md），本层只负责：
  * - 创建 RPC 流并桥接取消：句柄 abort → host.abort()
- * - 把内核终局 RunResult 翻译成契约 SendResult
+ * - 把内核终局 RunResult 翻译成契约 ChatSendResult（合并本轮验证/改动证据）
  * - 把忙锁 / 已关闭翻译为带业务码的失败终局（chat.BUSY / chat.CLOSED）
  * - 把 confirmTool 决议投递给会话，暴露 getSession 会话信息
  */
 
 import type {
   AgentEvent,
+  ChatSendResult,
   ChatService,
-  SendResult,
+  RunEvidence,
   SessionEvent,
   SessionId,
   SessionInfo,
   SessionListResult,
   SessionTranscript,
-  RunOutcome,
   TerminalErrorCode,
   UserInputCallback,
   UserInputRequest,
@@ -54,8 +54,18 @@ export interface ChatServiceOptions {
   onAskUser?: UserInputCallback;
 }
 
+/** 内核终局证据 → 契约字段（缺省不写键，保持终局形状最小） */
+function evidenceOf(result: RunResult): RunEvidence {
+  return {
+    ...(result.verification ? { verification: result.verification } : {}),
+    ...(result.filesChanged ? { filesChanged: true } : {}),
+  };
+}
+
 /** 内核终局 → 契约终局（failed / interrupted 在 RPC 面归并到既有五态） */
-function toSendResult(outcome: RunOutcome): SendResult {
+function toSendResult(result: RunResult): ChatSendResult {
+  const outcome = result.outcome;
+  const evidence = evidenceOf(result);
   switch (outcome.status) {
     case 'failed':
       return {
@@ -66,11 +76,12 @@ function toSendResult(outcome: RunOutcome): SendResult {
         retryable: outcome.retryable,
         attempts: outcome.attempts,
         hint: outcome.hint,
+        ...evidence,
       };
     case 'interrupted':
-      return { status: 'aborted' };
+      return { status: 'aborted', ...evidence };
     default:
-      return outcome;
+      return { ...outcome, ...evidence };
   }
 }
 
@@ -92,8 +103,8 @@ export class ChatServiceImpl implements ChatService {
     this.sessionHost.setAskUserHandler((request) => this.awaitUserInput(request));
   }
 
-  send(message: string): RpcStream<AgentEvent, SendResult> {
-    let generator: AsyncGenerator<AgentEvent, SendResult>;
+  send(message: string): RpcStream<AgentEvent, ChatSendResult> {
+    let generator: AsyncGenerator<AgentEvent, ChatSendResult>;
     try {
       generator = this.bridge(this.sessionHost.send(message));
     } catch (err) {
@@ -110,7 +121,7 @@ export class ChatServiceImpl implements ChatService {
       throw err;
     }
 
-    // 形态 B：拉模式包装，生成器 return 的 SendResult 即流终局结果
+    // 形态 B：拉模式包装，生成器 return 的 ChatSendResult 即流终局结果
     const stream = createRpcStream(generator);
     // 取消链路：先解除确认/提问等待，再让内核在检查点停止
     stream.onAbort(() => {
@@ -176,14 +187,14 @@ export class ChatServiceImpl implements ChatService {
   /** 内核事件流 → 契约事件流，终局做形态翻译 */
   private async *bridge(
     gen: AsyncGenerator<SessionEvent, RunResult>,
-  ): AsyncGenerator<AgentEvent, SendResult> {
+  ): AsyncGenerator<AgentEvent, ChatSendResult> {
     try {
       let next = await gen.next();
       while (!next.done) {
         yield next.value;
         next = await gen.next();
       }
-      return toSendResult(next.value.outcome);
+      return toSendResult(next.value);
     } finally {
       // 正常终局 / 异常 / 外部 return 都收口待答项，绝不让宿主回调悬空
       this.settleAsks();
@@ -227,8 +238,8 @@ export class ChatServiceImpl implements ChatService {
     for (const entry of pending) entry.resolve({});
   }
 
-  private failedStream(code: TerminalErrorCode, message: string): RpcStream<AgentEvent, SendResult> {
-    const failed = createRpcStream<AgentEvent, SendResult>();
+  private failedStream(code: TerminalErrorCode, message: string): RpcStream<AgentEvent, ChatSendResult> {
+    const failed = createRpcStream<AgentEvent, ChatSendResult>();
     failed.error({ code, message });
     return failed;
   }

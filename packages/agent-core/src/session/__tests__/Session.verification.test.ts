@@ -69,6 +69,11 @@ describe('Session 验证记录', () => {
     const { result, record } = await run('echo hi', 'echo hi');
 
     expect(result.outcome).toMatchObject({ status: 'completed' });
+    expect(result.verification).toMatchObject({
+      status: 'passed',
+      command: 'echo hi',
+      exitCode: 0,
+    });
     expect(record.verification).toMatchObject({
       status: 'passed',
       command: 'echo hi',
@@ -108,5 +113,45 @@ describe('Session 验证记录', () => {
     const { record } = await run('echo hi');
 
     expect(record.verification).toBeUndefined();
+  });
+
+  it('本轮写文件时 RunResult 标记 filesChanged', async () => {
+    const h = createHarness();
+    const scope: SessionScope = { ...h.scope, workspace };
+    const session = await h.create({ scope });
+    h.useProvider(
+      session,
+      new FakeProvider(async function* (callIndex) {
+        if (callIndex === 0) {
+          yield {
+            type: LLMEventType.MessageComplete,
+            data: {
+              message: {
+                role: 'assistant',
+                content: '',
+                toolCalls: [
+                  {
+                    id: 'tc-write',
+                    name: 'write_file',
+                    arguments: { file_path: 'out.txt', content: 'hi' },
+                  },
+                ],
+              },
+              step: 1,
+            },
+          };
+          return;
+        }
+        yield {
+          type: LLMEventType.MessageComplete,
+          data: { message: { role: 'assistant', content: '完成' }, step: 1 },
+        };
+      }),
+    );
+
+    const { result } = await collect(session.startRun('写个文件'));
+
+    expect(result.filesChanged).toBe(true);
+    expect(result.verification).toBeUndefined();
   });
 });

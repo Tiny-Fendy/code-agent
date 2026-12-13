@@ -9,7 +9,7 @@
  * 不允许函数、class 实例等。
  */
 
-import type { AgentEvent, SendResult } from '../agent-events/events.js';
+import type { AgentEvent, ChatSendResult } from '../agent-events/events.js';
 import type { AppConfig, ConfigStatus, TestConnResult } from '../app-config/config.js';
 import type { UserInputResponse } from '../capabilities/index.js';
 import type { FileNode } from '../file/node.js';
@@ -56,10 +56,10 @@ export interface ConfigService extends ServiceDef<'config'> {
 export interface ChatService extends ServiceDef<'chat'> {
   /**
    * 发送消息，返回 Agent 事件流句柄（流式方法）。
-   * 事件流只含过程数据；终局结果 SendResult 穷尽四个退出点，
-   * 由句柄 onEnd 送达（业务失败如 LLM 上游错误也在结果的 llmFailed 中表达）。
+   * 事件流只含过程数据；终局结果 ChatSendResult（SendResult + 本轮证据）
+   * 穷尽四个退出点，由句柄 onEnd 送达（业务失败如 LLM 上游错误也在结果的 llmFailed 中表达）。
    */
-  send(message: string): RpcStream<AgentEvent, SendResult>;
+  send(message: string): RpcStream<AgentEvent, ChatSendResult>;
   /** 回传工具确认结果 */
   confirmTool(toolCallId: string, ok: boolean): Promise<void>;
   /** 回传 ask_user 的回答（selected 与 text 二选一，由内核回填为可读文本） */

@@ -98,6 +98,38 @@ describe('ChatServiceImpl.send', () => {
     });
   });
 
+  it('终局携带的本轮证据合并进 SendResult', async () => {
+    const { service } = createService(() => async function* () {
+      return {
+        runId: 't-1',
+        outcome: { status: 'completed', steps: 1 },
+        verification: {
+          status: 'passed',
+          command: 'pnpm test',
+          exitCode: 0,
+          verifiedAt: 1,
+        },
+        filesChanged: true,
+      };
+    });
+
+    const stream = service.send('x') as unknown as FakeStream;
+    await expect(stream.gen!.next()).resolves.toEqual({
+      done: true,
+      value: {
+        status: 'completed',
+        steps: 1,
+        verification: {
+          status: 'passed',
+          command: 'pnpm test',
+          exitCode: 0,
+          verifiedAt: 1,
+        },
+        filesChanged: true,
+      },
+    });
+  });
+
   it('failed 终局映射为 llmFailed，interrupted 映射为 aborted', async () => {
     const failed = createService(() => async function* () {
       return { runId: 't-1', outcome: { status: 'failed', message: '引擎异常' } };

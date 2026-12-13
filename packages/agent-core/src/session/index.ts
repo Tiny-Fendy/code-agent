@@ -21,6 +21,7 @@ export type {
   RunHeader,
   RunRecord,
   SummaryRecord,
+  RunEvidence,
   RunResult,
   LoadedSession,
 } from './types.js';
