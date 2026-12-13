@@ -10,6 +10,7 @@
  *   （对齐真实链路：Agent 的 LLM 失败是业务终局，随 completed 帧的 result 表达）
  * - 消息以 "/tool" 开头：模拟工具确认流——推 tool_call_start → tool_call_confirm，
  *   然后挂起等待 confirmTool 决策；放行推 tool_call_result，拒绝推文本说明。
+ * - 消息以 "/verify-pass" / "/verify-fail" 开头：模拟验证剧本，终局带 verification 证据
  * - 调用句柄 abort()：end{aborted}，泵送立即停止
  */
 
@@ -18,6 +19,7 @@ import {
   DEFAULT_CONFIG,
   type AgentEvent,
   type AppConfig,
+  type ChatSendResult,
   type FileNode,
   type SessionSummary,
   type TranscriptMessage,
@@ -26,12 +28,7 @@ import {
   type VerificationSuggestion,
 } from '@code-agent/contracts';
 
-type SendResult =
-  | { status: 'completed'; steps: number }
-  | { status: 'finished'; steps: number; summary: string }
-  | { status: 'llmFailed'; message: string }
-  | { status: 'maxSteps'; steps: number }
-  | { status: 'aborted' };
+type SendResult = ChatSendResult;
 
 /** 构造一条假的 Agent 事件序列：回显用户消息，模拟流式输出（不含终局事件） */
 function buildFakeEvents(userMessage: string): AgentEvent[] {
@@ -368,6 +365,70 @@ export function createMockTransport(): Transport {
     })();
   };
 
+  /** 泵送验证剧本：执行 run_command 后以 verification 证据收口（模拟真实终局） */
+  const pumpVerification = (streamId: string, pass: boolean) => {
+    void (async () => {
+      const push = (event: AgentEvent) => {
+        if (aborted.get(streamId)) return;
+        emit({ streamId, kind: 'next', value: event });
+      };
+      const command = 'pnpm test';
+      const exitCode = pass ? 0 : 1;
+
+      push({ type: 'text_delta', data: { delta: '我先跑一遍验证命令确认改动。', step: 1, attempt: 1 } });
+      await delay(200);
+      push({
+        type: 'tool_call_start',
+        data: { toolCallId: 'mock-verify-1', toolName: 'run_command', arguments: { command } },
+      });
+      await delay(200);
+      push({
+        type: 'tool_call_result',
+        data: {
+          toolCallId: 'mock-verify-1',
+          toolName: 'run_command',
+          result: {
+            success: pass,
+            content: pass ? '全部通过\n退出码: 0' : '1 个用例失败\n退出码: 1',
+          },
+        },
+      });
+      await delay(200);
+      push({
+        type: 'text_delta',
+        data: {
+          delta: pass ? '验证通过，改动可用。' : '验证未通过，需要修复后重跑。',
+          step: 1,
+          attempt: 1,
+        },
+      });
+      push({
+        type: 'message_complete',
+        data: { message: { role: 'assistant', content: '验证完成' }, step: 1, attempt: 1 },
+      });
+
+      if (aborted.get(streamId)) return;
+      emit({
+        streamId,
+        kind: 'end',
+        value: {
+          status: 'completed',
+          result: {
+            status: 'completed',
+            steps: 1,
+            verification: {
+              status: pass ? 'passed' : 'failed',
+              command,
+              exitCode,
+              verifiedAt: Date.now(),
+            },
+            filesChanged: true,
+          },
+        },
+      });
+    })();
+  };
+
   return {
     onStream(cb) {
       listeners.add(cb);
@@ -570,11 +631,15 @@ export function createMockTransport(): Transport {
           const wantFail = userMessage.trim().startsWith('/fail');
           const wantTool = userMessage.trim().startsWith('/tool');
           const wantAsk = userMessage.trim().startsWith('/ask');
+          const wantVerifyPass = userMessage.trim().startsWith('/verify-pass');
+          const wantVerifyFail = userMessage.trim().startsWith('/verify-fail');
 
           if (wantAsk) {
             const decision = makeAskDecision();
             pendingAsk = decision;
             pumpAskUser(streamId, decision);
+          } else if (wantVerifyPass || wantVerifyFail) {
+            pumpVerification(streamId, wantVerifyPass);
           } else if (wantTool) {
             const decision = makeConfirmDecision();
             pendingConfirm = decision;
