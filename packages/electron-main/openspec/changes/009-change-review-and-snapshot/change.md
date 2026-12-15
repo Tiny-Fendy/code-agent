@@ -56,7 +56,7 @@
 - [x] 7.6 Web 变更面板 + Run 详情抽屉 + 高风险「不可回滚」提示
 - [x] 7.7 第七期分层测试补齐
 - [x] 7.8 观测线（单独一批）：`TraceEntry` / `trace.jsonl` / `getRunTrace` / 日志轮转
-- [ ] 7.9 文档与 mock 剧本（变更 / 回滚 / 冲突）
+- [x] 7.9 文档与 mock 剧本（变更 / 回滚 / 冲突）
 
 ## 4. 实现结果与偏差
 
@@ -168,4 +168,32 @@
   断言不含正文与工具参数）。
 - 偏差：`workspace` 对轨迹无意义，`SessionHostDeps.runTrace` 直接注入读取器，未沿用 `runDiff` 的
   「按工作区构造」工厂；日志不记录工具参数与正文，调试需要原文时须显式打开工具自身的诊断输出。
+
+### 7.9（2026-12-15）
+
+- mock 剧本（`web/src/infrastructure/bridge/mock.ts`）：
+  - `/change`：write_file 成功 → 终局 `filesChanged + changeSet`（`src/demo.ts`、`docs/usage.md`），
+    `chat.getRunDiff` 返回与变更集一一对应的两条差异，可逐文件回滚。
+  - `/conflict`：read_file 成功 → write_file `success:false`，错误正文复用内核 `formatConflict` 的文案与
+    「读取时 vs 当前」行级差异；本轮不产生 `changeSet`，UI 上只有失败工具卡。
+- 差异状态由常量改为按轮重置的 `mockRunDiffs`：每次 `chat.send` 重置（`/change` 换成两份文件），
+  `chat.rollbackRun` 按回滚路径收缩（缺省或空数组视为全部）。回滚后 `runDetailStore` 自动刷新，
+  能看到剩余文件或「本轮没有文件变更」，与真实「回滚即无差异」一致。
+- 文档：`packages/web/Agent.md` 的 mock 发送口令补 `/change`、`/conflict`；本期任务清单勾选 7.9。
+- 偏差：剧本是调试数据，未新增自动化测试（变更面板与回滚行为已由 7.6 / 7.8 的 store 与领域测试覆盖）；
+  mock 的 `chat.getRunDiff / rollbackRun` 不校验 runId，无法在浏览器里暴露「前端 runId 与宿主 runId
+  不是同一个」这一链路事实（见 §5 待办）。
+
+## 5. 遗留待办
+
+### 5.1 前端 runId 与宿主 runId 未打通（2026-12-15 7.9 复核发现）
+
+- 现状：`Conversation.beginRun` 生成的 runId 只用于前端事件路由（`applyWireEvent` 的 runId 参数）；
+  `chat.getRunDiff / rollbackRun / getRunTrace` 在宿主侧按 `Run.runId`（内核 `RunRecord.runId`）索引。
+  终局 `ChatSendResult = SendResult & RunEvidence` 不含 runId，`Message.runId` 记的是前端 id，
+  因此桌面端「查看变更 / 回滚 / 运行轨迹」会查到不存在的 Run（表现为空差异、回滚 skipped）。
+- 为什么没被测试发现：mock 通道不校验 runId、L2 e2e 直接拿宿主 `Run.runId` 调用 RPC，
+  两侧各自正确，缺一条「终局 → 前端 → 回读」的串联断言。
+- 修法（待确认，建议作为 7.10）：终局证据补 `runId`（`RunEvidence` / `evidenceOf`），
+  前端 `endRun` 记录宿主 runId 供抽屉使用；补一条 web 侧断言与一条 L2 e2e（从终局帧取 runId 再读差异）。
 

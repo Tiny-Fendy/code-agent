@@ -11,6 +11,8 @@
  * - 消息以 "/tool" 开头：模拟工具确认流——推 tool_call_start → tool_call_confirm，
  *   然后挂起等待 confirmTool 决策；放行推 tool_call_result，拒绝推文本说明。
  * - 消息以 "/verify-pass" / "/verify-fail" 开头：模拟验证剧本，终局带 verification 证据
+ * - 消息以 "/change" 开头：模拟变更剧本，终局带 changeSet，可在「查看变更」里审阅并回滚
+ * - 消息以 "/conflict" 开头：模拟写冲突剧本，write_file 失败并附「读取时 vs 当前」行级差异
  * - 调用句柄 abort()：end{aborted}，泵送立即停止
  */
 
@@ -20,6 +22,7 @@ import {
   type AgentEvent,
   type AppConfig,
   type ChatSendResult,
+  type FileDiff,
   type FileNode,
   type SessionSummary,
   type TranscriptMessage,
@@ -169,12 +172,42 @@ const MOCK_VERIFICATION_SUGGESTIONS: VerificationSuggestion[] = [
   { command: 'pnpm vitest run', source: 'ci', detail: '.github/workflows/ci.yml 中执行的测试步骤（mock）' },
 ];
 
+/** 默认演示差异：任何一轮都能看到一条「修改」 */
+const DEFAULT_RUN_DIFF: FileDiff[] = [
+  {
+    path: 'src/demo.ts',
+    status: 'modified',
+    diff: '  const a = 1\n- const b = 2\n+ const b = 3',
+  },
+];
+
+/** /change 剧本的差异：与终局 changeSet 的文件列表一一对应 */
+const CHANGE_RUN_DIFF: FileDiff[] = [
+  ...DEFAULT_RUN_DIFF,
+  {
+    path: 'docs/usage.md',
+    status: 'added',
+    diff: ['+ # 用法', '+', '+ 运行 `pnpm dev` 启动本地调试。'].join('\n'),
+  },
+];
+
+/** /conflict 剧本的冲突提示：对齐内核 formatConflict 的文案与行级差异格式 */
+const CONFLICT_MESSAGE = [
+  '文件在 Agent 读取后已被外部修改，已中止写入以避免覆盖。请重新读取后再修改。',
+  '',
+  '@@ 行 2 @@',
+  '- export const version = 1;',
+  '+ export const version = 2;',
+].join('\n');
+
 export function createMockTransport(): Transport {
   let configStore: AppConfig = structuredClone(DEFAULT_CONFIG);
   let pendingConfirm: ConfirmDecision | null = null;
   let pendingAsk: AskDecision | null = null;
   /** 验证命令：null 表示尚未确认（首次打开项目的状态） */
   let mockVerification: VerificationConfig | null = null;
+  /** 当前 Run 的演示差异：/change 剧本替换它，回滚后按文件移除（对齐真实「回滚即无差异」） */
+  let mockRunDiffs: FileDiff[] = structuredClone(DEFAULT_RUN_DIFF);
 
   // 历史会话假数据：验证列表、只读流水与新建会话交互
   let activeSessionId = 'mock-session-1';
@@ -431,6 +464,121 @@ export function createMockTransport(): Transport {
     })();
   };
 
+  /** 泵送变更剧本：写入成功并带 changeSet，用于演示「查看变更 → 回滚」 */
+  const pumpChange = (streamId: string) => {
+    void (async () => {
+      const push = (event: AgentEvent) => {
+        if (aborted.get(streamId)) return;
+        emit({ streamId, kind: 'next', value: event });
+      };
+      const file = `${DEMO_ROOT}/src/demo.ts`;
+
+      push({ type: 'text_delta', data: { delta: '我把 demo 的返回值调整一下，并补一份用法说明。', step: 1, attempt: 1 } });
+      await delay(200);
+      push({
+        type: 'tool_call_start',
+        data: { toolCallId: 'mock-change-1', toolName: 'write_file', arguments: { path: file } },
+      });
+      await delay(200);
+      push({
+        type: 'tool_call_result',
+        data: {
+          toolCallId: 'mock-change-1',
+          toolName: 'write_file',
+          result: { success: true, content: '已写入 src/demo.ts' },
+        },
+      });
+      await delay(200);
+      push({
+        type: 'text_delta',
+        data: { delta: '\n改完了，可以在「查看变更」里逐文件审阅或回滚。', step: 1, attempt: 1 },
+      });
+      push({
+        type: 'message_complete',
+        data: { message: { role: 'assistant', content: '变更完成' }, step: 1, attempt: 1 },
+      });
+
+      if (aborted.get(streamId)) return;
+      emit({
+        streamId,
+        kind: 'end',
+        value: {
+          status: 'completed',
+          result: {
+            status: 'completed',
+            steps: 1,
+            filesChanged: true,
+            changeSet: {
+              snapshotId: 'mock-snapshot',
+              files: CHANGE_RUN_DIFF.map((item) => item.path),
+            },
+          },
+        },
+      });
+    })();
+  };
+
+  /** 泵送冲突剧本：读后被外部改过，写前校验中止并给出差异，本轮不产生变更集 */
+  const pumpConflict = (streamId: string) => {
+    void (async () => {
+      const push = (event: AgentEvent) => {
+        if (aborted.get(streamId)) return;
+        emit({ streamId, kind: 'next', value: event });
+      };
+      const file = `${DEMO_ROOT}/src/version.ts`;
+
+      push({ type: 'text_delta', data: { delta: '我先读一下 version.ts，再把它改成 2。', step: 1, attempt: 1 } });
+      await delay(200);
+      push({
+        type: 'tool_call_start',
+        data: { toolCallId: 'mock-conflict-read', toolName: 'read_file', arguments: { path: file } },
+      });
+      await delay(200);
+      push({
+        type: 'tool_call_result',
+        data: {
+          toolCallId: 'mock-conflict-read',
+          toolName: 'read_file',
+          result: { success: true, content: 'export const version = 1;\n' },
+        },
+      });
+      await delay(200);
+      push({
+        type: 'tool_call_start',
+        data: { toolCallId: 'mock-conflict-write', toolName: 'write_file', arguments: { path: file } },
+      });
+      await delay(200);
+      push({
+        type: 'tool_call_result',
+        data: {
+          toolCallId: 'mock-conflict-write',
+          toolName: 'write_file',
+          result: { success: false, content: '', error: CONFLICT_MESSAGE },
+        },
+      });
+      await delay(200);
+      push({
+        type: 'text_delta',
+        data: {
+          delta: '\n写入被拦下了：这个文件在我读取之后被你改过，我不会覆盖你的改动。需要我重新读取后再改吗？',
+          step: 1,
+          attempt: 1,
+        },
+      });
+      push({
+        type: 'message_complete',
+        data: { message: { role: 'assistant', content: '写入因冲突中止' }, step: 1, attempt: 1 },
+      });
+
+      if (aborted.get(streamId)) return;
+      emit({
+        streamId,
+        kind: 'end',
+        value: { status: 'completed', result: { status: 'completed', steps: 1, filesChanged: false } },
+      });
+    })();
+  };
+
   return {
     onStream(cb) {
       listeners.add(cb);
@@ -598,13 +746,7 @@ export function createMockTransport(): Transport {
             data: {
               sessionId: String(args[0] ?? ''),
               runId: String(args[1] ?? ''),
-              files: [
-                {
-                  path: 'src/demo.ts',
-                  status: 'modified',
-                  diff: '  const a = 1\n- const b = 2\n+ const b = 3',
-                },
-              ],
+              files: structuredClone(mockRunDiffs),
             },
           };
         }
@@ -633,7 +775,11 @@ export function createMockTransport(): Transport {
 
         // ---- chat.rollbackRun ----
         if (service === 'chat' && method === 'rollbackRun') {
-          const targets = (args[2] as string[] | undefined) ?? ['src/demo.ts'];
+          const requested = (args[2] as string[] | undefined) ?? [];
+          // 缺省或空数组表示全部，与真实契约一致
+          const targets = requested.length > 0 ? requested : mockRunDiffs.map((file) => file.path);
+          // 回滚后文件已还原：差异列表随之收缩，面板刷新即可看到剩余或「无变更」
+          mockRunDiffs = mockRunDiffs.filter((file) => !targets.includes(file.path));
           return {
             ok: true,
             data: {
@@ -688,8 +834,17 @@ export function createMockTransport(): Transport {
           const wantAsk = userMessage.trim().startsWith('/ask');
           const wantVerifyPass = userMessage.trim().startsWith('/verify-pass');
           const wantVerifyFail = userMessage.trim().startsWith('/verify-fail');
+          const wantChange = userMessage.trim().startsWith('/change');
+          const wantConflict = userMessage.trim().startsWith('/conflict');
 
-          if (wantAsk) {
+          // 每轮开始重置演示差异：上一轮回滚/审阅的结果不应污染新的一轮
+          mockRunDiffs = structuredClone(wantChange ? CHANGE_RUN_DIFF : DEFAULT_RUN_DIFF);
+
+          if (wantConflict) {
+            pumpConflict(streamId);
+          } else if (wantChange) {
+            pumpChange(streamId);
+          } else if (wantAsk) {
             const decision = makeAskDecision();
             pendingAsk = decision;
             pumpAskUser(streamId, decision);
