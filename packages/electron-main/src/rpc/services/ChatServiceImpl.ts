@@ -57,9 +57,14 @@ export interface ChatServiceOptions {
   onAskUser?: UserInputCallback;
 }
 
-/** 内核终局证据 → 契约字段（缺省不写键，保持终局形状最小） */
-function evidenceOf(result: RunResult): RunEvidence {
+/**
+ * 内核终局证据 → 契约字段（缺省不写键，保持终局形状最小）
+ *
+ * `runId` 一并带出：终端据此读取差异 / 轨迹与回滚，不能只靠前端自造的轮次 id。
+ */
+function evidenceOf(result: RunResult): RunEvidence & { runId: string } {
   return {
+    runId: result.runId,
     ...(result.verification ? { verification: result.verification } : {}),
     ...(result.filesChanged ? { filesChanged: true } : {}),
     ...(result.changeSet ? { changeSet: result.changeSet } : {}),

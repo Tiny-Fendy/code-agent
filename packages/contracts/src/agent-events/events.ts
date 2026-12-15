@@ -23,5 +23,8 @@ export type {
  *
  * 与 `SendResult` 分开是因为证据由会话内核采集（验证命令、文件改动），
  * 不是引擎的退出语义；终端一次拿到「结果 + 本轮证据」。
+ *
+ * `runId` 是宿主侧本轮 id（`RunRecord.runId`）：差异、轨迹与回滚都按它索引，
+ * 前端不得自造 id 替代。
  */
-export type ChatSendResult = SendResult & RunEvidence;
+export type ChatSendResult = SendResult & RunEvidence & { runId: string };

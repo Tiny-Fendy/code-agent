@@ -248,7 +248,10 @@ describe('全链路 e2e：send', () => {
     const end = await endOf(stream);
     recorder.off();
 
-    expect(end).toEqual({ status: 'completed', result: { status: 'completed', steps: 1 } });
+    expect(end).toMatchObject({
+      status: 'completed',
+      result: { status: 'completed', steps: 1, runId: expect.any(String) },
+    });
     const streamId = streamIdOf(recorder.frames);
     expect(majorSequenceOf(recorder.frames, streamId)).toEqual([
       'text_delta',
@@ -295,7 +298,10 @@ describe('全链路 e2e：confirm', () => {
       'message_complete',
     ]);
     expect(textOf(recorder.frames, streamId)).toBe('命令已执行');
-    expect(end).toEqual({ status: 'completed', result: { status: 'completed', steps: 2 } });
+    expect(end).toMatchObject({
+      status: 'completed',
+      result: { status: 'completed', steps: 2, runId: expect.any(String) },
+    });
   });
 });
 
@@ -349,7 +355,10 @@ describe('全链路 e2e：错误九分类', () => {
       'message_complete',
     ]);
     expect(textOf(recorder.frames, streamId)).toBe('重试后的回答');
-    expect(end).toEqual({ status: 'completed', result: { status: 'completed', steps: 1 } });
+    expect(end).toMatchObject({
+      status: 'completed',
+      result: { status: 'completed', steps: 1, runId: expect.any(String) },
+    });
   });
 
   it('auth 失败不自动重试，llmFailed 明细贯通到流终局', async () => {
@@ -363,7 +372,7 @@ describe('全链路 e2e：错误九分类', () => {
     recorder.off();
 
     expect(sequenceOf(recorder.frames, streamIdOf(recorder.frames))).not.toContain('llm_retry');
-    expect(end).toEqual({
+    expect(end).toMatchObject({
       status: 'completed',
       result: {
         status: 'llmFailed',
@@ -372,6 +381,7 @@ describe('全链路 e2e：错误九分类', () => {
         retryable: false,
         attempts: 1,
         hint: '请检查 API Key',
+        runId: expect.any(String),
       },
     });
   });
@@ -648,13 +658,17 @@ describe('全链路 e2e：变更审阅与回滚', () => {
     expect(record.changeSet).toEqual(expected);
     expect(end.result.changeSet).toEqual(expected);
 
-    const diff = await client.chat.getRunDiff(session.sessionId, record.runId);
+    // 终局必须带回宿主 runId：前端拿不到它就无法按 Run 读取差异 / 回滚
+    const runId = end.result.runId;
+    expect(runId).toBe(record.runId);
+
+    const diff = await client.chat.getRunDiff(session.sessionId, runId);
     expect(diff.files).toHaveLength(1);
     expect(diff.files[0]).toMatchObject({ path: 'src/a.ts', status: 'modified' });
     expect(diff.files[0]?.diff).toContain('- old');
     expect(diff.files[0]?.diff).toContain('+ new');
 
-    const rollback = await client.chat.rollbackRun(session.sessionId, record.runId, ['src/a.ts']);
+    const rollback = await client.chat.rollbackRun(session.sessionId, runId, ['src/a.ts']);
     expect(rollback.files).toEqual([{ path: 'src/a.ts', status: 'restored' }]);
     await expect(fs.readFile(path.join(workspace, 'src', 'a.ts'), 'utf8')).resolves.toBe('old\n');
 
@@ -700,11 +714,14 @@ describe('全链路 e2e：运行轨迹', () => {
     const end = await endOf(stream);
     recorder.off();
     expect(end.status).toBe('completed');
+    if (end.status !== 'completed') return;
 
     const session = await client.chat.getSession();
     const record = (await store.load(session.sessionId)).runs[0]!;
+    // 轨迹按终局带回的宿主 runId 读取（与前端同一条路径）
+    expect(end.result.runId).toBe(record.runId);
     await writer.flush();
-    const trace = await client.chat.getRunTrace(session.sessionId, record.runId);
+    const trace = await client.chat.getRunTrace(session.sessionId, end.result.runId);
 
     expect(trace.status).toBe('complete');
     const types = trace.entries.map((entry) => entry.type);

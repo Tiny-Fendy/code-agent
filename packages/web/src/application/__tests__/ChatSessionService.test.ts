@@ -178,7 +178,7 @@ describe('ChatSessionService', () => {
   it('正常终局收口后回到 idle 且无错误', () => {
     const { service, streams } = createHarness();
     service.send('你好');
-    streams[0].finish({ status: 'completed', result: { status: 'completed', steps: 1 } });
+    streams[0].finish({ status: 'completed', result: { status: 'completed', steps: 1, runId: 'host-1' } });
 
     const snap = service.getSnapshot();
     expect(snap.status).toBe('idle');
@@ -397,7 +397,7 @@ describe('ChatSessionService', () => {
       step: 1,
       attempt: 1,
     });
-    streams[0].finish({ status: 'completed', result: { status: 'completed', steps: 1 } });
+    streams[0].finish({ status: 'completed', result: { status: 'completed', steps: 1, runId: 'host-1' } });
 
     const snap = service.getSnapshot();
     expect(snap.status).toBe('streaming');
@@ -409,7 +409,7 @@ describe('ChatSessionService', () => {
   it('retry 重发最后一轮用户输入', () => {
     const { service, streams, send } = createHarness();
     service.send('第一问');
-    streams[0].finish({ status: 'completed', result: { status: 'llmFailed', message: '失败' } });
+    streams[0].finish({ status: 'completed', result: { status: 'llmFailed', message: '失败', runId: 'host-1' } });
 
     service.retry();
 

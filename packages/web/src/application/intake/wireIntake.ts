@@ -59,6 +59,8 @@ function toChangeSetEvidence(
 export function toRunOutcome(result: ChatSendResult): RunOutcome {
   const changeSet = toChangeSetEvidence(result.changeSet);
   const evidence = {
+    // 宿主 runId 必须贯通：差异 / 轨迹 / 回滚都按它索引
+    hostRunId: result.runId,
     ...(result.verification
       ? { verification: toVerificationEvidence(result.verification) }
       : {}),

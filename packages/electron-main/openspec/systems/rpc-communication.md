@@ -101,10 +101,12 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 
 `chat.send` 使用机制 7.6 节的"结果类型表达业务终局"位置：
 
-- 终局结果 `ChatSendResult = SendResult & RunEvidence` 自身穷尽业务结局：
-  `SendResult = completed | llmFailed | maxSteps | aborted`，`RunEvidence` 携带本轮 `verification`（命令 + 退出码）
-  与 `filesChanged`，供 UI 标注「已验证 / 验证未通过 / 未验证」；Agent.run 四个退出点各 return 对应结果，
+- 终局结果 `ChatSendResult = SendResult & RunEvidence & { runId }` 自身穷尽业务结局：
+  `SendResult = completed | llmFailed | maxSteps | aborted`，`RunEvidence` 携带本轮 `verification`（命令 + 退出码）、
+  `filesChanged` 与 `changeSet`，供 UI 标注「已验证 / 验证未通过 / 未验证」并提供变更入口；Agent.run 四个退出点各 return 对应结果，
   LLM 上游失败这类业务失败随 end{completed} 的 result 送达
+- `runId` 是宿主侧本轮 id（`RunRecord.runId`）：`chat.getRunDiff / rollbackRun / getRunTrace` 都按它索引，
+  渲染层不得用自造的轮次 id 替代（前端 `beginRun` 的 id 只用于事件路由）
 - AgentEvent 事件流不再含 error / done 结束事件（结束语义只有一处）
 - 消费端收口只有一处：`onEnd` 先按协议三态分支，completed 内再按 `ChatSendResult` 分业务终局
 

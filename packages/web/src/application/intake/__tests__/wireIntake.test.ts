@@ -133,10 +133,23 @@ describe('endTurnFromWire', () => {
     const runId = startRun(conv);
     endTurnFromWire(conv, runId, {
       status: 'completed',
-      result: { status: 'completed', steps: 1 },
+      result: { status: 'completed', steps: 1, runId: 'host-1' },
     });
     expect(conv.status).toBe('idle');
     expect(conv.getSnapshot().messages[1].error).toBeUndefined();
+  });
+
+  it('终局带回宿主 runId：消息记录宿主 id 而非前端轮次 id', () => {
+    const conv = new Conversation();
+    const runId = startRun(conv);
+    endTurnFromWire(conv, runId, {
+      status: 'completed',
+      result: { status: 'completed', steps: 1, runId: 'host-run-9' },
+    });
+
+    const msg = conv.getSnapshot().messages[1];
+    expect(msg.runId).toBe('host-run-9');
+    expect(msg.runId).not.toBe(runId);
   });
 
   it('业务失败映射为对应错误', () => {
@@ -144,7 +157,7 @@ describe('endTurnFromWire', () => {
     const runId = startRun(conv);
     endTurnFromWire(conv, runId, {
       status: 'completed',
-      result: { status: 'llmFailed', message: '上游失败' },
+      result: { status: 'llmFailed', message: '上游失败', runId: 'host-1' },
     });
     expect(conv.getSnapshot().messages[1].error).toEqual({
       kind: 'llmFailed',
@@ -160,6 +173,7 @@ describe('endTurnFromWire', () => {
       result: {
         status: 'completed',
         steps: 1,
+        runId: 'host-1',
         verification: {
           status: 'passed',
           command: 'pnpm test',
@@ -185,7 +199,7 @@ describe('endTurnFromWire', () => {
     const runId = startRun(conv);
     endTurnFromWire(conv, runId, {
       status: 'completed',
-      result: { status: 'completed', steps: 1, filesChanged: true },
+      result: { status: 'completed', steps: 1, runId: 'host-1', filesChanged: true },
     });
 
     const msg = conv.getSnapshot().messages[1];
@@ -201,12 +215,13 @@ describe('endTurnFromWire', () => {
       result: {
         status: 'completed',
         steps: 1,
+        runId: 'host-run-7',
         changeSet: { snapshotId: 'snap-1', files: ['a.ts', 'b.ts'] },
       },
     });
 
     const msg = conv.getSnapshot().messages[1];
-    expect(msg.runId).toBe(runId);
+    expect(msg.runId).toBe('host-run-7');
     expect(msg.changeSet).toEqual({ snapshotId: 'snap-1', files: ['a.ts', 'b.ts'] });
   });
 
@@ -215,7 +230,12 @@ describe('endTurnFromWire', () => {
     const runId = startRun(conv);
     endTurnFromWire(conv, runId, {
       status: 'completed',
-      result: { status: 'completed', steps: 1, changeSet: { snapshotId: 'snap-1', files: [] } },
+      result: {
+        status: 'completed',
+        steps: 1,
+        runId: 'host-1',
+        changeSet: { snapshotId: 'snap-1', files: [] },
+      },
     });
 
     expect(conv.getSnapshot().messages[1].changeSet).toBeUndefined();

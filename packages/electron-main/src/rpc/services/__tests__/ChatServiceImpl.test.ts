@@ -94,7 +94,7 @@ describe('ChatServiceImpl.send', () => {
     });
     await expect(stream.gen!.next()).resolves.toEqual({
       done: true,
-      value: { status: 'completed', steps: 1 },
+      value: { status: 'completed', steps: 1, runId: 't-1' },
     });
   });
 
@@ -119,6 +119,7 @@ describe('ChatServiceImpl.send', () => {
       value: {
         status: 'completed',
         steps: 1,
+        runId: 't-1',
         verification: {
           status: 'passed',
           command: 'pnpm test',
@@ -137,7 +138,7 @@ describe('ChatServiceImpl.send', () => {
     const failedStream = failed.service.send('x') as unknown as FakeStream;
     await expect(failedStream.gen!.next()).resolves.toEqual({
       done: true,
-      value: { status: 'llmFailed', message: '引擎异常' },
+      value: { status: 'llmFailed', message: '引擎异常', runId: 't-1' },
     });
 
     const interrupted = createService(() => async function* () {
@@ -146,7 +147,7 @@ describe('ChatServiceImpl.send', () => {
     const interruptedStream = interrupted.service.send('x') as unknown as FakeStream;
     await expect(interruptedStream.gen!.next()).resolves.toEqual({
       done: true,
-      value: { status: 'aborted' },
+      value: { status: 'aborted', runId: 't-1' },
     });
   });
 

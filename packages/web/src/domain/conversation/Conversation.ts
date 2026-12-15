@@ -316,7 +316,8 @@ export class Conversation {
     if (msg) {
       msg.close();
       msg.setError(toRunError(outcome));
-      msg.setRunEvidence(outcome, runId);
+      // 优先记录宿主 runId：前端的轮次 id 只在本地有效，主进程按宿主 id 索引
+      msg.setRunEvidence(outcome, outcome.hostRunId ?? runId);
       this.touch(msg);
     }
     run.finish(outcome);

@@ -212,6 +212,8 @@ export function createMockTransport(): Transport {
   // 历史会话假数据：验证列表、只读流水与新建会话交互
   let activeSessionId = 'mock-session-1';
   let sessionSeq = 1;
+  /** 宿主侧 Run id：每轮自增，终局带回（对齐真实链路，前端按它读差异 / 轨迹） */
+  let runSeq = 0;
   const mockSessions: SessionSummary[] = [
     {
       sessionId: 'mock-session-1',
@@ -272,7 +274,7 @@ export function createMockTransport(): Transport {
   };
 
   /** 泵送工具确认流 */
-  const pumpToolConfirm = (streamId: string, decision: ConfirmDecision) => {
+  const pumpToolConfirm = (streamId: string, decision: ConfirmDecision, runId: string) => {
     void (async () => {
       const push = (event: AgentEvent) => {
         if (aborted.get(streamId)) return;
@@ -336,13 +338,13 @@ export function createMockTransport(): Transport {
       emit({
         streamId,
         kind: 'end',
-        value: { status: 'completed', result: { status: 'completed', steps: 1 } },
+        value: { status: 'completed', result: { status: 'completed', steps: 1, runId } },
       });
     })();
   };
 
   /** 泵送 ask_user 流：问题随 tool_call_start 送达，挂起等待 answerUserInput */
-  const pumpAskUser = (streamId: string, decision: AskDecision) => {
+  const pumpAskUser = (streamId: string, decision: AskDecision, runId: string) => {
     void (async () => {
       const push = (event: AgentEvent) => {
         if (aborted.get(streamId)) return;
@@ -393,13 +395,13 @@ export function createMockTransport(): Transport {
       emit({
         streamId,
         kind: 'end',
-        value: { status: 'completed', result: { status: 'completed', steps: 1 } },
+        value: { status: 'completed', result: { status: 'completed', steps: 1, runId } },
       });
     })();
   };
 
   /** 泵送验证剧本：执行 run_command 后以 verification 证据收口（模拟真实终局） */
-  const pumpVerification = (streamId: string, pass: boolean) => {
+  const pumpVerification = (streamId: string, pass: boolean, runId: string) => {
     void (async () => {
       const push = (event: AgentEvent) => {
         if (aborted.get(streamId)) return;
@@ -449,6 +451,7 @@ export function createMockTransport(): Transport {
           result: {
             status: 'completed',
             steps: 1,
+            runId,
             verification: {
               status: pass ? 'passed' : 'failed',
               command,
@@ -465,7 +468,7 @@ export function createMockTransport(): Transport {
   };
 
   /** 泵送变更剧本：写入成功并带 changeSet，用于演示「查看变更 → 回滚」 */
-  const pumpChange = (streamId: string) => {
+  const pumpChange = (streamId: string, runId: string) => {
     void (async () => {
       const push = (event: AgentEvent) => {
         if (aborted.get(streamId)) return;
@@ -507,6 +510,7 @@ export function createMockTransport(): Transport {
           result: {
             status: 'completed',
             steps: 1,
+            runId,
             filesChanged: true,
             changeSet: {
               snapshotId: 'mock-snapshot',
@@ -519,7 +523,7 @@ export function createMockTransport(): Transport {
   };
 
   /** 泵送冲突剧本：读后被外部改过，写前校验中止并给出差异，本轮不产生变更集 */
-  const pumpConflict = (streamId: string) => {
+  const pumpConflict = (streamId: string, runId: string) => {
     void (async () => {
       const push = (event: AgentEvent) => {
         if (aborted.get(streamId)) return;
@@ -574,7 +578,7 @@ export function createMockTransport(): Transport {
       emit({
         streamId,
         kind: 'end',
-        value: { status: 'completed', result: { status: 'completed', steps: 1, filesChanged: false } },
+        value: { status: 'completed', result: { status: 'completed', steps: 1, runId, filesChanged: false } },
       });
     })();
   };
@@ -827,6 +831,7 @@ export function createMockTransport(): Transport {
         if (service === 'chat' && method === 'send') {
           const userMessage = String(args[0]);
           const streamId = crypto.randomUUID();
+          const runId = `mock-run-${++runSeq}`;
           aborted.set(streamId, false);
 
           const wantFail = userMessage.trim().startsWith('/fail');
@@ -841,19 +846,19 @@ export function createMockTransport(): Transport {
           mockRunDiffs = structuredClone(wantChange ? CHANGE_RUN_DIFF : DEFAULT_RUN_DIFF);
 
           if (wantConflict) {
-            pumpConflict(streamId);
+            pumpConflict(streamId, runId);
           } else if (wantChange) {
-            pumpChange(streamId);
+            pumpChange(streamId, runId);
           } else if (wantAsk) {
             const decision = makeAskDecision();
             pendingAsk = decision;
-            pumpAskUser(streamId, decision);
+            pumpAskUser(streamId, decision, runId);
           } else if (wantVerifyPass || wantVerifyFail) {
-            pumpVerification(streamId, wantVerifyPass);
+            pumpVerification(streamId, wantVerifyPass, runId);
           } else if (wantTool) {
             const decision = makeConfirmDecision();
             pendingConfirm = decision;
-            pumpToolConfirm(streamId, decision);
+            pumpToolConfirm(streamId, decision, runId);
           } else {
             pumpScript(streamId, buildFakeEvents(userMessage), 120, wantFail
               ? {
@@ -861,9 +866,10 @@ export function createMockTransport(): Transport {
                   result: {
                     status: 'llmFailed',
                     message: 'mock：模拟上游错误（发送 /fail 触发）',
+                    runId,
                   },
                 }
-              : { status: 'completed', result: { status: 'completed', steps: 1 } });
+              : { status: 'completed', result: { status: 'completed', steps: 1, runId } });
           }
 
           return { ok: true, data: { __stream: streamId } };

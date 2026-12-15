@@ -58,6 +58,13 @@ export interface ChangeSetEvidence {
 
 /** 一轮终局附带的本轮证据（与错误正交） */
 export interface RunEvidence {
+  /**
+   * 宿主侧本轮 id（`RunRecord.runId`）
+   *
+   * 前端 `beginRun` 的 id 只用于事件路由，不能作为差异 / 轨迹 / 回滚的索引；
+   * 只有终局带回来的这个 id 才在主进程侧存在。
+   */
+  hostRunId?: string;
   /** 本轮验证记录；未执行验证命令时缺省 */
   verification?: VerificationEvidence;
   /** 本轮是否有文件改动（决定是否提示「未验证」） */
