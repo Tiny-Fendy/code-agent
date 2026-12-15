@@ -423,6 +423,8 @@ export function createMockTransport(): Transport {
               verifiedAt: Date.now(),
             },
             filesChanged: true,
+            // 演示 Run 详情：与 getRunDiff 的 mock 返回保持一致
+            changeSet: { snapshotId: 'mock-snapshot', files: ['src/demo.ts'] },
           },
         },
       });
@@ -587,6 +589,37 @@ export function createMockTransport(): Transport {
             confirmedAt: Date.now(),
           };
           return { ok: true, data: { ...mockVerification } };
+        }
+
+        // ---- chat.getRunDiff ----
+        if (service === 'chat' && method === 'getRunDiff') {
+          return {
+            ok: true,
+            data: {
+              sessionId: String(args[0] ?? ''),
+              runId: String(args[1] ?? ''),
+              files: [
+                {
+                  path: 'src/demo.ts',
+                  status: 'modified',
+                  diff: '  const a = 1\n- const b = 2\n+ const b = 3',
+                },
+              ],
+            },
+          };
+        }
+
+        // ---- chat.rollbackRun ----
+        if (service === 'chat' && method === 'rollbackRun') {
+          const targets = (args[2] as string[] | undefined) ?? ['src/demo.ts'];
+          return {
+            ok: true,
+            data: {
+              sessionId: String(args[0] ?? ''),
+              runId: String(args[1] ?? ''),
+              files: targets.map((path) => ({ path, status: 'restored' })),
+            },
+          };
         }
 
         // ---- chat.confirmTool ----

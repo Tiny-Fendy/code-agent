@@ -11,6 +11,7 @@
 
 import type { AgentEvent, ChatSendResult, ToolResult } from '@code-agent/contracts';
 import type {
+  ChangeSetEvidence,
   Conversation,
   LlmFailureDetails,
   ToolOutcome,
@@ -46,13 +47,23 @@ function toVerificationEvidence(
   };
 }
 
+/** 变更集 → 领域投影（空文件列表视为无变更） */
+function toChangeSetEvidence(
+  changeSet: ChatSendResult['changeSet'],
+): ChangeSetEvidence | undefined {
+  if (!changeSet || changeSet.files.length === 0) return undefined;
+  return { snapshotId: changeSet.snapshotId, files: [...changeSet.files] };
+}
+
 /** SendResult → 轮次终局（completed / finished 都算正常完成） */
 export function toRunOutcome(result: ChatSendResult): RunOutcome {
+  const changeSet = toChangeSetEvidence(result.changeSet);
   const evidence = {
     ...(result.verification
       ? { verification: toVerificationEvidence(result.verification) }
       : {}),
     ...(result.filesChanged ? { filesChanged: true } : {}),
+    ...(changeSet ? { changeSet } : {}),
   };
   switch (result.status) {
     case 'llmFailed': {

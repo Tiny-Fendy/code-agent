@@ -6,6 +6,7 @@
  */
 
 import type {
+  ChangeSetEvidence,
   ConversationStatus,
   ToolCallState,
   ToolOutcome,
@@ -47,6 +48,10 @@ export interface MessageSnapshot {
   verification?: VerificationEvidence;
   /** 本轮是否有文件改动（与终局一同挂载） */
   filesChanged?: boolean;
+  /** 所属轮次 id（Run 详情入口） */
+  runId?: string;
+  /** 本轮变更集（决定是否显示「查看变更」入口） */
+  changeSet?: ChangeSetEvidence;
 }
 
 export interface ConversationSnapshot {

@@ -193,6 +193,34 @@ describe('endTurnFromWire', () => {
     expect(msg.filesChanged).toBe(true);
   });
 
+  it('变更集投影到助手消息与所属轮次', () => {
+    const conv = new Conversation();
+    const runId = startRun(conv);
+    endTurnFromWire(conv, runId, {
+      status: 'completed',
+      result: {
+        status: 'completed',
+        steps: 1,
+        changeSet: { snapshotId: 'snap-1', files: ['a.ts', 'b.ts'] },
+      },
+    });
+
+    const msg = conv.getSnapshot().messages[1];
+    expect(msg.runId).toBe(runId);
+    expect(msg.changeSet).toEqual({ snapshotId: 'snap-1', files: ['a.ts', 'b.ts'] });
+  });
+
+  it('空变更集视为无变更，不提供详情入口', () => {
+    const conv = new Conversation();
+    const runId = startRun(conv);
+    endTurnFromWire(conv, runId, {
+      status: 'completed',
+      result: { status: 'completed', steps: 1, changeSet: { snapshotId: 'snap-1', files: [] } },
+    });
+
+    expect(conv.getSnapshot().messages[1].changeSet).toBeUndefined();
+  });
+
   it('业务阻断类 RPC 失败标记为不可重试', () => {
     const conv = new Conversation();
     const runId = startRun(conv);

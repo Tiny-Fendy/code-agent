@@ -12,6 +12,7 @@ import { BaseTool } from '../base.js';
 import type { ToolResult, ToolContext } from '../../types.js';
 import { PathGuard, PathGuardError } from '../support/PathGuard.js';
 import { FsService, FILE_CONFIG } from '../support/FsService.js';
+import { FileRevisionTracker } from '../support/FileRevisionTracker.js';
 
 /** 参数 schema：唯一事实来源（发 LLM 的 JSON Schema、run 参数类型、运行时校验共用） */
 const readFileParams = Type.Object({
@@ -39,7 +40,10 @@ export class ReadFileTool extends BaseTool<typeof readFileParams> {
   /** 底层文件操作封装 */
   private fsService: FsService;
 
-  constructor(projectPath: string) {
+  constructor(
+    projectPath: string,
+    private readonly revisions: FileRevisionTracker = new FileRevisionTracker(),
+  ) {
     super();
     this.pathGuard = new PathGuard(projectPath);
     this.fsService = new FsService(projectPath);
@@ -79,6 +83,8 @@ export class ReadFileTool extends BaseTool<typeof readFileParams> {
 
     // 读取文件
     const content = await this.fsService.readFile(absPath, offset, limit);
+    // 登记读取基线：全量读取保留内容（冲突时展示差异），分段读取只记状态
+    await this.revisions.record(absPath, offset || limit ? undefined : content);
     const lines = content.split('\n');
 
     // 添加行号

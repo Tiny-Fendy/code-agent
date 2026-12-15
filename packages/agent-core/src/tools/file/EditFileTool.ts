@@ -15,6 +15,7 @@ import { BaseTool } from '../base.js';
 import type { ToolResult, ToolContext } from '../../types.js';
 import { PathGuard, PathGuardError } from '../support/PathGuard.js';
 import { FsService } from '../support/FsService.js';
+import { FileRevisionTracker, formatConflict } from '../support/FileRevisionTracker.js';
 
 /** 参数 schema：唯一事实来源 */
 const editFileParams = Type.Object({
@@ -45,7 +46,10 @@ export class EditFileTool extends BaseTool<typeof editFileParams> {
   /** 底层文件操作封装 */
   private fsService: FsService;
 
-  constructor(projectPath: string) {
+  constructor(
+    projectPath: string,
+    private readonly revisions: FileRevisionTracker = new FileRevisionTracker(),
+  ) {
     super();
     this.pathGuard = new PathGuard(projectPath);
     this.fsService = new FsService(projectPath);
@@ -70,6 +74,10 @@ export class EditFileTool extends BaseTool<typeof editFileParams> {
     if (!(await this.fsService.fileExists(absPath))) {
       return this.error(`文件不存在: ${filePath}`);
     }
+
+    // 写前冲突检测：读取后文件被外部修改则中止，避免基于旧内容覆盖
+    const conflict = await this.revisions.check(absPath);
+    if (conflict) return this.error(formatConflict(conflict));
 
     // 读取文件内容
     let content: string;
@@ -104,6 +112,9 @@ export class EditFileTool extends BaseTool<typeof editFileParams> {
     } catch (err) {
       return this.error(`写入文件失败: ${(err as Error).message}`);
     }
+
+    // 刷新基线：自身写入之后的 mtime 不能被视为外部修改
+    await this.revisions.record(absPath, newContent);
 
     return this.success(
       `已编辑文件: ${filePath}\n替换了 ${matchCount} 处匹配`,

@@ -45,6 +45,7 @@ import type {
   RunHeader,
   RunRecord,
   RunResult,
+  ChangeSetRecord,
 } from './types.js';
 
 /** 合法状态转移表（closed 为终态） */
@@ -278,8 +279,10 @@ export class Session implements SessionLike {
 
     this.recording = true;
 
+    // 快照只在写工具执行前采集；端口缺失或失败都不阻断本轮
+    const snapshotId = await this.beginSnapshot(run);
     // 终局证据只在本轮采集：验证命令命中 scope 才算数，文件改动按 mutating 工具成功判定
-    const evidence = this.createRunEvidenceTracker();
+    const evidence = this.createRunEvidenceTracker(snapshotId);
     let finalized = false;
     try {
       // 中断发生在生成器开始迭代之前：直接以 aborted 收口，不启动 Agent
@@ -293,7 +296,8 @@ export class Session implements SessionLike {
         const gen = this.agent.run(run.input);
         let step = await gen.next();
         while (!step.done) {
-          evidence.observe(step.value);
+          // await 保证写前快照在工具真正执行（下一次 gen.next）之前完成
+          await evidence.observe(step.value);
           yield { ...step.value, sessionId: this.meta.id, runId: run.runId };
           step = await gen.next();
         }
@@ -343,6 +347,7 @@ export class Session implements SessionLike {
         outcome,
         messages,
         ...(evidence?.verification ? { verification: evidence.verification } : {}),
+        ...(evidence?.changeSet ? { changeSet: evidence.changeSet } : {}),
       };
       try {
         await this.ports.store.finalizeRun(this.meta.id, record);
@@ -372,29 +377,71 @@ export class Session implements SessionLike {
    * 记为 `failed` 且 `exitCode: null`，中断按 `not_executed` 收口。
    * 文件改动：`write_file` / `edit_file` 成功执行即视为改动了工作区。
    */
-  private createRunEvidenceTracker(): {
-    observe(event: AgentEvent): void;
+  /**
+   * 终局证据采集器
+   *
+   * 验证判定（6.4 spec）：只有「`run_command` 的实参命令规范化后与
+   * `scope.verificationCommand` 完全相等」的执行才算验证，命中多次时取最后一次。
+   * 退出码从工具结果文本的 `退出码: N` 行读取；解析不到（超时 / 信号 / 中断）
+   * 记为 `failed` 且 `exitCode: null`，中断按 `not_executed` 收口。
+   * 变更集（第七期）：写工具开始时先经 `SnapshotPort` 备份，成功写入后计入
+   * `changeSet.files`；`observe` 为异步，保证备份发生在工具真正执行之前。
+   */
+  private createRunEvidenceTracker(snapshotId?: string): {
+    observe(event: AgentEvent): Promise<void>;
     snapshot(): RunEvidence;
   } {
     const expected = normalizeCommand(this.meta.scope.verificationCommand ?? '');
     const commands = new Map<string, string>();
+    /** 写工具目标文件：toolCallId → 相对路径（结果成功才计入变更集） */
+    const pendingWrites = new Map<string, string>();
+    /** 备份失败的工具调用：文件仍可写，但不计入变更集（否则回滚会误删） */
+    const uncaptured = new Set<string>();
+    const changedFiles: string[] = [];
+    const seenFiles = new Set<string>();
     let verification: VerificationRecord | undefined;
     let filesChanged = false;
 
     return {
-      observe: (event) => {
+      observe: async (event) => {
+        if (event.type === 'tool_call_start' && MUTATING_TOOLS.has(event.data.toolName)) {
+          const filePath = event.data.arguments?.file_path;
+          if (typeof filePath !== 'string' || !filePath) return;
+          pendingWrites.set(event.data.toolCallId, filePath);
+          if (!snapshotId || !this.ports.snapshot) return;
+          try {
+            await this.ports.snapshot.capture(this.meta.id, snapshotId, filePath);
+          } catch (err) {
+            uncaptured.add(event.data.toolCallId);
+            this.ports.logger.warn('写前快照失败，回滚可能缺失该文件', {
+              sessionId: this.meta.id,
+              path: filePath,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return;
+        }
+
         if (event.type === 'tool_call_start' && event.data.toolName === RUN_COMMAND_TOOL) {
           if (expected) commands.set(event.data.toolCallId, String(event.data.arguments.command ?? ''));
           return;
         }
-        if (
-          event.type === 'tool_call_result' &&
-          MUTATING_TOOLS.has(event.data.toolName) &&
-          event.data.result.success
-        ) {
+
+        if (event.type === 'tool_call_result' && MUTATING_TOOLS.has(event.data.toolName)) {
+          if (!event.data.result.success) return;
           filesChanged = true;
+          const filePath = pendingWrites.get(event.data.toolCallId);
+          if (
+            filePath &&
+            !uncaptured.has(event.data.toolCallId) &&
+            !seenFiles.has(filePath)
+          ) {
+            seenFiles.add(filePath);
+            changedFiles.push(filePath);
+          }
           return;
         }
+
         if (event.type !== 'tool_call_result' || event.data.toolName !== RUN_COMMAND_TOOL) return;
 
         const command = commands.get(event.data.toolCallId);
@@ -404,8 +451,27 @@ export class Session implements SessionLike {
       snapshot: () => ({
         ...(verification ? { verification } : {}),
         ...(filesChanged ? { filesChanged: true } : {}),
+        ...(snapshotId && changedFiles.length
+          ? { changeSet: { snapshotId, files: [...changedFiles] } }
+          : {}),
       }),
     };
+  }
+
+  /** 为本轮初始化快照容器；端口缺失或失败返回 undefined，不阻断本轮 */
+  private async beginSnapshot(run: ActiveRun): Promise<string | undefined> {
+    const snapshot = this.ports.snapshot;
+    if (!snapshot) return undefined;
+    try {
+      return await snapshot.begin(this.meta.id, run.runId);
+    } catch (err) {
+      this.ports.logger.warn('快照初始化失败，本轮不记录变更集', {
+        sessionId: this.meta.id,
+        runId: run.runId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return undefined;
+    }
   }
 
   /** 高危工具确认：进入 awaiting_confirm，缺失或异常一律拒绝（fail closed） */

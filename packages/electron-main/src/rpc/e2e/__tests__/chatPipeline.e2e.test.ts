@@ -31,6 +31,13 @@ import type {
 } from '@code-agent/rpc/protocol';
 import { ChatServiceImpl } from '../../services/ChatServiceImpl';
 import { SessionHost } from '../../services/SessionHost';
+import { StoragePaths } from '../../../store/StoragePaths';
+import { WorkspaceSnapshot } from '../../../store/snapshot';
+import { WorkspaceRunDiff } from '../../../store/runDiff';
+import { WorkspaceRollback } from '../../../store/rollback';
+import type { SnapshotPort } from '@code-agent/agent-core';
+import type { RunDiffReader } from '../../../store/runDiff';
+import type { RunRollbackReader } from '../../../store/rollback';
 
 /** 静默日志：测试只关心事件与终局 */
 class SilentLogger implements Logger {
@@ -82,7 +89,14 @@ interface Harness {
 
 async function createHarness(
   script: MockTurn[],
-  options?: { delay?: number; chunkSize?: number; init?: boolean },
+  options?: {
+    delay?: number;
+    chunkSize?: number;
+    init?: boolean;
+    snapshot?: (workspace: string) => SnapshotPort;
+    runDiff?: (workspace: string) => RunDiffReader;
+    rollback?: (workspace: string) => RunRollbackReader;
+  },
 ): Promise<Harness> {
   setMockProvider(new MockProvider(script, options));
 
@@ -92,6 +106,9 @@ async function createHarness(
     project: { projectPath: workspace },
     logger: new SilentLogger(),
     store,
+    ...(options?.snapshot ? { snapshot: options.snapshot } : {}),
+    ...(options?.runDiff ? { runDiff: options.runDiff } : {}),
+    ...(options?.rollback ? { rollback: options.rollback } : {}),
   });
   const chat = new ChatServiceImpl(host);
   const router = new RpcRouter<MainServices>({ serviceKeys: ['chat'] });
@@ -573,5 +590,68 @@ describe('全链路 e2e：验证与文件改动证据', () => {
     if (end.status !== 'completed') return;
     expect(end.result.filesChanged).toBe(true);
     expect(end.result.verification).toBeUndefined();
+  });
+});
+
+describe('全链路 e2e：变更审阅与回滚', () => {
+  it('写入 → changeSet → getRunDiff → rollback 还原', async () => {
+    const root = await fs.mkdtemp(path.join(tmpdir(), 'code-agent-snap-'));
+    const paths = new StoragePaths(root);
+    const logger = new SilentLogger();
+    await fs.mkdir(path.join(workspace, 'src'), { recursive: true });
+    await fs.writeFile(path.join(workspace, 'src', 'a.ts'), 'old\n', 'utf8');
+
+    const { client, transport, store } = await createHarness(
+      [
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [
+            {
+              id: 'call-write',
+              name: 'write_file',
+              arguments: { file_path: 'src/a.ts', content: 'new\n' },
+            },
+          ],
+        },
+        { role: 'assistant', content: '完成' },
+      ],
+      {
+        snapshot: (ws) => new WorkspaceSnapshot({ paths, workspace: ws, logger }),
+        runDiff: (ws) => new WorkspaceRunDiff({ paths, workspace: ws, logger }),
+        rollback: (ws) => new WorkspaceRollback({ paths, workspace: ws, logger }),
+      },
+    );
+    const recorder = observe(transport);
+
+    const stream = client.chat.send('改文件');
+    const frame = await recorder.waitFor(
+      (item) => item.kind === 'next' && (item.value as AgentEvent).type === 'tool_call_confirm',
+    );
+    const { toolCallId } = (frame.value as AgentEvent).data as { toolCallId: string };
+    await client.chat.confirmTool(toolCallId, true);
+    const end = await endOf(stream);
+    recorder.off();
+
+    expect(end.status).toBe('completed');
+    if (end.status !== 'completed') return;
+
+    const session = await client.chat.getSession();
+    const record = (await store.load(session.sessionId)).runs[0]!;
+    const expected = { snapshotId: record.runId, files: ['src/a.ts'] };
+    expect(record.changeSet).toEqual(expected);
+    expect(end.result.changeSet).toEqual(expected);
+
+    const diff = await client.chat.getRunDiff(session.sessionId, record.runId);
+    expect(diff.files).toHaveLength(1);
+    expect(diff.files[0]).toMatchObject({ path: 'src/a.ts', status: 'modified' });
+    expect(diff.files[0]?.diff).toContain('- old');
+    expect(diff.files[0]?.diff).toContain('+ new');
+
+    const rollback = await client.chat.rollbackRun(session.sessionId, record.runId, ['src/a.ts']);
+    expect(rollback.files).toEqual([{ path: 'src/a.ts', status: 'restored' }]);
+    await expect(fs.readFile(path.join(workspace, 'src', 'a.ts'), 'utf8')).resolves.toBe('old\n');
+
+    await fs.rm(root, { recursive: true, force: true });
   });
 });

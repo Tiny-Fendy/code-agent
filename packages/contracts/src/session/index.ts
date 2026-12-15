@@ -5,7 +5,7 @@
  * 由内核定义，这里只提供给终端消费。
  */
 
-import type { SessionId, SessionStatus } from '@code-agent/agent-core';
+import type { RunId, SessionId, SessionStatus } from '@code-agent/agent-core';
 
 export type {
   SessionId,
@@ -56,4 +56,44 @@ export interface SessionTranscript {
   sessionId: SessionId;
   status: SessionStatus;
   messages: TranscriptMessage[];
+}
+
+/** 单文件变更状态（第七期 Run 详情） */
+export type FileDiffStatus = 'added' | 'modified' | 'deleted';
+
+/** 单文件差异（路径相对工作区） */
+export interface FileDiff {
+  path: string;
+  status: FileDiffStatus;
+  /** 统一行级差异；二进制或过大时缺省 */
+  diff?: string;
+  /** 二进制文件，无法以文本展示 */
+  binary?: boolean;
+  /** 内容过大，差异被截断或缺省 */
+  truncated?: boolean;
+}
+
+/** 一轮的变更差异（按 `changeSet.files` 顺序） */
+export interface RunDiff {
+  sessionId: SessionId;
+  runId: RunId;
+  files: FileDiff[];
+}
+
+/** 回滚单文件结果状态 */
+export type RollbackFileStatus = 'restored' | 'deleted' | 'skipped';
+
+/** 回滚单文件结果 */
+export interface RollbackFileResult {
+  path: string;
+  status: RollbackFileStatus;
+  /** 跳过原因（不在变更集 / 路径越界 / 写入失败） */
+  message?: string;
+}
+
+/** 一轮的回滚结果 */
+export interface RollbackResult {
+  sessionId: SessionId;
+  runId: RunId;
+  files: RollbackFileResult[];
 }

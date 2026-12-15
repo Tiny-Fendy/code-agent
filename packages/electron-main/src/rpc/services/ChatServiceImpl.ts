@@ -12,6 +12,8 @@ import type {
   AgentEvent,
   ChatSendResult,
   ChatService,
+  RollbackResult,
+  RunDiff,
   RunEvidence,
   SessionEvent,
   SessionId,
@@ -59,6 +61,7 @@ function evidenceOf(result: RunResult): RunEvidence {
   return {
     ...(result.verification ? { verification: result.verification } : {}),
     ...(result.filesChanged ? { filesChanged: true } : {}),
+    ...(result.changeSet ? { changeSet: result.changeSet } : {}),
   };
 }
 
@@ -165,6 +168,20 @@ export class ChatServiceImpl implements ChatService {
 
   async getTranscript(sessionId: SessionId): Promise<SessionTranscript> {
     return this.sessionHost.getTranscript(sessionId);
+  }
+
+  /** 读取一轮变更差异（只读，基于写前快照与当前工作区） */
+  async getRunDiff(sessionId: SessionId, runId: string): Promise<RunDiff> {
+    return this.sessionHost.getRunDiff(sessionId, runId);
+  }
+
+  /** 回滚一轮变更；`files` 缺省表示全部 */
+  async rollbackRun(
+    sessionId: SessionId,
+    runId: string,
+    files?: string[],
+  ): Promise<RollbackResult> {
+    return this.sessionHost.rollbackRun(sessionId, runId, files);
   }
 
   /** 新建会话：先收口旧会话的待答项，避免回调悬空 */

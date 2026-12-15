@@ -193,6 +193,8 @@ export interface SummaryRecord {
 export interface RunEvidence {
   verification?: VerificationRecord;
   filesChanged?: boolean;
+  /** 本轮变更集（存在快照端口且确有成功写入时记录） */
+  changeSet?: ChangeSetRecord;
 }
 
 /** 一轮的终局结果（`startRun` 事件流的生成器返回值） */

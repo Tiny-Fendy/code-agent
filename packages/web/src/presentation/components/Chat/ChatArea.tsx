@@ -10,6 +10,7 @@ import MessageList from './MessageList';
 import ChatInput from './ChatInput';
 import VerificationPrompt from './VerificationPrompt';
 import ProjectMemoryNotice from './ProjectMemoryNotice';
+import RunDetailDrawer from './RunDetailDrawer';
 
 export default function ChatArea() {
   const hasMessages = useChatStore((s) => s.messages.length > 0);
@@ -29,6 +30,7 @@ export default function ChatArea() {
       <ProjectMemoryNotice />
       <VerificationPrompt />
       <ChatInput />
+      <RunDetailDrawer />
     </div>
   );
 }

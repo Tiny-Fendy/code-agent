@@ -31,6 +31,7 @@ export type {
   IdFactory,
   SessionPorts,
   SessionStore,
+  SnapshotPort,
   ToolConfirmRequest,
 } from './ports.js';
 

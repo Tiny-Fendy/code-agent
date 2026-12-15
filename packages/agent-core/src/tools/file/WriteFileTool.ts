@@ -14,6 +14,7 @@ import { BaseTool } from '../base.js';
 import type { ToolResult, ToolContext } from '../../types.js';
 import { PathGuard, PathGuardError } from '../support/PathGuard.js';
 import { FsService } from '../support/FsService.js';
+import { FileRevisionTracker, formatConflict } from '../support/FileRevisionTracker.js';
 
 /** 参数 schema：唯一事实来源 */
 const writeFileParams = Type.Object({
@@ -39,7 +40,10 @@ export class WriteFileTool extends BaseTool<typeof writeFileParams> {
   /** 底层文件操作封装 */
   private fsService: FsService;
 
-  constructor(projectPath: string) {
+  constructor(
+    projectPath: string,
+    private readonly revisions: FileRevisionTracker = new FileRevisionTracker(),
+  ) {
     super();
     this.pathGuard = new PathGuard(projectPath);
     this.fsService = new FsService(projectPath);
@@ -59,12 +63,19 @@ export class WriteFileTool extends BaseTool<typeof writeFileParams> {
       return this.error((err as PathGuardError).message);
     }
 
+    // 写前冲突检测：读取后文件被外部修改则中止，避免静默覆盖
+    const conflict = await this.revisions.check(absPath);
+    if (conflict) return this.error(formatConflict(conflict));
+
     // 写入文件
     try {
       await this.fsService.writeFile(absPath, content);
     } catch (err) {
       return this.error(`写入文件失败: ${(err as Error).message}`);
     }
+
+    // 刷新基线：自身写入之后的 mtime 不能被视为外部修改
+    await this.revisions.record(absPath, content);
 
     return this.success(`文件已写入: ${filePath}`);
   }

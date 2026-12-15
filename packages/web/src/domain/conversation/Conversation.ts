@@ -316,7 +316,7 @@ export class Conversation {
     if (msg) {
       msg.close();
       msg.setError(toRunError(outcome));
-      msg.setRunEvidence(outcome);
+      msg.setRunEvidence(outcome, runId);
       this.touch(msg);
     }
     run.finish(outcome);

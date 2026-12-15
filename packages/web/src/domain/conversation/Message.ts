@@ -12,7 +12,12 @@ import { TextPart, ToolCallPart } from './parts';
 import type { Part } from './parts';
 import { newMessageId } from './ids';
 import type { MessageSnapshot, PartSnapshot } from './snapshot';
-import type { RunError, RunEvidence, VerificationEvidence } from './outcome';
+import type {
+  ChangeSetEvidence,
+  RunError,
+  RunEvidence,
+  VerificationEvidence,
+} from './outcome';
 
 export type MessageRole = 'user' | 'assistant';
 
@@ -27,6 +32,10 @@ export class Message {
   verification?: VerificationEvidence;
   /** 本轮是否有文件改动（与终局一同挂载） */
   filesChanged?: boolean;
+  /** 所属轮次 id（Run 详情入口） */
+  runId?: string;
+  /** 本轮变更集（决定是否显示「查看变更」入口） */
+  changeSet?: ChangeSetEvidence;
 
   private constructor(role: MessageRole, streaming: boolean, id?: string) {
     this.id = id ?? newMessageId();
@@ -101,10 +110,12 @@ export class Message {
     }
   }
 
-  /** 挂载本轮终局证据（验证记录与文件改动信号） */
-  setRunEvidence(evidence: RunEvidence): void {
+  /** 挂载本轮终局证据（验证记录、文件改动信号与变更集） */
+  setRunEvidence(evidence: RunEvidence, runId?: string): void {
+    if (runId) this.runId = runId;
     if (evidence.verification) this.verification = evidence.verification;
     if (evidence.filesChanged) this.filesChanged = true;
+    if (evidence.changeSet) this.changeSet = evidence.changeSet;
   }
 
   toSnapshot(): MessageSnapshot {
@@ -117,6 +128,8 @@ export class Message {
       ...(this.error ? { error: this.error } : {}),
       ...(this.verification ? { verification: this.verification } : {}),
       ...(this.filesChanged ? { filesChanged: true } : {}),
+      ...(this.runId ? { runId: this.runId } : {}),
+      ...(this.changeSet ? { changeSet: this.changeSet } : {}),
     };
   }
 }

@@ -13,7 +13,14 @@ import type { AgentEvent, ChatSendResult } from '../agent-events/events.js';
 import type { AppConfig, ConfigStatus, TestConnResult } from '../app-config/config.js';
 import type { UserInputResponse } from '../capabilities/index.js';
 import type { FileNode } from '../file/node.js';
-import type { SessionInfo, SessionId, SessionListResult, SessionTranscript } from '../session/index.js';
+import type {
+  RollbackResult,
+  RunDiff,
+  SessionInfo,
+  SessionId,
+  SessionListResult,
+  SessionTranscript,
+} from '../session/index.js';
 import type {
   VerificationConfig,
   VerificationSetup,
@@ -92,6 +99,20 @@ export interface ChatService extends ServiceDef<'chat'> {
    * 空命令或写入失败直接抛错，UI 保持未确认态可重试。
    */
   confirmVerification(command: string, source?: VerificationSource): Promise<VerificationConfig>;
+  /**
+   * 读取一轮的变更差异（只读）
+   *
+   * 基于 `Run.changeSet` 与写前快照计算：快照侧为变更前，工作区当前内容为变更后。
+   * 无变更集（未开快照 / 没有成功写入）时返回空 `files`。
+   */
+  getRunDiff(sessionId: SessionId, runId: string): Promise<RunDiff>;
+  /**
+   * 回滚一轮的变更（写操作）
+   *
+   * `files` 缺省或为空表示全部回滚；只处理 `Run.changeSet.files` 内的路径。
+   * 有写前快照的文件恢复原内容，新建文件删除；不存在的目标按已删除处理。
+   */
+  rollbackRun(sessionId: SessionId, runId: string, files?: string[]): Promise<RollbackResult>;
 }
 
 export interface FileService extends ServiceDef<'file'> {

@@ -48,6 +48,7 @@ export type {
   IdFactory,
   SessionPorts,
   SessionStore,
+  SnapshotPort,
   ToolConfirmRequest,
 } from './session/index.js';
 

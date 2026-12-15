@@ -6,12 +6,13 @@
  */
 
 import { Fragment } from 'react';
-import { Typography } from 'antd';
+import { Button, Typography } from 'antd';
 import type { MessageSnapshot } from '@/domain/conversation';
 import { partKey, renderPart } from './partRenderers';
 import MessageErrorNotice from './MessageErrorNotice';
 import RunVerificationNotice from './RunVerificationNotice';
 import { useChatStream } from '@/presentation/hooks/useChatStream';
+import { useRunDetailStore } from '@/presentation/store/runDetailStore';
 
 const { Text } = Typography;
 
@@ -59,6 +60,19 @@ export default function MessageItem({ message: msg, isLast }: MessageItemProps) 
       )}
 
       {!isUser && <RunVerificationNotice message={msg} />}
+
+      {!isUser && msg.runId && msg.changeSet && (
+        <Button
+          type="link"
+          size="small"
+          style={{ paddingLeft: 0 }}
+          onClick={() => {
+            if (msg.runId) void useRunDetailStore.getState().openRun(msg.runId);
+          }}
+        >
+          查看变更（{msg.changeSet.files.length}）
+        </Button>
+      )}
     </div>
   );
 }

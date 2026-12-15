@@ -16,6 +16,8 @@ import type {
   AppConfig,
   Logger,
   RecoveryFailure,
+  RollbackResult,
+  RunDiff,
   RunId,
   SessionEvent,
   SessionInfo,
@@ -45,6 +47,8 @@ import {
   verificationPort as defaultVerificationPort,
   type VerificationPort,
 } from '../../project/verification';
+import type { RunDiffReader } from '../../store/runDiff';
+import type { RunRollbackReader } from '../../store/rollback';
 import type {
   SessionLike,
   SessionMeta,
@@ -52,6 +56,7 @@ import type {
   ProjectMemory,
   SessionScope,
   SessionStore,
+  SnapshotPort,
   ToolConfirmRequest,
   RunResult,
 } from '@code-agent/agent-core';
@@ -97,6 +102,12 @@ export interface SessionHostDeps {
   readProjectMemory?: ProjectMemoryReader;
   /** 验证路径探测与 `.agent/` 写入：缺省使用真实工作区，测试可注入替身 */
   verification?: VerificationPort;
+  /** 写前快照：按工作区构造（组合根注入磁盘实现），缺省不做快照 */
+  snapshot?: (workspace: string) => SnapshotPort;
+  /** 变更差异读取：按工作区构造；缺省返回空差异 */
+  runDiff?: (workspace: string) => RunDiffReader;
+  /** 变更回滚：按工作区构造；缺省不支持回滚（返回空结果） */
+  rollback?: (workspace: string) => RunRollbackReader;
 }
 
 /** 待决确认：完整键与决议函数 */
@@ -319,6 +330,39 @@ export class SessionHost {
     source?: VerificationSource,
   ): Promise<VerificationConfig> {
     return this.verification.confirm(this.workspace(), command, source);
+  }
+
+  /**
+   * 读取一轮变更差异（只读）
+   *
+   * 以落盘 `Run.changeSet` 为索引：无变更集或未装配差异读取器时返回空列表。
+   */
+  async getRunDiff(sessionId: SessionId, runId: string): Promise<RunDiff> {
+    const loaded = await this.store.load(sessionId);
+    const changeSet = loaded.runs.find((run) => run.runId === runId)?.changeSet;
+    if (!changeSet) return { sessionId, runId, files: [] };
+    const reader = this.deps.runDiff?.(this.workspace());
+    if (!reader) return { sessionId, runId, files: [] };
+    return reader.read({ sessionId, runId, changeSet });
+  }
+
+  /**
+   * 回滚一轮的变更（写操作）
+   *
+   * 只处理 `Run.changeSet.files` 内的路径；`files` 缺省表示全部。
+   * 无变更集或未装配回滚器时返回空结果（不视为错误）。
+   */
+  async rollbackRun(
+    sessionId: SessionId,
+    runId: string,
+    files?: string[],
+  ): Promise<RollbackResult> {
+    const loaded = await this.store.load(sessionId);
+    const changeSet = loaded.runs.find((run) => run.runId === runId)?.changeSet;
+    if (!changeSet) return { sessionId, runId, files: [] };
+    const reader = this.deps.rollback?.(this.workspace());
+    if (!reader) return { sessionId, runId, files: [] };
+    return reader.rollback({ sessionId, runId, changeSet, files });
   }
 
   /** 当前工作区：与建会话时的快照规则一致 */
@@ -545,6 +589,8 @@ export class SessionHost {
       ids: defaultIdFactory,
       // 未绑定回答通道时保持缺省：内核按「不支持用户交互」降级
       ...(this.askUserHandler ? { askUser: this.askUserHandler } : {}),
+      // 快照按工作区构造：端口缺失时内核跳过快照，主流程不受影响
+      ...(this.deps.snapshot ? { snapshot: this.deps.snapshot(workspace) } : {}),
     };
     return { config, scope, ports };
   }

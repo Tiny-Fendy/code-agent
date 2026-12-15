@@ -23,6 +23,7 @@ import { RunCommandTool } from './shell/index.js';
 import { FinishTool } from './finish/index.js';
 import { AskUserTool } from './ask-user/index.js';
 import { WebFetchTool } from './web-fetch/index.js';
+import { FileRevisionTracker } from './support/FileRevisionTracker.js';
 
 /** 工具结果统一截断上限（字符）：超过后进入上下文前只保留一段 */
 const TOOL_RESULT_MAX_CHARS = 100_000;
@@ -31,6 +32,8 @@ export class ToolManager {
   private tools = new Map<string, Tool>();
   /** 模型可见/可执行的白名单；null 表示不限制 */
   private whitelist: Set<string> | null = null;
+  /** 读写工具共享的修订基线：读后外部修改会在写前被拦截 */
+  private readonly revisions = new FileRevisionTracker();
   private readonly logger: Logger;
 
   constructor(projectPath: string, logger: Logger = new NullLogger()) {
@@ -42,10 +45,10 @@ export class ToolManager {
   private createBuiltinTools(projectPath: string): Tool[] {
     return [
       new ListDirTool(projectPath),
-      new ReadFileTool(projectPath),
+      new ReadFileTool(projectPath, this.revisions),
       new SearchByRegexTool(projectPath),
-      new WriteFileTool(projectPath),
-      new EditFileTool(projectPath),
+      new WriteFileTool(projectPath, this.revisions),
+      new EditFileTool(projectPath, this.revisions),
       new RunCommandTool(projectPath),
       new FinishTool(),
       new AskUserTool(),

@@ -29,6 +29,7 @@ export type {
   RunOutcome,
   RunEvidence,
   VerificationEvidence,
+  ChangeSetEvidence,
   LlmFailureDetails,
 } from './outcome';
 export { toRunError } from './outcome';

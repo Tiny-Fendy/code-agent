@@ -17,6 +17,9 @@ import { JsonSessionStore } from '../../store/JsonSessionStore';
 import { ElectronSecretCodec } from '../../store/ElectronSecretCodec';
 import { JsonFileStore } from '../../store/JsonFileStore';
 import { StoragePaths } from '../../store/StoragePaths';
+import { WorkspaceSnapshot, cleanupAllSnapshots } from '../../store/snapshot';
+import { WorkspaceRunDiff } from '../../store/runDiff';
+import { WorkspaceRollback } from '../../store/rollback';
 
 export async function registerServices(
   router: RpcRouter<MainServices>,
@@ -42,11 +45,19 @@ export async function registerServices(
   // ChatServiceImpl 先构造以绑定 ask_user 端口，再 init 固化到会话 ports。
   // 存储使用 userData 下的 JSON 分区；init 会扫描并恢复最近一个未关闭会话。
   const store = new JsonSessionStore({ paths, fileStore });
+  // 启动补清理：异常退出可能留下超出保留窗口的快照目录
+  await cleanupAllSnapshots(paths, logger);
   const sessionHost = new SessionHost({
     config: configService,
     project: workspace,
     logger,
     store,
+    // 快照按工作区构造：写入前备份，落盘位置与保留策略由宿主决定
+    snapshot: (workspacePath) => new WorkspaceSnapshot({ paths, workspace: workspacePath, logger }),
+    // 差异读取按工作区构造：快照侧为变更前，工作区当前为变更后
+    runDiff: (workspacePath) => new WorkspaceRunDiff({ paths, workspace: workspacePath, logger }),
+    // 回滚按工作区构造：以 changeSet 为边界，恢复快照或删除新建文件
+    rollback: (workspacePath) => new WorkspaceRollback({ paths, workspace: workspacePath, logger }),
   });
   const chatService = new ChatServiceImpl(sessionHost);
   await sessionHost.init();

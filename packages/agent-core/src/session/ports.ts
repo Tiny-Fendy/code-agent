@@ -62,6 +62,8 @@ export interface SessionStore {
 /** 内核依赖的全部宿主能力 */
 export interface SessionPorts {
   store: SessionStore;
+  /** 写前快照；缺失时不做快照（内核无法回滚，但主流程不受影响） */
+  snapshot?: SnapshotPort;
   /** 高危工具确认；缺失由内核按拒绝处理（fail closed） */
   confirm: (req: ToolConfirmRequest) => Promise<boolean>;
   /** ask_user 能力；未提供时沿用 Agent 的降级行为 */
@@ -69,4 +71,28 @@ export interface SessionPorts {
   logger: Logger;
   clock: Clock;
   ids: IdFactory;
+}
+
+/**
+ * 写前快照端口（第七期）
+ *
+ * 内核只声明能力，落盘位置与保留策略由宿主决定：
+ * - 写工具执行前，内核把「即将被改动的文件」交给宿主备份；
+ * - 同一 Run 的备份归入同一 `snapshotId`（宿主直接用 runId）；
+ * - 文件尚不存在（新建）也必须登记，回滚时据此删除。
+ */
+export interface SnapshotPort {
+  /**
+   * 为一轮 Run 建立快照容器，返回 `snapshotId`
+   *
+   * 同一 `(sessionId, runId)` 重复调用必须返回同一 id（幂等）。
+   */
+  begin(sessionId: SessionId, runId: RunId): Promise<string>;
+  /**
+   * 在文件被改动前备份当前内容
+   *
+   * 路径为工作区相对路径；同一 `snapshotId + path` 多次调用只保留首份，
+   * 保证回滚点是「本轮开始前」而不是中间态。
+   */
+  capture(sessionId: SessionId, snapshotId: string, relativePath: string): Promise<void>;
 }

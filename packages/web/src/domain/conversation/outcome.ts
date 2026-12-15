@@ -50,12 +50,20 @@ export interface VerificationEvidence {
   exitCode: number | null;
 }
 
+/** 变更集证据（领域投影，只保留路径清单） */
+export interface ChangeSetEvidence {
+  snapshotId: string;
+  files: string[];
+}
+
 /** 一轮终局附带的本轮证据（与错误正交） */
 export interface RunEvidence {
   /** 本轮验证记录；未执行验证命令时缺省 */
   verification?: VerificationEvidence;
   /** 本轮是否有文件改动（决定是否提示「未验证」） */
   filesChanged?: boolean;
+  /** 本轮变更集；无成功写入或缺快照时缺省（决定是否提供「查看变更」入口） */
+  changeSet?: ChangeSetEvidence;
 }
 
 /** 一轮对话的终局 */
