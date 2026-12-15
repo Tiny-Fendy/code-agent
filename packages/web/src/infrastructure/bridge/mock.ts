@@ -13,6 +13,7 @@
  * - 消息以 "/verify-pass" / "/verify-fail" 开头：模拟验证剧本，终局带 verification 证据
  * - 消息以 "/change" 开头：模拟变更剧本，终局带 changeSet，可在「查看变更」里审阅并回滚
  * - 消息以 "/conflict" 开头：模拟写冲突剧本，write_file 失败并附「读取时 vs 当前」行级差异
+ * - 消息以 "/danger" 开头：破坏性命令剧本，确认卡片带 destructive 标记（「不可回滚」提示）
  * - 调用句柄 abort()：end{aborted}，泵送立即停止
  */
 
@@ -332,6 +333,69 @@ export function createMockTransport(): Transport {
           step: 1,
           attempt: 1,
         },
+      });
+
+      if (aborted.get(streamId)) return;
+      emit({
+        streamId,
+        kind: 'end',
+        value: { status: 'completed', result: { status: 'completed', steps: 1, runId } },
+      });
+    })();
+  };
+
+  /** 泵送破坏性命令流：确认卡片应标注「此操作无法通过回滚撤销」 */
+  const pumpDanger = (streamId: string, decision: ConfirmDecision, runId: string) => {
+    void (async () => {
+      const push = (event: AgentEvent) => {
+        if (aborted.get(streamId)) return;
+        emit({ streamId, kind: 'next', value: event });
+      };
+      const command = 'rm -rf dist';
+
+      push({ type: 'text_delta', data: { delta: '我先清理一下旧的构建产物。', step: 1, attempt: 1 } });
+      await delay(200);
+      push({
+        type: 'tool_call_start',
+        data: {
+          toolCallId: 'mock-danger-1',
+          toolName: 'run_command',
+          arguments: { command },
+          destructive: true,
+        },
+      });
+      await delay(200);
+      push({
+        type: 'tool_call_confirm',
+        data: {
+          toolCallId: 'mock-danger-1',
+          toolName: 'run_command',
+          arguments: { command },
+          destructive: true,
+        },
+      });
+
+      const ok = await decision.promise;
+      if (aborted.get(streamId)) return;
+
+      push({
+        type: 'tool_call_result',
+        data: {
+          toolCallId: 'mock-danger-1',
+          toolName: 'run_command',
+          result: ok
+            ? { success: true, content: '已删除 dist\n退出码: 0' }
+            : { success: false, content: '', error: '用户拒绝执行' },
+        },
+      });
+      await delay(200);
+      push({
+        type: 'text_delta',
+        data: { delta: ok ? '\n清理完成。' : '\n好的，命令未执行。', step: 1, attempt: 1 },
+      });
+      push({
+        type: 'message_complete',
+        data: { message: { role: 'assistant', content: '命令流程结束' }, step: 1, attempt: 1 },
       });
 
       if (aborted.get(streamId)) return;
@@ -841,6 +905,7 @@ export function createMockTransport(): Transport {
           const wantVerifyFail = userMessage.trim().startsWith('/verify-fail');
           const wantChange = userMessage.trim().startsWith('/change');
           const wantConflict = userMessage.trim().startsWith('/conflict');
+          const wantDanger = userMessage.trim().startsWith('/danger');
 
           // 每轮开始重置演示差异：上一轮回滚/审阅的结果不应污染新的一轮
           mockRunDiffs = structuredClone(wantChange ? CHANGE_RUN_DIFF : DEFAULT_RUN_DIFF);
@@ -849,6 +914,10 @@ export function createMockTransport(): Transport {
             pumpConflict(streamId, runId);
           } else if (wantChange) {
             pumpChange(streamId, runId);
+          } else if (wantDanger) {
+            const decision = makeConfirmDecision();
+            pendingConfirm = decision;
+            pumpDanger(streamId, decision, runId);
           } else if (wantAsk) {
             const decision = makeAskDecision();
             pendingAsk = decision;

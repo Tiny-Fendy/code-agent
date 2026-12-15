@@ -188,6 +188,7 @@ export class Conversation {
     toolCallId: string,
     toolName: string,
     argumentsText: string,
+    destructive?: boolean,
   ): void {
     const run = this.activeRun(runId);
     if (!run) return;
@@ -196,7 +197,7 @@ export class Conversation {
     if (toolName === ASK_USER_TOOL) {
       target.part.awaitInput(toolName, argumentsText);
     } else {
-      target.part.open(toolName, argumentsText);
+      target.part.open(toolName, argumentsText, destructive);
     }
     this.touch(target.msg);
     this.emit();
@@ -208,11 +209,12 @@ export class Conversation {
     toolCallId: string,
     toolName: string,
     argumentsText: string,
+    destructive?: boolean,
   ): void {
     const run = this.activeRun(runId);
     if (!run) return;
     const target = this.locate(run, toolCallId) ?? this.createToolCall(run, toolCallId, toolName);
-    target.part.awaitConfirm(toolName, argumentsText);
+    target.part.awaitConfirm(toolName, argumentsText, destructive);
     this.touch(target.msg);
     this.emit();
   }

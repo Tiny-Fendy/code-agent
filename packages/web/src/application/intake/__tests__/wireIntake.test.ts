@@ -80,6 +80,28 @@ describe('applyWireEvent', () => {
     expect(toolCallOf(conv, 1).status).toBe('awaitingConfirm');
   });
 
+  it('destructive 标记投影到卡片，「不可回滚」提示可判定', () => {
+    const conv = new Conversation();
+    const runId = startRun(conv);
+    applyWireEvent(conv, runId, {
+      type: 'tool_call_confirm',
+      data: { toolCallId: 'a', toolName: 'run_command', arguments: { command: 'rm -rf dist' }, destructive: true },
+    });
+
+    expect(toolCallOf(conv, 1).destructive).toBe(true);
+  });
+
+  it('普通工具不带 destructive 标记', () => {
+    const conv = new Conversation();
+    const runId = startRun(conv);
+    applyWireEvent(conv, runId, {
+      type: 'tool_call_confirm',
+      data: { toolCallId: 'a', toolName: 'write_file', arguments: {} },
+    });
+
+    expect(toolCallOf(conv, 1).destructive).toBeUndefined();
+  });
+
   it('tool_call_result：按 success 收口；拒绝后的迟到结果不覆盖', () => {
     const conv = new Conversation();
     const runId = startRun(conv);

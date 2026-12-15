@@ -112,6 +112,7 @@ mock 发送口令（纯浏览器调试用）：
 - `/verify-fail ...`：验证失败剧本（终局带 verification failed + 退出码 1，Run 仍为 completed）
 - `/change ...`：变更剧本（write_file 成功，终局带两份文件的 changeSet；「查看变更」可逐文件回滚，回滚后差异收缩）
 - `/conflict ...`：写冲突剧本（read_file 后 write_file 失败，错误正文含「读取时 vs 当前」行级差异，本轮不产生变更集）
+- `/danger ...`：破坏性命令剧本（run_command 确认流带 `destructive` 标记，确认卡片显示「此操作无法通过回滚撤销」）
 
 > 注：web 侧 mock Transport 为自实现（`infrastructure/bridge/mock.ts`），因为确认流需要「挂起 → 外部决议 → 恢复」的时序，
 > 通用 mock 框架的静态脚本无法表达。

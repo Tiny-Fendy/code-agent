@@ -28,6 +28,8 @@ export interface ToolCallSnapshot {
   argumentsText: string;
   status: ToolCallState;
   result?: ToolOutcome;
+  /** 工具声明为破坏性：确认卡片标注「此操作无法通过回滚撤销」 */
+  destructive?: boolean;
 }
 
 export interface ToolCallPartSnapshot {

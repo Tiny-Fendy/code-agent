@@ -47,6 +47,9 @@ LLM 失败：return { status: 'llmFailed', message, kind, retryable, attempts, h
 | message_complete | 一轮 LLM 响应完成（含 step 与 attempt） |
 | context_compact | 上下文压缩应用成功（before/after token） |
 
+`tool_call_confirm / tool_call_start` 的 data 额外带 `destructive?: boolean`：取自工具元数据（`ToolManager.isDestructive`），
+为真时 UI 标注「此操作无法通过回滚撤销」，不新增第二套危险命令判定。
+
 事件流**只含过程数据**。成功 / 失败 / 超出步数 / 中断等结束语义不走事件，一律由 `run()` 的生成器返回值 `SendResult` 承载：`completed`（含 steps）、`finished`（含 summary）、`llmFailed`（含 `message / kind / retryable / attempts / hint`）、`maxSteps`、`aborted`。
 
 ### 3.3 中断机制

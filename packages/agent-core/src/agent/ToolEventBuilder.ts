@@ -13,7 +13,14 @@ import type { AgentEvent, ToolCall, ToolResult } from '../types.js';
  *   yield builder.result(toolResult);
  */
 export class ToolEventBuilder {
-  constructor(private readonly toolCall: ToolCall) {}
+  /**
+   * @param destructive 工具是否为破坏性（由 ToolManager 的元数据判定）：
+   *   一旦为真，确认与开始事件都带上标记，UI 才能提示「不可回滚」
+   */
+  constructor(
+    private readonly toolCall: ToolCall,
+    private readonly destructive = false,
+  ) {}
 
   /** 高危工具确认请求事件 */
   confirm(): AgentEvent {
@@ -23,6 +30,7 @@ export class ToolEventBuilder {
         toolCallId: this.toolCall.id,
         toolName: this.toolCall.name,
         arguments: this.toolCall.arguments,
+        ...(this.destructive ? { destructive: true } : {}),
       },
     };
   }
@@ -35,6 +43,7 @@ export class ToolEventBuilder {
         toolCallId: this.toolCall.id,
         toolName: this.toolCall.name,
         arguments: this.toolCall.arguments,
+        ...(this.destructive ? { destructive: true } : {}),
       },
     };
   }

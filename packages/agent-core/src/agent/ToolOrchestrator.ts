@@ -64,7 +64,7 @@ export class ToolOrchestrator {
     answered: Set<string>,
   ): AsyncGenerator<AgentEvent, SendResult | null, unknown> {
     const { toolManager, contextManager, logger } = this.deps;
-    const eventBuilder = new ToolEventBuilder(toolCall);
+    const eventBuilder = new ToolEventBuilder(toolCall, toolManager.isDestructive(toolCall.name));
 
     // 高危工具：先请求用户确认，拒绝则跳过执行（仍需回灌 tool 消息，协议要求每个 tool_call 都有响应）
     if (toolManager.requiresConfirmation(toolCall.name)) {

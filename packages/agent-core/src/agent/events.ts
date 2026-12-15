@@ -80,8 +80,26 @@ export type AgentEvent =
         attempt: number;
       };
     }
-  | { type: 'tool_call_start'; data: { toolCallId: string; toolName: string; arguments: Record<string, any> } }
-  | { type: 'tool_call_confirm'; data: { toolCallId: string; toolName: string; arguments: Record<string, any> } }
+  | {
+      type: 'tool_call_start';
+      data: {
+        toolCallId: string;
+        toolName: string;
+        arguments: Record<string, any>;
+        /** 工具声明为破坏性（如 run_command）：UI 据此提示「不可回滚」 */
+        destructive?: boolean;
+      };
+    }
+  | {
+      type: 'tool_call_confirm';
+      data: {
+        toolCallId: string;
+        toolName: string;
+        arguments: Record<string, any>;
+        /** 工具声明为破坏性：确认卡片据此标注「此操作无法通过回滚撤销」 */
+        destructive?: boolean;
+      };
+    }
   | { type: 'tool_call_result'; data: { toolCallId: string; toolName: string; result: ToolResult } }
   | { type: 'message_complete'; data: { message: ChatMessage; step: number; attempt: number } }
   | { type: 'context_compact'; data: { before: number; after: number } }

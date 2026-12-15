@@ -171,4 +171,10 @@ export class ToolManager {
     const tool = this.tools.get(toolName);
     return tool !== undefined && this.isToolAllowed(toolName) && tool.requiresConfirmation;
   }
+
+  /** 工具是否为破坏性（无法通过回滚撤销）：未注册的工具按非破坏性处理 */
+  isDestructive(toolName: string): boolean {
+    const tool = this.tools.get(toolName);
+    return tool !== undefined && this.isToolAllowed(toolName) && tool.destructive;
+  }
 }

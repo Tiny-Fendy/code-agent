@@ -57,6 +57,8 @@
 - [x] 7.7 第七期分层测试补齐
 - [x] 7.8 观测线（单独一批）：`TraceEntry` / `trace.jsonl` / `getRunTrace` / 日志轮转
 - [x] 7.9 文档与 mock 剧本（变更 / 回滚 / 冲突）
+- [x] 7.10 终局 runId 贯通：前端按宿主 runId 读取差异 / 轨迹与回滚（§5.1）
+- [x] 7.11 高危命令「不可回滚」提示：工具元数据贯通到确认卡片
 
 ## 4. 实现结果与偏差
 
@@ -128,7 +130,7 @@
 - 助手消息在存在 `changeSet` 时显示「查看变更（N）」入口；`ChatArea` 挂载抽屉。
 - 测试：`runDetailStore` 4 例（打开加载 / 读取失败 / 回滚后刷新 / 回滚失败）；`wireIntake` 新增 2 例
   （变更集投影并带 runId、空变更集不提供入口）。
-- 偏差：运行页签为占位；UI 未做「高风险命令不可回滚」的单独提示，当前统一按「回滚覆盖」提示处理。
+- 偏差：运行页签为占位；UI 未做「高风险命令不可回滚」的单独提示，当前统一按「回滚覆盖」提示处理（7.11 已补）。
 
 ### 7.7（2026-12-15）
 
@@ -184,16 +186,42 @@
   mock 的 `chat.getRunDiff / rollbackRun` 不校验 runId，无法在浏览器里暴露「前端 runId 与宿主 runId
   不是同一个」这一链路事实（见 §5 待办）。
 
+### 7.10（2026-12-15）
+
+- 契约：`ChatSendResult = SendResult & RunEvidence & { runId: string }`——终局必带宿主 Run id。
+- 宿主：`ChatServiceImpl.evidenceOf` 带出 `result.runId`，completed / llmFailed / aborted 三态一致。
+- Web：领域 `RunEvidence` 新增 `hostRunId`，`toRunOutcome` 从终局投影；`Conversation.endRun` 优先用它作为
+  `Message.runId`。前端 `beginRun` 的 id 只留在本地事件路由，不再冒充宿主 id。
+- mock：每轮生成 `mock-run-<n>` 随终局返回（各剧本一致），与真实链路同形。
+- 测试：web 新增「终局带回宿主 runId」1 例，变更集用例改为断言宿主 id；宿主 `ChatServiceImpl` 三态终局断言补 `runId`；
+  L2 e2e 的差异与轨迹改为从终局 `runId` 读取（不再借 store 里的记录），并断言与落盘 `Run.runId` 一致。
+- 结束判定：`pnpm check` 全绿（agent-core 346 / electron-main 238 / web 115），依赖边界 6 条通过。
+
+### 7.11（2026-12-15）
+
+补齐 §3 第 5 条与计划结束判定的「高风险命令标注不可回滚」——7.6 当时只统一按「回滚会覆盖」提示。
+
+- 内核：`ToolManager.isDestructive(name)` 暴露工具元数据（与 `requiresConfirmation` 同口径：未注册或白名单外按 false）；
+  `ToolEventBuilder` 接收 `destructive`，`tool_call_confirm` / `tool_call_start` 的 data 在为真时带 `destructive: true`
+  （缺省不写键，事件形状保持最小）。
+- Web：领域 `ToolCallPart` 持有 `destructive`（一旦为真即粘住，start / confirm 谁先到都能展示），
+  快照透出；`wireIntake` 投影事件标记；确认卡片在「等待确认 / 执行中」显示
+  「此操作无法通过回滚撤销」告警（复述命令副作用不在快照范围）。
+- mock：新增 `/danger`（`rm -rf dist` 确认流，带 `destructive`），可在浏览器里验证提示与拒绝分支。
+- 测试：内核 2 例（destructive 带标记 / 普通工具不带）；web 2 例（投影标记 / 无标记不误报）；mock 无断言（调试数据）。
+- 偏差：只标注「不可回滚」，不阻止执行——命令风险仍由第五期黑名单兜底；变更面板不按文件标注风险，
+  因为命令副作用无法落到具体文件。
+
 ## 5. 遗留待办
 
-### 5.1 前端 runId 与宿主 runId 未打通（2026-12-15 7.9 复核发现）
+### 5.1 前端 runId 与宿主 runId 未打通（2026-12-15 7.9 复核发现，7.10 已修复）
 
-- 现状：`Conversation.beginRun` 生成的 runId 只用于前端事件路由（`applyWireEvent` 的 runId 参数）；
+- 现状（修复前）：`Conversation.beginRun` 生成的 runId 只用于前端事件路由（`applyWireEvent` 的 runId 参数）；
   `chat.getRunDiff / rollbackRun / getRunTrace` 在宿主侧按 `Run.runId`（内核 `RunRecord.runId`）索引。
   终局 `ChatSendResult = SendResult & RunEvidence` 不含 runId，`Message.runId` 记的是前端 id，
   因此桌面端「查看变更 / 回滚 / 运行轨迹」会查到不存在的 Run（表现为空差异、回滚 skipped）。
 - 为什么没被测试发现：mock 通道不校验 runId、L2 e2e 直接拿宿主 `Run.runId` 调用 RPC，
   两侧各自正确，缺一条「终局 → 前端 → 回读」的串联断言。
-- 修法（待确认，建议作为 7.10）：终局证据补 `runId`（`RunEvidence` / `evidenceOf`），
-  前端 `endRun` 记录宿主 runId 供抽屉使用；补一条 web 侧断言与一条 L2 e2e（从终局帧取 runId 再读差异）。
+- 已修（7.10）：终局证据补 `runId`（契约 + `evidenceOf`），前端 `endRun` 记录宿主 runId 供抽屉使用；
+  并补 web 侧断言与 L2 e2e（从终局帧取 runId 再读差异 / 轨迹）。
 

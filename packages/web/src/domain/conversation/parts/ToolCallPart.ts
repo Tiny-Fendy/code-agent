@@ -27,6 +27,7 @@ export interface ToolCallPartInit {
   name: string;
   argumentsText?: string;
   status?: ToolCallState;
+  destructive?: boolean;
 }
 
 export class ToolCallPart extends Part {
@@ -37,6 +38,8 @@ export class ToolCallPart extends Part {
   argumentsText: string;
   status: ToolCallState;
   result?: ToolOutcome;
+  /** 工具声明为破坏性：确认卡片据此标注「此操作无法通过回滚撤销」 */
+  destructive?: boolean;
 
   constructor(init: ToolCallPartInit) {
     super();
@@ -44,6 +47,7 @@ export class ToolCallPart extends Part {
     this.name = init.name;
     this.argumentsText = init.argumentsText ?? '';
     this.status = init.status ?? 'running';
+    if (init.destructive) this.destructive = true;
   }
 
   get isAwaitingConfirm(): boolean {
@@ -63,17 +67,19 @@ export class ToolCallPart extends Part {
    * tool_call_start / tool_call_confirm 携带完整参数对象，视为权威数据：
    * 名称与参数文本整体覆盖，而不是拼接。
    */
-  open(name: string, argumentsText: string): void {
+  open(name: string, argumentsText: string, destructive?: boolean): void {
     this.name = name;
     this.argumentsText = argumentsText;
     this.status = 'running';
+    if (destructive) this.destructive = true;
   }
 
   /** tool_call_confirm：落卡片并挂起等待用户决议 */
-  awaitConfirm(name: string, argumentsText: string): void {
+  awaitConfirm(name: string, argumentsText: string, destructive?: boolean): void {
     this.name = name;
     this.argumentsText = argumentsText;
     this.status = 'awaitingConfirm';
+    if (destructive) this.destructive = true;
   }
 
   /** ask_user 的 tool_call_start：落卡片并挂起等待用户回答 */
@@ -123,6 +129,7 @@ export class ToolCallPart extends Part {
       argumentsText: this.argumentsText,
       status: this.status,
       ...(this.result ? { result: { ...this.result } } : {}),
+      ...(this.destructive ? { destructive: true } : {}),
     };
     const snap: ToolCallPartSnapshot = { kind: 'toolCall', toolCall };
     return snap;

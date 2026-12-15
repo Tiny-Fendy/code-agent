@@ -55,6 +55,15 @@ export default function ToolCallPartView({ toolCall }: ToolCallPartViewProps) {
           </pre>
         )}
 
+        {toolCall.destructive && (toolCall.status === 'awaitingConfirm' || toolCall.status === 'running') && (
+          <Alert
+            type="warning"
+            showIcon
+            message="此操作无法通过回滚撤销"
+            description="命令的副作用（删除、安装、进程变更等）不在快照范围内。"
+          />
+        )}
+
         {toolCall.status === 'awaitingConfirm' && <ToolConfirmActions toolCallId={toolCall.id} />}
 
         {toolCall.status === 'awaitingInput' && <AskUserPanel toolCall={toolCall} />}

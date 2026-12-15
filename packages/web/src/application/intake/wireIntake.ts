@@ -106,6 +106,7 @@ export function applyWireEvent(conv: Conversation, runId: string, event: AgentEv
         event.data.toolCallId,
         event.data.toolName,
         JSON.stringify(event.data.arguments, null, 2),
+        event.data.destructive,
       );
       break;
 
@@ -115,6 +116,7 @@ export function applyWireEvent(conv: Conversation, runId: string, event: AgentEv
         event.data.toolCallId,
         event.data.toolName,
         JSON.stringify(event.data.arguments, null, 2),
+        event.data.destructive,
       );
       break;
 
