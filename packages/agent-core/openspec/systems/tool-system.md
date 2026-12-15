@@ -118,6 +118,7 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 | 工具执行与 abort 竞速，结果标记 `interrupted` | 未自行收口的工具不能挂在长任务上；底层副作用无法回滚，只能在结果中显式标记并由 UI 提示 |
 | run_command 黑名单 + 最小 env + 进程组终止 | 黑名单拦截灾难性命令；env 白名单避免泄露完整进程环境；`detached` 进程组保证孙进程一并终止 |
 | PathGuard 保护 `.git` 与 `.agent` | `.git` 属版本库内部状态，读写皆禁；`.agent` 是工具维护的配置，模型需要读但不能自我改写；按符号链接真实路径判定防绕过 |
+| 读后写前按 mtime/size 冲突检测 | 用户并发修改优先于模型；只对「本会话读过」的文件生效，自身写入后刷新基线，避免把自身改动误判为外部修改；冲突时中止并在错误中附行级差异 |
 | plan 白名单由元数据生成 | `plan` 取 `readOnly` 工具、`build` 取全部；新增工具自动跟随元数据，避免清单漂移。白名单同时作用于 schema 暴露与执行入口 |
 | web_fetch 只做 GET 且每次确认 | 与 Claude Code / opencode 的「只读抓取 + 权限优先」一致；写请求交给 run_command |
 
@@ -148,3 +149,4 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 | 2026-11-08 | 结果截断收口到 `ToolManager.execute()` 出口（100KB，默认保留头部、`run_command` 保留尾部）；`ToolResult.interrupted` 标记中断的执行中结果；ContextManager 入口截断移除 | 006-engine-resilience |
 | 2026-12-04 | M5 决策：工具声明预算 `maxResultSizeChars` + `truncate` 兜底；`ToolResult` 截断元数据；`run_command` 改尾部并试点落盘 `tool-results/`；把"唯一截断点"修正为"内核层唯一安全上限"（第五期实施） | 006-engine-resilience（复盘 M5） |
 | 2026-12-09 | 第五期落地：元数据必填（9 工具全声明）；`ToolManager` 按 `truncate` 截断、`ToolOrchestrator` 按 `abortMode` 收口；`run_command` 黑名单 / env 白名单 / 进程组终止 / 尾部 10K + 落盘；PathGuard 保护 `.agent` 写入；plan/build 白名单生成器与过滤接口；内置工具接入 `context.signal` | [007-tool-metadata-and-safety](../../../electron-main/openspec/changes/007-tool-metadata-and-safety/change.md) |
+| 2026-12-14 | 第七期冲突检测：`FileRevisionTracker` 记录 `read_file` 基线，`write_file` / `edit_file` 写前比对 mtime/size；冲突中止并附行级差异，自身写入后刷新基线 | [009-change-review-and-snapshot](../../../electron-main/openspec/changes/009-change-review-and-snapshot/change.md) |

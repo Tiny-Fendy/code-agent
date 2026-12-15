@@ -72,6 +72,8 @@ Phase 1 已完成：机制抽离为独立包 `@code-agent/rpc`，契约包 `shar
 | `chat.confirmTool` / `chat.answerUserInput` | Unary | 工具确认与 ask_user 回答回传 |
 | `chat.listSessions` / `chat.getTranscript` / `chat.createSession` | Unary | 历史列表、只读流水与新建会话（§5.4） |
 | `chat.getVerificationSetup` / `chat.confirmVerification` | Unary | 验证路径探测与首次确认（只读探测 + 宿主写 `.agent/`，§5.7） |
+| `chat.getRunDiff` | Unary | 读取一轮变更差异（只读；快照为变更前、工作区为变更后，§5.8） |
+| `chat.rollbackRun` | Unary | 回滚一轮变更（写操作；单文件或全部，§5.8） |
 | `chat.getRunTrace` | Unary | 读取单次 Run 的运行轨迹（只读；第七期，§5.6） |
 
 机制支持的全部模式（含未落地的 client-stream / bidi 演进路径）见 rpc 包文档。
@@ -178,6 +180,18 @@ RPC 的取消语义是**立即收口**，内核的收口语义是**必须记账*
   CI 层只认 `run:` 步骤中的测试类命令；标记文件层按 lockfile / 构建清单给出该生态默认测试入口。
 - 渲染侧仅在打开项目后探测，确认条「暂不」只做本次运行内的抑制，不落盘。
 
+### 5.8 变更差异读取（第七期）
+
+- `chat.getRunDiff(sessionId, runId)` 只读：以落盘 `Run.changeSet` 为索引，快照目录内容为「变更前」、
+  工作区当前内容为「变更后」；无变更集时返回空 `files`。
+- 文件状态为 `added / modified / deleted`；二进制标 `binary`，超 1MB 或超 1200 行标 `truncated`。
+- 不修改任何文件；回滚是独立写操作（7.5）。
+
+### 5.9 变更回滚（第七期）
+
+- `chat.rollbackRun(sessionId, runId, files?)`：`files` 缺省或为空表示全部；只处理 `Run.changeSet.files`。
+- 有写前快照的文件恢复原内容，新建文件删除；变更集外路径返回 `skipped`，单文件失败不影响其余。
+- 不校验「当前内容是否仍等于本轮结果」：回滚会覆盖本轮之后的用户手改，UI 必须提示（7.6）。
 
 ---
 
@@ -219,6 +233,9 @@ RPC 的取消语义是**立即收口**，内核的收口语义是**必须记账*
 
 ## 9. 变更记录
 
+- 2026-12：ChatService 增加 `chat.getRunDiff`（§5.8）：以 `Run.changeSet` 为索引，
+  快照为变更前、工作区为变更后，只读返回逐文件差异。记录见
+  [changes/009-change-review-and-snapshot/change.md](../changes/009-change-review-and-snapshot/change.md)。
 - 2026-12：ChatService 增加 `getVerificationSetup` / `confirmVerification`（§5.7）：
   探测只产出建议，确认后由宿主写 `.agent/verification.json`。记录见
   [changes/008-project-memory-and-verification/change.md](../changes/008-project-memory-and-verification/change.md)。

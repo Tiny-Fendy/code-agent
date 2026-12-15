@@ -31,11 +31,16 @@
     ├── runs/<runId>.json                 # 按 Run 独立文件，避免追加日志撕裂
     ├── runs/<runId>.trace.jsonl          # 第七期：运行轨迹（一 Run 一文件，边跑边追加）
     ├── summaries/<summaryId>.json
-    └── snapshots/                        # 只建分区，第七期使用
+    └── snapshots/                        # 第七期：一轮一目录
+        └── <runId>/<相对路径>             # 写前原内容；保留最近 3 个 Run
 ```
 
 所有路径只由 `StoragePaths` 生成。会话 / Run / 摘要 ID 会做片段校验（`[A-Za-z0-9_-]+`），
 拒绝 `..`、路径分隔符等输入，避免拼接出目录之外的路径。
+
+**快照保留策略（第七期）**：按会话保留最近 **3 个 Run** 的 `snapshots/<runId>/`；
+新 Run 开始时清理更早目录，启动时补一次清理（处理异常退出残留）；
+同一文件在一轮内只保留写前首份。清理失败只记日志，不阻塞写入。
 
 ---
 
@@ -205,6 +210,9 @@
 
 ## 10. 变更记录
 
+- 2026-12：第七期开工：`snapshots/<runId>/<相对路径>` 承载写前原内容，按会话保留最近 3 个 Run；
+  新 Run 开始与启动时清理更早目录。设计与任务见
+  [changes/009-change-review-and-snapshot/change.md](../changes/009-change-review-and-snapshot/change.md)。
 - 2026-12：规划第七期观测能力：新增 `runs/<runId>.trace.jsonl`（边跑边追加、`end` 终局标记、
   读取时推导 `crashed`）与 `logs/`（宿主文件日志）；保留策略 trace 50 个 Run、日志 7 天/15MB。
   仅记录设计，不在本期实现。

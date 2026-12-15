@@ -1,0 +1,141 @@
+# 变更记录：第七期（变更审阅：能审）
+
+- 日期 / 期次：2026-12-14 / 第七期（能审）
+- 触发类型：原计划（[v1-delivery-plan §2 第七期](../../../../../docs/planning/v1-delivery-plan.md)）
+- 影响层：代码、`systems/`、mock 剧本
+- 原方案：[v1-delivery-plan §2 第七期](../../../../../docs/planning/v1-delivery-plan.md)、
+  [第六期复审](../008-project-memory-and-verification/change.md)（`SnapshotPort` / 保留策略前置缺口）
+
+## 0. 记录载体说明
+
+沿用 006–008 的单文件承载方式：范围、决策、任务与验收写在本文；实现完成后在 §4 补结果与偏差。
+
+## 1. 范围
+
+### 1.1 本期做
+
+1. **快照**：写工具执行前，由宿主经 `SnapshotPort` 把原内容备份到 `sessions/<id>/snapshots/<runId>/<相对路径>`；
+   `Run.changeSet = { snapshotId, files }` 落盘。
+2. **冲突检测**：写前校验文件 mtime（必要时辅以内容 hash），发现用户并发修改则中止并展示差异，不自动覆盖。
+3. **diff**：逐文件列出本轮变更与文本 diff，提供只读 RPC。
+4. **回滚**：单文件 / 全部回滚，复用快照恢复；不设「接受 / 拒绝」。
+5. **Web 变更面板**：并入「Run 详情」抽屉，Tab「变更」；高风险命令标注「不可回滚」。
+6. **观测线**：`TraceEntry` / `RunTraceSink` / `trace.jsonl` / `chat.getRunTrace` / 日志轮转。
+   **按用户 2026-12-14 决定拆为 7.8 单独一批**，不阻塞 7.1–7.7。
+
+### 1.2 本期不做
+
+- 「标记已阅」与「已阅」状态（Q3 已定）。
+- 「接受 / 拒绝」pending 语义：改动早已落盘，pending 会误导。
+- 跨会话 / 跨工作区的变更合并。
+- 自动修改 `.gitignore`、提交到 Git。
+
+## 2. 设计决策
+
+| 编号 | 决策 | 理由 |
+| --- | --- | --- |
+| D-9.1 | 内核只在 `session/ports.ts` 声明 `SnapshotPort`，不碰 fs；宿主实现落盘与保留 | 与 `SessionStore` / `VerificationPort` 一致，保持内核零 IO |
+| D-9.2 | 快照布局 `sessions/<id>/snapshots/<runId>/<相对路径>`，`snapshotId` 直接复用 `runId` | 一轮一目录，`changeSet` 与目录一一对应，回滚无需额外索引 |
+| D-9.3 | 同一文件在一轮内只保留「写前首份」；跨轮各留一份 | 回滚目标是「本轮开始前」，同轮多次写不应把中间态当回滚点 |
+| D-9.4 | 保留策略：按会话保留最近 **3 个 Run**；新 Run 开始时清理更早目录；启动补一次清理；清理失败只记日志 | 避免 `snapshots/` 无限增长；异常退出残留由启动清理兜底 |
+| D-9.5 | 冲突检测以 mtime 为主，内容 hash 为辅；冲突即中止，不自动覆盖 | 用户并发修改优先于模型改动，避免静默丢工作 |
+| D-9.6 | 不设「接受 / 拒绝」与「标记已阅」 | 改动已落盘，用 pending 语义会误导；审阅是「看 + 可选回滚」 |
+| D-9.7 | 高风险命令的「不可回滚」提示复用第五期黑名单判定 | 不新增一套危险命令规则 |
+| D-9.8 | 观测线拆为 7.8 单独一批 | 体量接近主体且相对独立，拆分后 7.1–7.7 可先交付 |
+| D-9.9 | 回滚作用于已落盘快照，历史 Run（保留窗口内）同样可回滚 | 快照在磁盘上，不依赖内存会话状态 |
+
+## 3. 任务清单
+
+- [x] 7.1 变更包 + `SnapshotPort` 契约 + `Run.changeSet` 往返确认 + 保留策略文档
+- [x] 7.2 宿主快照实现：写前备份 / 同文件多版本 / 保留 3 个 Run / 启动清理
+- [x] 7.3 冲突检测：写前 mtime（必要时 hash），冲突中止并展示差异
+- [x] 7.4 diff 数据结构 + 只读 RPC（`chat.getRunDiff`）
+- [x] 7.5 回滚：单文件 / 全部回滚（`chat.rollbackRun`）
+- [x] 7.6 Web 变更面板 + Run 详情抽屉 + 高风险「不可回滚」提示
+- [x] 7.7 第七期分层测试补齐
+- [ ] 7.8 观测线（单独一批）：`TraceEntry` / `trace.jsonl` / `getRunTrace` / 日志轮转
+- [ ] 7.9 文档与 mock 剧本（变更 / 回滚 / 冲突）
+
+## 4. 实现结果与偏差
+
+### 7.1（2026-12-14）
+
+- 新增变更包本文；`SnapshotPort` 在 `agent-core/src/session/ports.ts` 声明并加入 `SessionPorts.snapshot?`。
+- `Run.changeSet` 落盘 / 加载此前已透传（`JsonSessionStore.withRunExtras` / `finalizeRun`），
+  `JsonSessionStore.test.ts` 已有往返断言，本次不重复实现。
+- `storage.md` 补快照子布局与保留策略。
+- 偏差：`SnapshotPort` 暂无调用方，由 7.2 接线；契约先行，避免与实现耦合。
+
+### 7.2（2026-12-14）
+
+- 新增 `src/store/snapshot.ts`：`WorkspaceSnapshot` 实现 `SnapshotPort`——`begin` 建 Run 目录并在建目录前
+  清理更早的 Run（保留 2 个旧目录，加当前共 3 个）；`capture` 备份写前内容，新建文件不落备份，
+  同轮同文件首份优先，越界路径静默跳过。`cleanupAllSnapshots` 供启动补清理。
+- 内核接线：`Session.beginSnapshot` 在 header 落盘后初始化快照；`createRunEvidenceTracker` 改为异步
+  `observe`，在 `tool_call_start` 时 `await capture`（早于工具执行），写入成功后把文件计入
+  `changeSet.files`；备份失败的文件不计入变更集，避免回滚误删。`RunEvidence` 新增 `changeSet?`，
+  `finishRun` 随 `RunRecord` 落盘，并经 `RunResult` 自动进入 `ChatSendResult`。
+- 宿主：`SessionHostDeps.snapshot` 为「按工作区构造」的工厂，`buildOptions` 注入；
+  组合根 `registerServices` 装配 `WorkspaceSnapshot` 并在启动时 `cleanupAllSnapshots`。
+- 测试：内核 5 例（备份早于写入、写入失败不产生变更集、初始化失败不阻断、备份失败剔除、无端口兼容）；
+  宿主 8 例（目录建立、嵌套备份、新建不落盘、首份优先、越界拒绝、新 Run 保留 3 个、启动清理、目录缺失）。
+- 偏差：`changeSet` 已落盘并经终局帧返回，但 web 尚未消费（diff / 回滚属 7.4–7.6）。
+
+### 7.3（2026-12-14）
+
+- 新增 `tools/support/FileRevisionTracker.ts`：`read_file` 全量读取后登记 `mtime/size`（小文件保留内容），
+  `write_file` / `edit_file` 写前比对；不一致即中止并在错误中附「读取时 vs 当前」的行级差异。
+  自身写入成功后刷新基线，避免连续编辑被误判为外部修改；无基线（未读过）不拦截。
+- `ToolManager` 持有一个共享 tracker 注入读 / 写 / 编辑三个工具；跨工具共享，跨会话隔离（随 Agent 生命周期）。
+- 判定口径：mtime 或 size 变化即冲突；内容 hash 暂未启用（mtime+size 已覆盖同毫秒内改长度的常见场景，hash 留作后续）。
+- 测试：tracker 5 例（无变化 / 修改 / 删除 / 无基线 / 自身写入刷新）；工具层 4 例（read→外部改→write 拦截并含差异、
+  edit 拦截、自身连续写不误报、新文件不受影响）。
+- 偏差：`run_command` 间接改文件不会刷新基线，可能对后续写产生一次误报；与 D6.2 同源，待安全增强 / 变更集收敛。
+
+### 7.4（2026-12-14）
+
+- 契约新增 `FileDiffStatus` / `FileDiff` / `RunDiff`（`contracts/session`）与 `chat.getRunDiff(sessionId, runId)`：
+  只读，无变更集时返回空 `files`。
+- 新增 `store/runDiff.ts`：`WorkspaceRunDiff` 以 `Run.changeSet` 为索引，快照目录为「变更前」、
+  工作区当前为「变更后」；行级 LCS 差异只输出变化点与 3 行上下文，标记 `added / modified / deleted`，
+  二进制标 `binary`、超 1MB 或超 1200 行标 `truncated`；路径越界拒绝。
+- 宿主链路：`SessionHostDeps.runDiff` 按工作区构造，`SessionHost.getRunDiff` 先读落盘 `changeSet` 再转交；
+  `ChatServiceImpl` 转发；组合根装配 `WorkspaceRunDiff`；mock 通道返回演示差异。
+- 测试：8 例（修改 / 新增 / 删除 / 二进制 / 过大 / 空列表 / 相同内容无差异 / 上下文保留）。
+- 偏差：web 尚未接面板（7.6）；`diff` 为简化行级差异，不含标准 hunk 头。
+
+### 7.5（2026-12-14）
+
+- 契约新增 `RollbackFileResult` / `RollbackResult` 与 `chat.rollbackRun(sessionId, runId, files?)`：
+  `files` 缺省或为空表示全部；只处理 `Run.changeSet.files` 内的路径。
+- 新增 `store/rollback.ts`：`WorkspaceRollback` 有写前快照则恢复原内容，无快照（新建）则删除；
+  不在变更集内或路径越界返回 `skipped`，单文件失败只记日志并跳过，不影响其余文件。
+- 宿主链路：`SessionHostDeps.rollback` 按工作区构造，`SessionHost.rollbackRun` 读落盘 `changeSet` 后转交；
+  `ChatServiceImpl` 转发；组合根装配；mock 返回演示结果。
+- 测试：6 例（修改恢复 / 新建删除 / 删除恢复 / 指定单文件 / 变更集外跳过 / 缺省全部）。
+- 偏差：回滚不校验「当前内容是否仍等于本轮结果」，用户在本轮之后的手改会被覆盖；UI 需以「回滚会覆盖当前文件」提示（7.6）。
+
+### 7.6（2026-12-14）
+
+- 领域：`RunEvidence` 新增 `changeSet` 投影，`Message` 挂载 `runId` / `changeSet`；`wireIntake` 只保留
+  `snapshotId + files`，空文件列表视为无变更。
+- 新增 `runDetailStore`：`openRun` 按当前会话读取差异，`rollback(paths?)` 调 `chat.rollbackRun` 后自动刷新。
+- 新增 `RunDetailDrawer`：抽屉含「变更 / 运行」两页签；变更页逐文件展示状态、路径、diff、
+  二进制 / 截断标记，提供「回滚此文件」「全部回滚」；两者都经 `Modal.confirm` 明确提示
+  「会覆盖本轮之后的所有改动，且不可撤销」。运行页签留白给 7.8。
+- 助手消息在存在 `changeSet` 时显示「查看变更（N）」入口；`ChatArea` 挂载抽屉。
+- 测试：`runDetailStore` 4 例（打开加载 / 读取失败 / 回滚后刷新 / 回滚失败）；`wireIntake` 新增 2 例
+  （变更集投影并带 runId、空变更集不提供入口）。
+- 偏差：运行页签为占位；UI 未做「高风险命令不可回滚」的单独提示，当前统一按「回滚覆盖」提示处理。
+
+### 7.7（2026-12-15）
+
+- L1：快照适配 8 例、内核证据 5 例、冲突 tracker 5 例 + 工具 4 例、diff 8 例、回滚 6 例、
+  web 领域投影与 store 6 例（均已随各任务落地）。
+- L2 全链路（`chatPipeline.e2e.test.ts`）：新增「写入 → `changeSet` → `getRunDiff` → `rollback` 还原」，
+  真实验证快照落盘、终局透传、差异读取与回滚后文件内容恢复。
+- **e2e 暴露并修复一个真实缺口**：`ChatServiceImpl.evidenceOf` 未透传 `changeSet`，导致落盘有、终局帧没有；
+  已补齐，UI 才能拿到「查看变更」入口。
+- 结束判定：`pnpm check` 全绿（agent-core 343 / electron-main 220 / web 113），依赖边界 6 条通过；
+  无 `.skip` / `.only`。
+- 偏差：L2.5 / L3 按基线 §5.2 不在本期。
