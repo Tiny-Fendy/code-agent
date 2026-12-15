@@ -37,6 +37,19 @@ export type {
 } from './configSchema.js';
 export { JsonSessionStore } from './JsonSessionStore.js';
 export type { JsonSessionStoreOptions } from './JsonSessionStore.js';
+export {
+  cleanupAllTraces,
+  MAX_TRACE_ENTRIES,
+  MAX_TRACE_RUNS,
+  RunTraceWriter,
+  WorkspaceRunTrace,
+} from './trace.js';
+export type {
+  RunTraceReadInput,
+  RunTraceReader,
+  RunTraceWriterOptions,
+  WorkspaceRunTraceOptions,
+} from './trace.js';
 export { Mutex } from './Mutex.js';
 export { StoragePaths } from './StoragePaths.js';
 export {

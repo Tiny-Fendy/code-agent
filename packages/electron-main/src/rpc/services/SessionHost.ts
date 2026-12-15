@@ -19,6 +19,7 @@ import type {
   RollbackResult,
   RunDiff,
   RunId,
+  RunTrace,
   SessionEvent,
   SessionInfo,
   SessionId,
@@ -49,6 +50,7 @@ import {
 } from '../../project/verification';
 import type { RunDiffReader } from '../../store/runDiff';
 import type { RunRollbackReader } from '../../store/rollback';
+import type { RunTraceReader } from '../../store/trace';
 import type {
   SessionLike,
   SessionMeta,
@@ -59,6 +61,7 @@ import type {
   SnapshotPort,
   ToolConfirmRequest,
   RunResult,
+  RunTraceSink,
 } from '@code-agent/agent-core';
 
 /** 配置来源（ConfigServiceImpl 结构满足） */
@@ -108,6 +111,10 @@ export interface SessionHostDeps {
   runDiff?: (workspace: string) => RunDiffReader;
   /** 变更回滚：按工作区构造；缺省不支持回滚（返回空结果） */
   rollback?: (workspace: string) => RunRollbackReader;
+  /** 运行轨迹写入：缺省不记录轨迹 */
+  traceSink?: RunTraceSink;
+  /** 运行轨迹读取：缺省返回 `missing` */
+  runTrace?: RunTraceReader;
 }
 
 /** 待决确认：完整键与决议函数 */
@@ -365,6 +372,17 @@ export class SessionHost {
     return reader.rollback({ sessionId, runId, changeSet, files });
   }
 
+  /**
+   * 读取一轮运行轨迹（只读）
+   *
+   * 轨迹文件缺失时返回 `missing`；未装配读取器时同样按缺失处理，
+   * 不抛错，避免旧会话 / 未开轨迹的 Run 让 UI 报错。
+   */
+  async getRunTrace(sessionId: SessionId, runId: string): Promise<RunTrace> {
+    if (!this.deps.runTrace) return { sessionId, runId, status: 'missing', entries: [] };
+    return this.deps.runTrace.read({ sessionId, runId });
+  }
+
   /** 当前工作区：与建会话时的快照规则一致 */
   private workspace(): string {
     return this.deps.project.projectPath ?? process.cwd();
@@ -591,6 +609,8 @@ export class SessionHost {
       ...(this.askUserHandler ? { askUser: this.askUserHandler } : {}),
       // 快照按工作区构造：端口缺失时内核跳过快照，主流程不受影响
       ...(this.deps.snapshot ? { snapshot: this.deps.snapshot(workspace) } : {}),
+      // 轨迹端口缺失时内核不记录轨迹（观测线，不影响恢复）
+      ...(this.deps.traceSink ? { trace: this.deps.traceSink } : {}),
     };
     return { config, scope, ports };
   }

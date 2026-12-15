@@ -16,6 +16,7 @@ import type { FileNode } from '../file/node.js';
 import type {
   RollbackResult,
   RunDiff,
+  RunTrace,
   SessionInfo,
   SessionId,
   SessionListResult,
@@ -113,6 +114,14 @@ export interface ChatService extends ServiceDef<'chat'> {
    * 有写前快照的文件恢复原内容，新建文件删除；不存在的目标按已删除处理。
    */
   rollbackRun(sessionId: SessionId, runId: string, files?: string[]): Promise<RollbackResult>;
+  /**
+   * 读取一轮的运行轨迹（只读）
+   *
+   * 来源为 `runs/<runId>.trace.jsonl`；未终局且无 `end` 的 Run 返回
+   * `status: 'crashed'` 与已有轨迹，供 UI 展示崩溃现场，不修改任何状态。
+   * 缺失轨迹的旧 Run 返回空数组与 `status: 'missing'`。
+   */
+  getRunTrace(sessionId: SessionId, runId: string): Promise<RunTrace>;
 }
 
 export interface FileService extends ServiceDef<'file'> {

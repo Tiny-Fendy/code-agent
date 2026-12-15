@@ -35,6 +35,9 @@ export type {
   ToolConfirmRequest,
 } from './ports.js';
 
+export { TraceProjector } from './trace.js';
+export type { TraceEntry, RunTraceSink } from './trace.js';
+
 export {
   SessionBusyError,
   SessionClosedError,

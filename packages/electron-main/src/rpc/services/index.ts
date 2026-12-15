@@ -20,6 +20,7 @@ import { StoragePaths } from '../../store/StoragePaths';
 import { WorkspaceSnapshot, cleanupAllSnapshots } from '../../store/snapshot';
 import { WorkspaceRunDiff } from '../../store/runDiff';
 import { WorkspaceRollback } from '../../store/rollback';
+import { RunTraceWriter, WorkspaceRunTrace, cleanupAllTraces } from '../../store/trace';
 
 export async function registerServices(
   router: RpcRouter<MainServices>,
@@ -45,8 +46,11 @@ export async function registerServices(
   // ChatServiceImpl 先构造以绑定 ask_user 端口，再 init 固化到会话 ports。
   // 存储使用 userData 下的 JSON 分区；init 会扫描并恢复最近一个未关闭会话。
   const store = new JsonSessionStore({ paths, fileStore });
-  // 启动补清理：异常退出可能留下超出保留窗口的快照目录
+  // 启动补清理：异常退出可能留下超出保留窗口的快照 / 轨迹
   await cleanupAllSnapshots(paths, logger);
+  await cleanupAllTraces(paths, logger);
+  // 轨迹写入与读取共用同一分区；写入按 Run 文件串行追加
+  const traceWriter = new RunTraceWriter({ paths, logger });
   const sessionHost = new SessionHost({
     config: configService,
     project: workspace,
@@ -58,6 +62,9 @@ export async function registerServices(
     runDiff: (workspacePath) => new WorkspaceRunDiff({ paths, workspace: workspacePath, logger }),
     // 回滚按工作区构造：以 changeSet 为边界，恢复快照或删除新建文件
     rollback: (workspacePath) => new WorkspaceRollback({ paths, workspace: workspacePath, logger }),
+    // 轨迹：内核投影，宿主落盘；读取时按「无终局 + 无 end」推导崩溃
+    traceSink: traceWriter,
+    runTrace: new WorkspaceRunTrace({ paths, logger, fileStore }),
   });
   const chatService = new ChatServiceImpl(sessionHost);
   await sessionHost.init();

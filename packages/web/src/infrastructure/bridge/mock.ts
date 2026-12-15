@@ -609,6 +609,28 @@ export function createMockTransport(): Transport {
           };
         }
 
+        // ---- chat.getRunTrace ----
+        if (service === 'chat' && method === 'getRunTrace') {
+          const runId = String(args[1] ?? '');
+          const now = Date.now();
+          return {
+            ok: true,
+            data: {
+              sessionId: String(args[0] ?? ''),
+              runId,
+              status: runId.includes('crashed') ? 'crashed' : 'complete',
+              entries: [
+                { type: 'run_start', at: now - 1200, index: 1 },
+                { type: 'step', at: now - 1100, step: 1, attempt: 1, textChars: 42, toolCalls: 1 },
+                { type: 'tool_start', at: now - 1000, toolCallId: 'mock-tool-1', toolName: 'write_file' },
+                { type: 'tool_end', at: now - 800, toolCallId: 'mock-tool-1', toolName: 'write_file', ok: true, chars: 12, durationMs: 200 },
+                { type: 'step', at: now - 600, step: 2, attempt: 1, textChars: 18, toolCalls: 0 },
+                { type: 'end', at: now - 400, status: 'completed', steps: 2, durationMs: 800 },
+              ],
+            },
+          };
+        }
+
         // ---- chat.rollbackRun ----
         if (service === 'chat' && method === 'rollbackRun') {
           const targets = (args[2] as string[] | undefined) ?? ['src/demo.ts'];

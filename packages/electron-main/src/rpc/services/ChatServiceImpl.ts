@@ -15,6 +15,7 @@ import type {
   RollbackResult,
   RunDiff,
   RunEvidence,
+  RunTrace,
   SessionEvent,
   SessionId,
   SessionInfo,
@@ -182,6 +183,11 @@ export class ChatServiceImpl implements ChatService {
     files?: string[],
   ): Promise<RollbackResult> {
     return this.sessionHost.rollbackRun(sessionId, runId, files);
+  }
+
+  /** 读取一轮运行轨迹（只读） */
+  async getRunTrace(sessionId: SessionId, runId: string): Promise<RunTrace> {
+    return this.sessionHost.getRunTrace(sessionId, runId);
   }
 
   /** 新建会话：先收口旧会话的待答项，避免回调悬空 */

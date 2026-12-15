@@ -164,9 +164,10 @@ RPC 的取消语义是**立即收口**，内核的收口语义是**必须记账*
 
 ### 5.6 运行轨迹读取（第七期）
 
-- `chat.getRunTrace(runId)` 只读，来源于 `runs/<runId>.trace.jsonl`；不修改任何状态。
+- `chat.getRunTrace(sessionId, runId)` 只读，来源于 `runs/<runId>.trace.jsonl`；不修改任何状态。
 - 正常 Run 返回完整轨迹与 `end`；未终局的 Run 返回已有轨迹与 `status: 'crashed'`，供 UI 展示现场。
-- 轨迹只含结构元数据，不含 `text_delta`、工具参数与完整结果；缺失 trace 的旧 Run 返回空数组。
+- 轨迹只含结构元数据，不含 `text_delta`、工具参数与完整结果；缺失 trace 的旧 Run 返回空数组与 `status: 'missing'`。
+- 单次最多返回最近 200 条并标记 `truncated`；轨迹按会话保留 50 个 Run。
 - 崩溃只做观测，不触发恢复；恢复仍走 §5.1 的既有语义。
 
 ### 5.7 验证路径探测与首次确认
@@ -239,8 +240,9 @@ RPC 的取消语义是**立即收口**，内核的收口语义是**必须记账*
 - 2026-12：ChatService 增加 `getVerificationSetup` / `confirmVerification`（§5.7）：
   探测只产出建议，确认后由宿主写 `.agent/verification.json`。记录见
   [changes/008-project-memory-and-verification/change.md](../changes/008-project-memory-and-verification/change.md)。
-- 2026-12：规划第七期观测：新增只读 `chat.getRunTrace`（§5.6），崩溃 Run 返回已有轨迹与 `crashed`，
-  不参与恢复。仅记录设计，不在本期实现。
+- 2026-12：第七期 7.8 落地：`chat.getRunTrace(sessionId, runId)` 接入宿主轨迹读写（§5.6），
+  web「Run 详情」的运行页签展示结构轨迹与崩溃提示。记录见
+  [changes/009-change-review-and-snapshot/change.md](../changes/009-change-review-and-snapshot/change.md)。
 - 2026-11：第四期引擎健壮性接入：`chat.NOT_INITIALIZED` 业务码；确认早到决议缓冲（30s TTL）；
   `chat.LLM_FAILED` 透传 `kind/retryable/attempts/hint`；取消改为「立即关闭流 + 内核后台排空收口」（§5.5）。
   复审记录见 [changes/006-engine-resilience/change.md](../changes/006-engine-resilience/change.md)。

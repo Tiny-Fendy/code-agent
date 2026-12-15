@@ -9,7 +9,7 @@ import { app, BrowserWindow, globalShortcut, session } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { MainServices } from '@code-agent/contracts';
+import type { Logger, MainServices } from '@code-agent/contracts';
 import {
   RpcRouter,
   bindIpc,
@@ -18,7 +18,7 @@ import {
 } from '@code-agent/rpc/main';
 import { registerServices } from './rpc/services';
 import { MainWindow } from './window/MainWindow';
-import { ConsoleLogger } from './logger';
+import { ConsoleLogger, createAppLogger } from './logger';
 
 // 契约键白名单：registerAll 读取 serviceName 的运行时保险（编译期仍由泛型约束）
 const SERVICE_KEYS = ['config', 'chat', 'file'] as const satisfies ReadonlyArray<
@@ -29,11 +29,13 @@ const SERVICE_KEYS = ['config', 'chat', 'file'] as const satisfies ReadonlyArray
 const REACT_DEVTOOLS_ID = 'fmkadmapgofadopljbjfkapdkoienihi';
 
 export class AppBootstrap {
-  private readonly logger = new ConsoleLogger();
+  private logger: Logger = new ConsoleLogger();
 
   /** 启动应用：注册生命周期，等待 ready 后装配服务并创建窗口 */
   async bootstrap(): Promise<void> {
     this.setupPaths();
+    // 日志在其余初始化之前就位：`logs/app-YYYYMMDD.jsonl` 按天轮转
+    this.logger = createAppLogger(path.join(app.getPath('userData'), 'logs'));
     // inspector 的自定义 scheme 必须在 app ready 之前注册（F21）；
     // dev 编译期常量分支，生产构建整段消除（F25/F27）
     if (import.meta.env.MODE === 'development') {

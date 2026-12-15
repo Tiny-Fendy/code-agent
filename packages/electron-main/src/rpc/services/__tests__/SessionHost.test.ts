@@ -20,11 +20,13 @@ import type {
   SessionMeta,
   SessionStore,
   RunResult,
+  RunTraceSink,
   ToolConfirmRequest,
 } from '@code-agent/agent-core';
 import { SessionHost, type SessionCreateOptions } from '../SessionHost';
 import type { ProjectMemoryReader } from '../../../project/projectMemory';
 import type { VerificationPort } from '../../../project/verification';
+import type { RunTraceReader } from '../../../store/trace';
 
 class FakeLogger implements Logger {
   readonly logs: Array<{ level: string; message: string; context?: Record<string, unknown> }> = [];
@@ -848,5 +850,62 @@ describe('SessionHost 验证路径', () => {
         (log) => log.level === 'warn' && log.message === '读取验证命令失败，已跳过',
       ),
     ).toBe(true);
+  });
+});
+
+describe('SessionHost 运行轨迹', () => {
+  const makeHost = (
+    extra: { runTrace?: RunTraceReader; traceSink?: RunTraceSink } = {},
+  ) => {
+    const sessions: FakeSession[] = [];
+    const host = new SessionHost({
+      config: { getCached: () => structuredClone(APP_CONFIG) },
+      project: { projectPath: '/tmp/project' },
+      logger: new FakeLogger(),
+      readProjectMemory: async () => undefined,
+      createSession: async (options) => {
+        const session = new FakeSession(options);
+        sessions.push(session);
+        return session;
+      },
+      ...extra,
+    });
+    return { host, sessions };
+  };
+
+  it('装配轨迹读取器时透传 sessionId / runId 并返回结果', async () => {
+    const read = vi.fn(async (input: { sessionId: string; runId: string }) => ({
+      ...input,
+      status: 'complete' as const,
+      entries: [{ type: 'run_start' as const, at: 1000, index: 1 }],
+    }));
+    const h = makeHost({ runTrace: { read } });
+
+    await expect(h.host.getRunTrace('s-1', 'r-1')).resolves.toMatchObject({
+      sessionId: 's-1',
+      runId: 'r-1',
+      status: 'complete',
+    });
+    expect(read).toHaveBeenCalledWith({ sessionId: 's-1', runId: 'r-1' });
+  });
+
+  it('未装配读取器：按 missing 处理，不抛错', async () => {
+    const h = makeHost();
+
+    await expect(h.host.getRunTrace('s-1', 'r-1')).resolves.toEqual({
+      sessionId: 's-1',
+      runId: 'r-1',
+      status: 'missing',
+      entries: [],
+    });
+  });
+
+  it('轨迹端口注入内核 ports，供 Session 逐事件投影', async () => {
+    const sink = { record: vi.fn() };
+    const h = makeHost({ traceSink: sink });
+
+    await h.host.init();
+
+    expect(h.sessions[0]!.options.ports.trace).toBe(sink);
   });
 });

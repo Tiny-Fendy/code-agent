@@ -20,6 +20,7 @@ import type {
   RunHeader,
   RunRecord,
 } from './types.js';
+import type { RunTraceSink } from './trace.js';
 
 /** 时钟端口（可注入，便于测试与回放） */
 export interface Clock {
@@ -68,6 +69,8 @@ export interface SessionPorts {
   confirm: (req: ToolConfirmRequest) => Promise<boolean>;
   /** ask_user 能力；未提供时沿用 Agent 的降级行为 */
   askUser?: UserInputCallback;
+  /** 运行轨迹写入；缺失时不记录轨迹（主流程不受影响） */
+  trace?: RunTraceSink;
   logger: Logger;
   clock: Clock;
   ids: IdFactory;

@@ -37,6 +37,8 @@ import {
   SessionNotInitializedError,
 } from './errors.js';
 import type { SessionPorts, ToolConfirmRequest } from './ports.js';
+import { TraceProjector } from './trace.js';
+import type { TraceEntry } from './trace.js';
 import type {
   LoadedSession,
   SessionMeta,
@@ -264,8 +266,13 @@ export class Session implements SessionLike {
       startedAt: run.startedAt,
     };
 
+    // 轨迹与轮次同生命周期：每个 Run 独立投影，工具耗时只在轮内匹配
+    const trace = new TraceProjector();
+
     this.recorded = [];
     this.recording = false;
+
+    await this.emitTrace(run, trace.start(run.index, run.startedAt));
 
     // write-ahead：先落 header，进程崩溃也能发现"已开始未终局"
     try {
@@ -274,7 +281,7 @@ export class Session implements SessionLike {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.ports.logger.error('Run header 落盘失败', { sessionId: this.meta.id, runId: run.runId, error: message });
-      return this.finishRun(run, { status: 'failed', message }, false);
+      return this.finishRun(run, { status: 'failed', message }, false, undefined, trace);
     }
 
     this.recording = true;
@@ -288,7 +295,7 @@ export class Session implements SessionLike {
       // 中断发生在生成器开始迭代之前：直接以 aborted 收口，不启动 Agent
       if (this.status === 'aborting') {
         finalized = true;
-        return await this.finishRun(run, { status: 'aborted' }, true, evidence.snapshot());
+        return await this.finishRun(run, { status: 'aborted' }, true, evidence.snapshot(), trace);
       }
 
       let outcome: RunRecord['outcome'];
@@ -298,6 +305,8 @@ export class Session implements SessionLike {
         while (!step.done) {
           // await 保证写前快照在工具真正执行（下一次 gen.next）之前完成
           await evidence.observe(step.value);
+          const entry = trace.project(step.value, this.ports.clock.now());
+          if (entry) await this.emitTrace(run, entry);
           yield { ...step.value, sessionId: this.meta.id, runId: run.runId };
           step = await gen.next();
         }
@@ -307,7 +316,7 @@ export class Session implements SessionLike {
       }
 
       finalized = true;
-      return await this.finishRun(run, outcome, true, evidence.snapshot());
+      return await this.finishRun(run, outcome, true, evidence.snapshot(), trace);
     } finally {
       // 消费方强制 return（RPC 取消）：生成器不再推进，由这里兜底收口
       if (!finalized) {
@@ -316,7 +325,7 @@ export class Session implements SessionLike {
           runId: run.runId,
         });
         this.agent.abort();
-        await this.finishRun(run, { status: 'aborted' }, true, evidence.snapshot());
+        await this.finishRun(run, { status: 'aborted' }, true, evidence.snapshot(), trace);
       }
     }
   }
@@ -327,6 +336,7 @@ export class Session implements SessionLike {
     outcome: RunRecord['outcome'],
     persist: boolean,
     evidence?: RunEvidence,
+    trace?: TraceProjector,
   ): Promise<RunResult> {
     this.recording = false;
     const messages = this.recorded;
@@ -365,7 +375,25 @@ export class Session implements SessionLike {
       await this.persistStatus('idle', endedAt);
     }
 
+    // 终局标记：正常 / 中断都写；宿主据此与「无 end」区分崩溃现场
+    if (trace) await this.emitTrace(run, trace.end(outcome, endedAt, run.startedAt));
+
     return { runId: run.runId, outcome, ...(evidence ?? {}) };
+  }
+
+  /** 轨迹写入：失败只记 warn，绝不影响本轮执行 */
+  private async emitTrace(run: ActiveRun, entry: TraceEntry): Promise<void> {
+    const sink = this.ports.trace;
+    if (!sink) return;
+    try {
+      await sink.record(this.meta.id, run.runId, entry);
+    } catch (err) {
+      this.ports.logger.warn('运行轨迹写入失败，已跳过', {
+        sessionId: this.meta.id,
+        runId: run.runId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   /**

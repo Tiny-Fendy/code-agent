@@ -140,6 +140,8 @@ interface SessionPorts {
   store: SessionStore;                                     // 必填
   confirm: (req: ToolConfirmRequest) => Promise<boolean>;  // 必填
   askUser?: (req: UserInputRequest) => Promise<UserInputResponse>;
+  snapshot?: SnapshotPort;   // 写前快照（第七期）
+  trace?: RunTraceSink;      // 运行轨迹写入（第七期）
   logger: Logger;
   clock: Clock;          // 可注入，便于测试与回放
   ids: IdFactory;
@@ -162,6 +164,7 @@ interface SessionStore {
 | 确认 | 确认卡片 | 终端交互 | 策略引擎，无策略即拒绝 |
 | ask_user | 弹窗 / 输入 | 标准输入 | 无则返回"不可用" |
 | 存储 | `userData` 目录 | `~/.code-agent` | 文件 / DB |
+| 运行轨迹 | `runs/<runId>.trace.jsonl` | stdout（可选） | 日志系统 |
 | 事件消费 | RPC 流 → UI | stdout 渲染 | SSE / JSON 行 |
 | 取消 | 按钮 / 快捷键 | Ctrl+C | 接口 cancel |
 

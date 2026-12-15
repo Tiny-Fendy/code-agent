@@ -43,6 +43,8 @@
 | D-9.7 | 高风险命令的「不可回滚」提示复用第五期黑名单判定 | 不新增一套危险命令规则 |
 | D-9.8 | 观测线拆为 7.8 单独一批 | 体量接近主体且相对独立，拆分后 7.1–7.7 可先交付 |
 | D-9.9 | 回滚作用于已落盘快照，历史 Run（保留窗口内）同样可回滚 | 快照在磁盘上，不依赖内存会话状态 |
+| D-9.10 | 轨迹只做观测：崩溃在读取时推导，不改写 RunRecord、不参与恢复 | 恢复语义已由 §5 定案，混入观测会引入第二套真相 |
+| D-9.11 | 日志同步追加、按天分文件、单文件 5MB 分片 | Logger 接口同步，异步队列会增加退出丢日志风险；分片避免单文件无限增长 |
 
 ## 3. 任务清单
 
@@ -53,7 +55,7 @@
 - [x] 7.5 回滚：单文件 / 全部回滚（`chat.rollbackRun`）
 - [x] 7.6 Web 变更面板 + Run 详情抽屉 + 高风险「不可回滚」提示
 - [x] 7.7 第七期分层测试补齐
-- [ ] 7.8 观测线（单独一批）：`TraceEntry` / `trace.jsonl` / `getRunTrace` / 日志轮转
+- [x] 7.8 观测线（单独一批）：`TraceEntry` / `trace.jsonl` / `getRunTrace` / 日志轮转
 - [ ] 7.9 文档与 mock 剧本（变更 / 回滚 / 冲突）
 
 ## 4. 实现结果与偏差
@@ -139,3 +141,31 @@
 - 结束判定：`pnpm check` 全绿（agent-core 343 / electron-main 220 / web 113），依赖边界 6 条通过；
   无 `.skip` / `.only`。
 - 偏差：L2.5 / L3 按基线 §5.2 不在本期。
+
+### 7.8（2026-12-15）
+
+- 内核投影：新增 `agent-core/src/session/trace.ts`——`TraceEntry`（`run_start / step / retry / compact /
+  tool_start / tool_confirm / tool_end / end`）、`RunTraceSink` 端口与有状态的 `TraceProjector`。
+  投影丢弃 `text_delta` / `tool_call_delta`，工具参数与结果正文只保留成功 / 中断 / 字符数，
+  工具耗时由 `tool_start → tool_end` 在投影器内计算；`SessionPorts.trace?` 接入，写入失败只 warn、不阻断本轮。
+- 宿主落盘：新增 `src/store/trace.ts`——`RunTraceWriter` 按 Run 文件串行追加
+  `runs/<runId>.trace.jsonl`，`run_start / step / tool_end / end` 边界 fsync；新 Run 开始与启动时各清理一次，
+  按会话保留 50 个 Run（只删轨迹，不删 Run 记录）。
+- 读取与崩溃推导：`WorkspaceRunTrace` 逐行解析（损坏半行跳过），以 Run 记录优先判定：
+  有 `outcome` → `complete`；无 `outcome` 且无 `end` → `crashed`；无文件 → `missing`；
+  超过 200 条只返回尾部并标记 `truncated`。
+- RPC / 宿主链路：契约新增 `TraceEntry` re-export、`RunTrace` / `RunTraceStatus` 与
+  `chat.getRunTrace(sessionId, runId)`；`SessionHostDeps.traceSink / runTrace` 注入，
+  `ChatServiceImpl` 转发，组合根装配 writer / reader；mock 通道返回演示轨迹（`crashed` 可按 runId 触发）。
+- Web：`runDetailStore` 同时加载差异与轨迹（互不阻塞），`RunDetailDrawer` 运行页签按条目类型展示
+  Step / 重试 / 压缩 / 工具 / 终局，`crashed` 显示「未正常结束」提示，`truncated` 提示仅显示最近 200 条。
+- 日志：新增 `JsonlLogger`（控制台 + 文件由 `TeeLogger` 组合，`createAppLogger` 在 `AppBootstrap` 启动时装配）：
+  `logs/app-YYYYMMDD.jsonl`，单文件 5MB 切分片，按 7 天 / 15MB 清理；敏感键与形似密钥文本脱敏。
+- 测试：内核轨迹 3 例（投影与正文剔除、端口异常不阻断、无端口兼容）；宿主轨迹 8 例
+  （追加顺序、complete / crashed / missing、损坏行、200 条上限、50 Run 保留、启动清理）；
+  日志 6 例（格式、级别、脱敏、分片、天数与总大小清理）；宿主 / RPC 3 例（读取透传、未装配 missing、端口注入）；
+  web store 5 例（轨迹加载、轨迹失败不影响变更）；L2 e2e 1 例（写入 → 终局 → `getRunTrace`，
+  断言不含正文与工具参数）。
+- 偏差：`workspace` 对轨迹无意义，`SessionHostDeps.runTrace` 直接注入读取器，未沿用 `runDiff` 的
+  「按工作区构造」工厂；日志不记录工具参数与正文，调试需要原文时须显式打开工具自身的诊断输出。
+

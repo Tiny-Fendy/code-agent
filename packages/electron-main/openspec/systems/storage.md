@@ -42,6 +42,15 @@
 新 Run 开始时清理更早目录，启动时补一次清理（处理异常退出残留）；
 同一文件在一轮内只保留写前首份。清理失败只记日志，不阻塞写入。
 
+**轨迹与日志保留（第七期 7.8）**：
+
+- `runs/<runId>.trace.jsonl` 按会话保留最近 **50 个 Run**；新 Run 开始时与启动时各清理一次。
+  只删除轨迹文件，`runs/<runId>.json` 的 Run 记录不删。
+- `logs/app-YYYYMMDD.jsonl` 保留 **7 天**，且总大小不超过 **15MB**；单文件超过 5MB 切换分片
+  `app-YYYYMMDD-<n>.jsonl`，清理时先按天数、再按最旧优先删除。
+- 轨迹只写结构元数据（Step / 工具状态 / 耗时 / 字符数），日志默认脱敏且不记录工具参数与输出正文；
+  两者都不承载恢复，失败只记日志。
+
 ---
 
 ## 3. 分层
@@ -95,8 +104,12 @@
 - **未终局即中断**：加载时 `outcome` 或 `endedAt` 缺失的 Run 一律返回
   `{ outcome: { status: 'interrupted' }, endedAt: startedAt, messages: [] }`。
 - **崩溃现场（第七期）**：`runs/<runId>.trace.jsonl` 边跑边追加，正常结束写 `end`；
-  加载时若 Run header 为 `running` 且 trace 无 `end`，只读推导为 `crashed` 供观测展示，
-  不改写 RunRecord、不参与恢复。与上面的 `status:'interrupted'` 恢复语义相互独立。
+  读取时以 Run 记录为准：有 `outcome` 判为 `complete`；没有 `outcome` 且轨迹无 `end` 判为 `crashed`；
+  没有轨迹文件判为 `missing`。崩溃只做只读推导，不改写 RunRecord、不参与恢复，
+  与上面的 `status:'interrupted'` 恢复语义相互独立。
+- **轨迹边界与 fsync**：`run_start` / `step` / `tool_end` / `end` 写盘后 `fsync`，
+  崩溃最多丢最后几行；写入按 Run 文件串行，保证行顺序与事件顺序一致。
+  读取最多返回最近 200 条并标记 `truncated`，避免超长 Run 拖垮渲染侧。
 - **中断轮次只保留元信息（有意取舍，不是遗漏）**：崩溃轮次在磁盘上只有 header，
   恢复后保留 `runId / index / input / startedAt`，消息内容为空并以 `interrupted` 标记，
   不追加半截消息。理由：
@@ -213,9 +226,10 @@
 - 2026-12：第七期开工：`snapshots/<runId>/<相对路径>` 承载写前原内容，按会话保留最近 3 个 Run；
   新 Run 开始与启动时清理更早目录。设计与任务见
   [changes/009-change-review-and-snapshot/change.md](../changes/009-change-review-and-snapshot/change.md)。
-- 2026-12：规划第七期观测能力：新增 `runs/<runId>.trace.jsonl`（边跑边追加、`end` 终局标记、
-  读取时推导 `crashed`）与 `logs/`（宿主文件日志）；保留策略 trace 50 个 Run、日志 7 天/15MB。
-  仅记录设计，不在本期实现。
+- 2026-12：第七期 7.8 落地：`TraceProjector` 在内核投影结构元数据，宿主 `RunTraceWriter` 追加
+  `runs/<runId>.trace.jsonl` 并在边界 fsync，`WorkspaceRunTrace` 读取时推导
+  `complete / crashed / missing`；`JsonlLogger` 输出 `logs/app-YYYYMMDD.jsonl` 并按 7 天 / 15MB 清理。
+  设计与结果见 [changes/009-change-review-and-snapshot/change.md](../changes/009-change-review-and-snapshot/change.md)。
 - 2026-11：第四期接入：`StoredMessage` 增加可选 `interrupted` 本地标记并随加载恢复；
   用户中断与崩溃中断的语义区分见 §5。复审记录见
   [changes/006-engine-resilience/change.md](../changes/006-engine-resilience/change.md)。

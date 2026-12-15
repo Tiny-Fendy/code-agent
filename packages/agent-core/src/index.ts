@@ -32,6 +32,7 @@ export {
   systemClock,
   defaultIdFactory,
   createSequentialIdFactory,
+  TraceProjector,
 } from './session/index.js';
 export type {
   SessionOptions,
@@ -50,6 +51,8 @@ export type {
   SessionStore,
   SnapshotPort,
   ToolConfirmRequest,
+  TraceEntry,
+  RunTraceSink,
 } from './session/index.js';
 
 // 工具系统

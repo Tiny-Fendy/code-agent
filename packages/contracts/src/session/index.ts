@@ -5,7 +5,7 @@
  * 由内核定义，这里只提供给终端消费。
  */
 
-import type { RunId, SessionId, SessionStatus } from '@code-agent/agent-core';
+import type { RunId, SessionId, SessionStatus, TraceEntry } from '@code-agent/agent-core';
 
 export type {
   SessionId,
@@ -15,6 +15,7 @@ export type {
   SessionInfo,
   RunOutcome,
   SessionEvent,
+  TraceEntry,
 } from '@code-agent/agent-core';
 
 /** 启动恢复失败的可观测信息（随历史列表一起返回，不单独开 RPC） */
@@ -96,4 +97,23 @@ export interface RollbackResult {
   sessionId: SessionId;
   runId: RunId;
   files: RollbackFileResult[];
+}
+
+/**
+ * 轨迹状态
+ *
+ * - complete：Run 已有终局记录或轨迹已写 `end`
+ * - crashed：Run 无终局记录且轨迹无 `end`（进程崩溃现场，只读推导）
+ * - missing：没有轨迹文件（旧 Run 或未开启轨迹）
+ */
+export type RunTraceStatus = 'complete' | 'crashed' | 'missing';
+
+/** 单次 Run 的运行轨迹（只含结构元数据，不含正文与工具参数） */
+export interface RunTrace {
+  sessionId: SessionId;
+  runId: RunId;
+  status: RunTraceStatus;
+  entries: TraceEntry[];
+  /** 轨迹条数超过展示上限，仅返回尾部 */
+  truncated?: boolean;
 }

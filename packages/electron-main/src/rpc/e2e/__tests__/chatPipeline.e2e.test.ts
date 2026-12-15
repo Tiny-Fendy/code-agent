@@ -35,9 +35,11 @@ import { StoragePaths } from '../../../store/StoragePaths';
 import { WorkspaceSnapshot } from '../../../store/snapshot';
 import { WorkspaceRunDiff } from '../../../store/runDiff';
 import { WorkspaceRollback } from '../../../store/rollback';
-import type { SnapshotPort } from '@code-agent/agent-core';
+import { RunTraceWriter, WorkspaceRunTrace } from '../../../store/trace';
+import type { SnapshotPort, RunTraceSink } from '@code-agent/agent-core';
 import type { RunDiffReader } from '../../../store/runDiff';
 import type { RunRollbackReader } from '../../../store/rollback';
+import type { RunTraceReader } from '../../../store/trace';
 
 /** 静默日志：测试只关心事件与终局 */
 class SilentLogger implements Logger {
@@ -96,6 +98,8 @@ async function createHarness(
     snapshot?: (workspace: string) => SnapshotPort;
     runDiff?: (workspace: string) => RunDiffReader;
     rollback?: (workspace: string) => RunRollbackReader;
+    traceSink?: RunTraceSink;
+    runTrace?: RunTraceReader;
   },
 ): Promise<Harness> {
   setMockProvider(new MockProvider(script, options));
@@ -109,6 +113,8 @@ async function createHarness(
     ...(options?.snapshot ? { snapshot: options.snapshot } : {}),
     ...(options?.runDiff ? { runDiff: options.runDiff } : {}),
     ...(options?.rollback ? { rollback: options.rollback } : {}),
+    ...(options?.traceSink ? { traceSink: options.traceSink } : {}),
+    ...(options?.runTrace ? { runTrace: options.runTrace } : {}),
   });
   const chat = new ChatServiceImpl(host);
   const router = new RpcRouter<MainServices>({ serviceKeys: ['chat'] });
@@ -651,6 +657,65 @@ describe('全链路 e2e：变更审阅与回滚', () => {
     const rollback = await client.chat.rollbackRun(session.sessionId, record.runId, ['src/a.ts']);
     expect(rollback.files).toEqual([{ path: 'src/a.ts', status: 'restored' }]);
     await expect(fs.readFile(path.join(workspace, 'src', 'a.ts'), 'utf8')).resolves.toBe('old\n');
+
+    await fs.rm(root, { recursive: true, force: true });
+  });
+});
+
+describe('全链路 e2e：运行轨迹', () => {
+  it('一轮结束后可按 Run 读取轨迹，且不含正文与工具参数', async () => {
+    const root = await fs.mkdtemp(path.join(tmpdir(), 'code-agent-trace-'));
+    const paths = new StoragePaths(root);
+    const logger = new SilentLogger();
+    const writer = new RunTraceWriter({ paths, logger });
+
+    const { client, transport, store } = await createHarness(
+      [
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [
+            {
+              id: 'call-write',
+              name: 'write_file',
+              arguments: { file_path: 'trace.txt', content: 'secret-body' },
+            },
+          ],
+        },
+        { role: 'assistant', content: '完成' },
+      ],
+      {
+        traceSink: writer,
+        runTrace: new WorkspaceRunTrace({ paths, logger }),
+      },
+    );
+
+    const recorder = observe(transport);
+    const stream = client.chat.send('写文件');
+    const frame = await recorder.waitFor(
+      (item) => item.kind === 'next' && (item.value as AgentEvent).type === 'tool_call_confirm',
+    );
+    const { toolCallId } = (frame.value as AgentEvent).data as { toolCallId: string };
+    await client.chat.confirmTool(toolCallId, true);
+    const end = await endOf(stream);
+    recorder.off();
+    expect(end.status).toBe('completed');
+
+    const session = await client.chat.getSession();
+    const record = (await store.load(session.sessionId)).runs[0]!;
+    await writer.flush();
+    const trace = await client.chat.getRunTrace(session.sessionId, record.runId);
+
+    expect(trace.status).toBe('complete');
+    const types = trace.entries.map((entry) => entry.type);
+    expect(types[0]).toBe('run_start');
+    expect(types).toContain('tool_start');
+    expect(types).toContain('tool_end');
+    expect(types.at(-1)).toBe('end');
+
+    const serialized = JSON.stringify(trace.entries);
+    expect(serialized).not.toContain('secret-body');
+    expect(serialized).not.toContain('trace.txt');
 
     await fs.rm(root, { recursive: true, force: true });
   });

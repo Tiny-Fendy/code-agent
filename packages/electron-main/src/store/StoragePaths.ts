@@ -7,8 +7,10 @@
  * 分区（v1）：
  *   <root>/config.json
  *   <root>/permissions.json
+ *   <root>/logs/app-YYYYMMDD.jsonl
  *   <root>/sessions/<sessionId>/meta.json
  *   <root>/sessions/<sessionId>/runs/<runId>.json
+ *   <root>/sessions/<sessionId>/runs/<runId>.trace.jsonl
  *   <root>/sessions/<sessionId>/summaries/<summaryId>.json
  *   <root>/sessions/<sessionId>/snapshots/
  */
@@ -42,6 +44,10 @@ export class StoragePaths {
     return path.join(this.root, 'permissions.json');
   }
 
+  logsDir(): string {
+    return path.join(this.root, 'logs');
+  }
+
   sessionsDir(): string {
     return path.join(this.root, 'sessions');
   }
@@ -61,6 +67,12 @@ export class StoragePaths {
   runFile(sessionId: string, runId: string): string {
     const name = requireSegment(runId, 'Run ID');
     return path.join(this.runsDir(sessionId), `${name}.json`);
+  }
+
+  /** 运行轨迹：一 Run 一文件，边跑边追加 */
+  traceFile(sessionId: string, runId: string): string {
+    const name = requireSegment(runId, 'Run ID');
+    return path.join(this.runsDir(sessionId), `${name}.trace.jsonl`);
   }
 
   summariesDir(sessionId: string): string {

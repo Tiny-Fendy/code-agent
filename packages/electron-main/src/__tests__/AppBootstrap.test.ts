@@ -92,6 +92,17 @@ vi.mock('../logger/index', () => ({
       h.logWarn(...args);
     }
   },
+  createAppLogger: () =>
+    new (class {
+      debug() {}
+      info(...args: unknown[]) {
+        h.logInfo(...args);
+      }
+      warn(...args: unknown[]) {
+        h.logWarn(...args);
+      }
+      error() {}
+    })(),
 }));
 
 import { AppBootstrap } from '../AppBootstrap';
