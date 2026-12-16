@@ -59,7 +59,7 @@
 
 - [x] 8.1 L2.5 VCR：cassette 格式 + 录制器 + 回放器 + 五类样本 + provider 事件/错误断言
 - [x] 8.2 L3 golden tasks：任务集 + 判定脚本 + 指标与轨迹断言 + 可重复执行说明
-- [ ] 8.3 验收剧本端到端（L2 全链路）+ 运行记录留档
+- [x] 8.3 验收剧本端到端（L2 全链路）+ 运行记录留档
 - [ ] 8.4 性能基线三项：测量脚本 + 首次记录入 `systems/performance.md`
 - [ ] 8.5 `sandbox: true` 验证与开启（或写明不开启原因）
 - [ ] 8.6 012 执行生命周期锚点评估结论
@@ -110,6 +110,20 @@
 - 偏差：**真实模型基线尚未跑**（无可用 API key），`reference.patch` 与自检只能证明判定链路可用；
   token 指标暂记 null——provider 流未解析 usage，属数据源缺口（见 §5.1）；
   `pnpm-lock.yaml` 未入库，`prepare` 的离线安装在无 store 缓存时需联网重试。
+
+### 8.3（2026-12-16）
+
+- 新增 `packages/electron-main/src/rpc/e2e/__tests__/acceptanceScript.e2e.test.ts`：
+  按蓝图 §2 走完整剧本——`read_file` → `edit_file` 改 3 个文件 → `run_command` 验证失败
+  → 只修坏的那一个 → 再验证通过 → `finish` → 读差异 → 逐文件审阅 → 全部回滚。
+- 剧本用 L2 MockProvider 驱动、真实工具与真实临时工作区；验证命令写入 `.agent/verification.json`，
+  使 `Run.verification` 走真实识别路径（不是测试伪造字段）。
+- 断言：两次 `run_command` 的退出码（1 → 0）、终局 `finished`、`changeSet.files` 三份、
+  `verification = passed`、落盘 `RunRecord` 一致、`getRunDiff` 三份差异逐文件可见、
+  轨迹两次 `tool_end` 且不含正文、全部回滚后文件回到初始内容且差异正文为空。
+- 留档：`packages/agent-core/openspec/systems/evaluation.md` §3 记录剧本步骤、断言口径与运行方式。
+- 验证：`pnpm check` 全绿（agent-core 371 / electron-main 239 / web 117 / rpc 93 / sse 110），边界 6 条通过。
+- 偏差：验收剧本的自动化形态是 L2（可重复、零成本）；真实模型走同一条剧本仍待 L3 基线（§5.2）。
 
 ## 5. 遗留待办
 

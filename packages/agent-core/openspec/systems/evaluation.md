@@ -114,3 +114,42 @@ CODE_AGENT_API_KEY=sk-xxx node scripts/l3/run.mjs --workspace .l3/workspace   # 
 - 真实模型抖动与成本都高：L3 不进 CI、不进 `pnpm check`，只在发布前或大改后手动跑。
 - 任务集规模小（5 个），只用于发现「明显退化」，不追求统计显著性。
 - 目标测试是隐藏测试：提示词必须把接口与行为写死，否则判定会变成「猜实现」。
+
+## 3. 验收剧本（蓝图 §2）
+
+蓝图的长远目标不写成功能列表，而锁定一条剧本：
+
+> 读代码 → 改 3 个文件 → 跑验证 → 失败 → 自修 → 通过 → 给出 diff → 逐文件审阅 → 回滚。
+
+### 3.1 落点
+
+`packages/electron-main/src/rpc/e2e/__tests__/acceptanceScript.e2e.test.ts`
+
+- **L2 形态**：MockProvider 剧本驱动，工具与文件系统真实执行，工作区是临时目录，零网络、零模型成本。
+- 验证命令写进 `.agent/verification.json`，`Run.verification` 走真实识别路径（命令相等才记），
+  不是测试里伪造的字段。
+- 真实模型走同一条剧本由 L3 承接（§2）：L2 证明链路能走通且可重复，L3 证明模型能自己走通。
+
+### 3.2 剧本步骤与断言
+
+| 步骤 | 观察点 |
+| --- | --- |
+| 读代码 | `read_file` 成功 |
+| 改 3 个文件 | `changeSet.files` 恰为 3 个路径 |
+| 跑验证（失败） | `run_command` 结果正文含 `退出码: 1` |
+| 自修 | 再次 `edit_file` 只改坏掉的那个文件 |
+| 跑验证（通过） | 结果正文含 `退出码: 0`；`Run.verification = passed` |
+| 给出 diff | `chat.getRunDiff` 三份差异逐文件可读，含 `-`/`+` 行 |
+| 逐文件审阅 | 差异路径集合与变更集一致 |
+| 回滚 | `chat.rollbackRun` 后三个文件内容回到本轮之前，差异正文为空 |
+
+轨迹断言：两次 `tool_end(run_command)` 都在，且轨迹序列化后不含文件正文。
+
+### 3.3 运行方式
+
+```bash
+pnpm --filter @code-agent/electron-main exec vitest run src/rpc/e2e/__tests__/acceptanceScript.e2e.test.ts
+```
+
+首次记录：2026-12-16，1/1 通过（`tool_call_result`、`changeSet`、`verification`、diff、trace、rollback 全链路断言）。
+
