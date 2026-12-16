@@ -62,7 +62,7 @@
 - [x] 8.3 验收剧本端到端（L2 全链路）+ 运行记录留档
 - [x] 8.4 性能基线三项：测量脚本 + 首次记录入 `systems/performance.md`
 - [x] 8.5 `sandbox: true` 验证与开启（或写明不开启原因）
-- [ ] 8.6 012 执行生命周期锚点评估结论
+- [x] 8.6 012 执行生命周期锚点评估结论
 - [ ] 8.7 收口：文档对齐、缺口计划状态、测试基线数字
 - [ ] 8.8 第八期分层测试补齐与 `pnpm check` 全绿
 
@@ -152,6 +152,26 @@
 - 文档：`docs/engineering/engineering-baseline.md` §8.5 从「待验证改进项」改为「已开启 + 证据」。
 - 偏差：冒烟只证明桥存在，未覆盖每个 RPC 方法的调用；功能回归由既有的全量测试与 e2e 承担。
 
+### 8.6（2026-12-16）
+
+评估 012 的三类锚点（`turn.start/end`、`llm.start/end`、`compact.start/end`），结论：**不补（暂缓）**。
+
+| 012 锚点 | 现在能否还原 | 来源 |
+| --- | --- | --- |
+| turn 起止 / 总耗时 | 能 | 轨迹 `run_start` / `end{durationMs}`（7.8），会话状态机提供终局 |
+| 压缩起止 | 能 | 轨迹 `compact{before, after}` + `context_compact` 事件 |
+| 工具起止 / 耗时 | 能 | `tool_start` / `tool_end{durationMs}` + `tool_call_start/result` |
+| 重试 | 能 | `llm_retry` 事件 + 轨迹 `retry` |
+| 单次 LLM 请求耗时 | **不能** | 现有事件只有 `message_complete`（结束），无开始时刻 |
+| 每轮 token | **不能** | provider 流未解析 `usage`（与 §5.1 同源） |
+
+判定依据（012 自己的三条标准）：唯一缺口「单次 LLM 请求耗时 / token」无法由已有事件推导，
+但它与 token 数据源同源，正确落点是 **provider 层解析 `usage` 后随一条事件带出**，
+而不是新开生命周期通道——后者会与 7.8 轨迹形成第二套生命周期真相（D-8.10）。
+触发重新评估：出现无法用现有事件定位的长任务卡顿，或需要按请求统计成本。
+
+本轮无代码改动；012 文档已补该结论（`packages/agent-core/openspec/changes/012-execution-lifecycle/design.md`）。
+
 ## 5. 遗留待办
 
 ### 5.1 token 指标无数据源（2026-12-16，8.2）
@@ -161,6 +181,8 @@
 - 影响：L3 报告里 token 一律为 `null`，只能看解决率 / 步数 / 耗时。
 - 接入点（未排期）：请求加 `stream_options: { include_usage: true }`，在 `message_complete`
   或单独事件里带出 usage，再由 `Session` 写入 `Run.usage`。属协议改动，需要单独立项。
+- 同源缺口（8.6 评估）：单次 LLM 请求耗时也无来源（只有 `message_complete`，没有开始时刻）；
+  与 token 一起在 provider 层补，不新开生命周期通道。
 
 ### 5.2 真实模型基线未跑（2026-12-16，8.2）
 

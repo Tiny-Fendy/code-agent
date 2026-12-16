@@ -3,6 +3,14 @@
 > **状态：待讨论，未排期。**
 > 本文只记录方案与待决问题，不含 tasks。待后续讨论收敛后再定优先级与排期。
 > 相关背景：日志与可观测性的边界讨论（诊断日志归内核、链路归宿主）。
+>
+> **2026-12-16 第八期评估结论：不补锚点（暂缓）。** 三类锚点中，
+> `turn.start/end` 与 `compact.start/end` 已被第七期的运行轨迹覆盖
+> （`run_start` / `end` / `compact` 条目，含 `durationMs`）；
+> 唯一仍无来源的是「单次 LLM 请求耗时与 token」，它与 token 数据源缺口同源，
+> 应随 `usage` 解析在 provider 层一起补（见第八期 change §5.1），
+> 而不是另开一条生命周期通道。触发重新评估的条件：出现无法用现有事件定位的长任务卡顿，
+> 或需要按请求统计成本。详见 `packages/electron-main/openspec/changes/010-evaluation-and-v1-closure/change.md` 8.6。
 
 ## 1. 定位
 
