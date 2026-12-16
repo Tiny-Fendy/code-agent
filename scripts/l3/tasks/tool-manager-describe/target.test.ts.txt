@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { ToolManager } from '../ToolManager.js';
+
+describe('ToolManager.describe', () => {
+  it('按注册顺序返回内置工具名与确认要求', () => {
+    const described = new ToolManager(process.cwd()).describe();
+
+    expect(described.map(item => item.name)).toEqual([
+      'list_dir',
+      'read_file',
+      'search_by_regex',
+      'write_file',
+      'edit_file',
+      'run_command',
+      'finish',
+      'ask_user',
+      'web_fetch',
+    ]);
+    expect(described.find(item => item.name === 'write_file')?.requiresConfirmation).toBe(true);
+    expect(described.find(item => item.name === 'read_file')?.requiresConfirmation).toBe(false);
+  });
+
+  it('只描述白名单内的工具', () => {
+    const manager = new ToolManager(process.cwd());
+    manager.setToolWhitelist(['read_file', 'finish']);
+
+    expect(manager.describe().map(item => item.name)).toEqual(['read_file', 'finish']);
+  });
+});

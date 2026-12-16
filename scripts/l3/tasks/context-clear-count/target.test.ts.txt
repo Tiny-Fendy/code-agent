@@ -1,0 +1,19 @@
+import { describe, expect, it } from 'vitest';
+import { ContextManager } from '../ContextManager.js';
+
+describe('ContextManager.clear 返回值', () => {
+  it('返回被清空的消息条数并清空历史', () => {
+    const context = new ContextManager();
+    context.addMessage({ role: 'system', content: 's' });
+    context.addMessage({ role: 'user', content: 'u' });
+    context.addMessage({ role: 'assistant', content: 'a' });
+
+    expect(context.clear()).toBe(3);
+    expect(context.getMessageCount()).toBe(0);
+    expect(context.getMessages()).toEqual([]);
+  });
+
+  it('空上下文返回 0', () => {
+    expect(new ContextManager().clear()).toBe(0);
+  });
+});

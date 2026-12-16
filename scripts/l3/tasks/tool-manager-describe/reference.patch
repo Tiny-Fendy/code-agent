@@ -1,0 +1,18 @@
+diff --git a/packages/agent-core/src/tools/ToolManager.ts b/packages/agent-core/src/tools/ToolManager.ts
+index dcbe8ba..a3b81e2 100644
+--- a/packages/agent-core/src/tools/ToolManager.ts
++++ b/packages/agent-core/src/tools/ToolManager.ts
+@@ -85,6 +85,13 @@ export class ToolManager {
+     return Array.from(this.tools.keys()).filter((name) => this.isToolAllowed(name));
+   }
+ 
++  /** 工具描述清单（UI 用）：按注册顺序返回白名单内工具名与确认要求 */
++  describe(): Array<{ name: string; requiresConfirmation: boolean }> {
++    return Array.from(this.tools.values())
++      .filter(tool => this.isToolAllowed(tool.name))
++      .map(tool => ({ name: tool.name, requiresConfirmation: tool.requiresConfirmation }));
++  }
++
+   /** 生成指定模式的工具白名单（只生成，不应用） */
+   getWhitelist(mode: ToolMode): string[] {
+     return generateToolWhitelist(Array.from(this.tools.values()), mode);

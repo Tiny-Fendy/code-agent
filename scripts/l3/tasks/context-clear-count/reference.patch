@@ -1,0 +1,18 @@
+diff --git a/packages/agent-core/src/context/ContextManager.ts b/packages/agent-core/src/context/ContextManager.ts
+index e006145..b46d672 100644
+--- a/packages/agent-core/src/context/ContextManager.ts
++++ b/packages/agent-core/src/context/ContextManager.ts
+@@ -67,9 +67,11 @@ export class ContextManager {
+       : null;
+   }
+ 
+-  /** 清空所有消息 */
+-  clear(): void {
++  /** 清空所有消息，返回被清空的条数 */
++  clear(): number {
++    const cleared = this.messages.length;
+     this.messages = [];
++    return cleared;
+   }
+ 
+   /**

@@ -1,0 +1,31 @@
+diff --git a/packages/agent-core/src/tools/support/truncate.ts b/packages/agent-core/src/tools/support/truncate.ts
+new file mode 100644
+index 0000000..9917636
+--- /dev/null
++++ b/packages/agent-core/src/tools/support/truncate.ts
+@@ -0,0 +1,25 @@
++/**
++ * 中段截断：保留头尾，中间以标记代替
++ *
++ * 供工具结果或日志展示使用：头尾通常是定位信息（路径、报错结尾），
++ * 中间的大段内容才是可以舍弃的部分。
++ */
++
++/** 截断标记生成（omitted 为被省略的字符数） */
++const marker = (omitted: number): string => `\n…[截断 ${omitted} 字符]…\n`;
++
++/**
++ * 保留头尾的截断
++ * @param text 原始文本
++ * @param maxChars 除标记外保留的字符数；<= 0 返回空串
++ */
++export function truncateMiddle(text: string, maxChars: number): string {
++  if (maxChars <= 0) return '';
++  if (text.length <= maxChars) return text;
++
++  const headChars = Math.floor(maxChars / 2);
++  const tailChars = maxChars - headChars;
++  const omitted = text.length - headChars - tailChars;
++
++  return text.slice(0, headChars) + marker(omitted) + text.slice(text.length - tailChars);
++}

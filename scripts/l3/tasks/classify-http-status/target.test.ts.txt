@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { classifyHttpStatus } from '../OpenAICompatible.js';
+
+const message = '[http] boom';
+
+describe('classifyHttpStatus', () => {
+  it('401 / 403 归 auth，不可重试', () => {
+    expect(classifyHttpStatus(401, message)).toMatchObject({ kind: 'auth', retryable: false, status: 401 });
+    expect(classifyHttpStatus(403, message)).toMatchObject({ kind: 'auth', retryable: false, status: 403 });
+  });
+
+  it('429 归 rate_limit，可重试', () => {
+    expect(classifyHttpStatus(429, message)).toMatchObject({
+      kind: 'rate_limit',
+      retryable: true,
+      status: 429,
+    });
+  });
+
+  it('5xx 归 server，可重试', () => {
+    expect(classifyHttpStatus(500, message)).toMatchObject({ kind: 'server', retryable: true, status: 500 });
+    expect(classifyHttpStatus(503, message)).toMatchObject({ kind: 'server', retryable: true, status: 503 });
+  });
+
+  it('408 归 network，可重试', () => {
+    expect(classifyHttpStatus(408, message)).toMatchObject({
+      kind: 'network',
+      retryable: true,
+      status: 408,
+    });
+  });
+
+  it('400 命中上下文超限特征归 context_limit', () => {
+    expect(
+      classifyHttpStatus(400, '[http] maximum context length exceeded'),
+    ).toMatchObject({ kind: 'context_limit', retryable: true, status: 400 });
+  });
+
+  it('其它 400 与未知状态归 bad_request，不可重试', () => {
+    expect(classifyHttpStatus(400, '[http] invalid parameter')).toMatchObject({
+      kind: 'bad_request',
+      retryable: false,
+      status: 400,
+    });
+    expect(classifyHttpStatus(418, message)).toMatchObject({
+      kind: 'bad_request',
+      retryable: false,
+      status: 418,
+    });
+  });
+
+  it('返回对象的 message 直接使用入参', () => {
+    expect(classifyHttpStatus(401, message).message).toBe(message);
+  });
+});

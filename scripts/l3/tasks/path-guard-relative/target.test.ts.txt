@@ -1,0 +1,45 @@
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { PathGuard, PathGuardError } from '../PathGuard.js';
+
+const dirs: string[] = [];
+
+async function workspace(): Promise<string> {
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(), 'path-guard-target-')));
+  dirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
+});
+
+describe('PathGuard.toRelative', () => {
+  it('项目根返回空串', async () => {
+    const dir = await workspace();
+
+    expect(new PathGuard(dir).toRelative(dir)).toBe('');
+  });
+
+  it('项目内绝对路径转成 posix 相对路径', async () => {
+    const dir = await workspace();
+    const guard = new PathGuard(dir);
+
+    expect(guard.toRelative(path.join(dir, 'src', 'a.ts'))).toBe('src/a.ts');
+  });
+
+  it('项目外路径抛 path_out_of_root', async () => {
+    const dir = await workspace();
+    const guard = new PathGuard(dir);
+    const outside = path.join(dir, '..', 'outside.ts');
+
+    expect(() => guard.toRelative(outside)).toThrow(PathGuardError);
+    try {
+      guard.toRelative(outside);
+    } catch (err) {
+      expect((err as PathGuardError).code).toBe('path_out_of_root');
+    }
+  });
+});

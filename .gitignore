@@ -40,3 +40,7 @@ coverage
 
 # Tool artifacts
 .trae-html-share-packages/
+
+# L3 评测工作区与报告（一次性 worktree，不入库）
+.l3/
+scripts/l3/reports/

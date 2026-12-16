@@ -21,6 +21,7 @@
 - [工具系统（ToolManager、工具生命周期）](./tool-system.md)
 - [LLM 接入（Provider 抽象与三层拆分）](./llm-provider.md)
 - [日志系统（Logger 接口与实现）](./logging.md)
+- [评测（L2.5 录制回放与 L3 golden tasks）](./evaluation.md)
 
 ## 更新时机
 

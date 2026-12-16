@@ -1,0 +1,19 @@
+{
+  "id": "tool-manager-describe",
+  "title": "给 ToolManager 增加 describe() 描述接口",
+  "commit": "f3ace61",
+  "prompt": "在 packages/agent-core/src/tools/ToolManager.ts 里给 ToolManager 增加一个给 UI 用的只读描述接口：\n\ndescribe(): Array<{ name: string; requiresConfirmation: boolean }>\n\n- 按注册顺序返回当前白名单内全部工具的名称与是否需要用户确认；\n- 不改变现有方法（getDefinitions / getToolNames / isDestructive 等）的行为；\n- 只改这一个文件。\n\n改完请自行运行相关测试确认没有回归。",
+  "targetTest": {
+    "path": "packages/agent-core/src/tools/__tests__/tool-describe.target.test.ts",
+    "command": "pnpm --filter @code-agent/agent-core exec vitest run src/tools/__tests__/tool-describe.target.test.ts"
+  },
+  "baselineCommand": "pnpm build:packages && pnpm check",
+  "trace": {
+    "mustRead": [
+      "packages/agent-core/src/tools/ToolManager.ts"
+    ],
+    "mustRun": [
+      "pnpm"
+    ]
+  }
+}

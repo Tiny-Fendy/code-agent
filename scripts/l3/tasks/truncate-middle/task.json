@@ -1,0 +1,19 @@
+{
+  "id": "truncate-middle",
+  "title": "新增 truncateMiddle 截断工具函数",
+  "commit": "f3ace61",
+  "prompt": "新增文件 packages/agent-core/src/tools/support/truncate.ts，导出一个不依赖 IO 的纯函数：\n\ntruncateMiddle(text: string, maxChars: number): string\n\n规则：\n- maxChars <= 0 时返回空串；\n- text.length <= maxChars 时原样返回 text；\n- 否则保留头尾：headChars = Math.floor(maxChars / 2)，tailChars = maxChars - headChars；\n  中间插入标记 `\\n…[截断 ${omitted} 字符]…\\n`，其中 omitted = text.length - headChars - tailChars；\n  返回 text.slice(0, headChars) + 标记 + text.slice(text.length - tailChars)。\n\n不修改现有文件，具名导出 truncateMiddle。改完请自行运行相关测试确认。",
+  "targetTest": {
+    "path": "packages/agent-core/src/tools/support/__tests__/truncate.target.test.ts",
+    "command": "pnpm --filter @code-agent/agent-core exec vitest run src/tools/support/__tests__/truncate.target.test.ts"
+  },
+  "baselineCommand": "pnpm build:packages && pnpm check",
+  "trace": {
+    "mustRead": [
+      "packages/agent-core/src/tools/support/"
+    ],
+    "mustRun": [
+      "pnpm"
+    ]
+  }
+}

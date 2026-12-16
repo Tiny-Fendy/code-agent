@@ -1,0 +1,19 @@
+{
+  "id": "context-clear-count",
+  "title": "ContextManager.clear 返回清空条数",
+  "commit": "f3ace61",
+  "prompt": "packages/agent-core/src/context/ContextManager.ts 的 clear() 现在返回 void。设置页需要显示「已清空 N 条」，请把它改成返回被清空的消息条数：\n\nclear(): number\n\n- 返回调用前已有的消息条数；空上下文调用返回 0；\n- 消息列表仍被清空，getMessages() 返回空数组；\n- 其它方法与行为不变，只改这一个文件。\n\n改完请自行运行相关测试确认没有回归。",
+  "targetTest": {
+    "path": "packages/agent-core/src/context/__tests__/context-clear.target.test.ts",
+    "command": "pnpm --filter @code-agent/agent-core exec vitest run src/context/__tests__/context-clear.target.test.ts"
+  },
+  "baselineCommand": "pnpm build:packages && pnpm check",
+  "trace": {
+    "mustRead": [
+      "packages/agent-core/src/context/ContextManager.ts"
+    ],
+    "mustRun": [
+      "pnpm"
+    ]
+  }
+}

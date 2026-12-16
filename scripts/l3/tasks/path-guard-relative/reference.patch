@@ -1,0 +1,22 @@
+diff --git a/packages/agent-core/src/tools/support/PathGuard.ts b/packages/agent-core/src/tools/support/PathGuard.ts
+index b4be8ab..76b3313 100644
+--- a/packages/agent-core/src/tools/support/PathGuard.ts
++++ b/packages/agent-core/src/tools/support/PathGuard.ts
+@@ -132,4 +132,17 @@ export class PathGuard {
+   getProjectRoot(): string {
+     return this.projectRoot;
+   }
++
++  /**
++   * 绝对路径转项目相对路径（posix 分隔符）
++   *
++   * 等于项目根返回空串；项目外抛 path_out_of_root。
++   */
++  toRelative(absPath: string): string {
++    const abs = path.resolve(absPath);
++    if (!this.isWithinProject(abs)) {
++      throw new PathGuardError('path_out_of_root', `路径 "${absPath}" 超出项目目录范围`);
++    }
++    return path.relative(this.projectRoot, abs).split(path.sep).join('/');
++  }
+ }

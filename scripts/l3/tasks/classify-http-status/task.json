@@ -1,0 +1,19 @@
+{
+  "id": "classify-http-status",
+  "title": "抽出 classifyHttpStatus 函数",
+  "commit": "f3ace61",
+  "prompt": "packages/agent-core/src/llm/OpenAICompatible.ts 的 classifySSEError 目前把 SSE 错误翻译与 HTTP 状态码分类写在一起。请把按状态码分类的部分抽成导出函数，行为保持不变：\n\nclassifyHttpStatus(status: number, message: string): LLMErrorData\n\n- 401/403 → auth，不可重试，带 status；\n- 429 → rate_limit，可重试，带 status；\n- >=500 → server，可重试，带 status；\n- 408 → network，可重试，带 status；\n- 400 且 message 命中上下文超限特征（沿用现有正则）→ context_limit，可重试，带 status；\n- 其它 400 与未知状态 → bad_request，不可重试，带 status；\n- 返回对象的 message 直接使用入参 message，hint 沿用现有文案。\n\nclassifySSEError 改为调用它，`[type] ` 前缀的拼接保持原样；timeout / network / parse 三个分支不变。只改这一个文件，改完请自行运行相关测试确认没有回归。",
+  "targetTest": {
+    "path": "packages/agent-core/src/llm/__tests__/classify-http.target.test.ts",
+    "command": "pnpm --filter @code-agent/agent-core exec vitest run src/llm/__tests__/classify-http.target.test.ts"
+  },
+  "baselineCommand": "pnpm build:packages && pnpm check",
+  "trace": {
+    "mustRead": [
+      "packages/agent-core/src/llm/OpenAICompatible.ts"
+    ],
+    "mustRun": [
+      "pnpm"
+    ]
+  }
+}

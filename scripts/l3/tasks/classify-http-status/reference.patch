@@ -1,0 +1,30 @@
+diff --git a/packages/agent-core/src/llm/OpenAICompatible.ts b/packages/agent-core/src/llm/OpenAICompatible.ts
+index 35563db..41dfa14 100644
+--- a/packages/agent-core/src/llm/OpenAICompatible.ts
++++ b/packages/agent-core/src/llm/OpenAICompatible.ts
+@@ -71,6 +71,16 @@ export function classifySSEError(err: SSEClientError): LLMErrorData {
+   }
+ 
+   const status = err.status ?? 0;
++  return classifyHttpStatus(status, message);
++}
++
++/**
++ * HTTP 状态码 → 九类错误翻译（provider 层职责）
++ *
++ * 与传输细节解耦：只要拿到状态码与错误文案即可分类，
++ * 便于 classifySSEError 之外（例如非流式请求）复用同一套口径。
++ */
++export function classifyHttpStatus(status: number, message: string): LLMErrorData {
+   if (status === 401 || status === 403) {
+     return {
+       message,
+@@ -102,7 +112,7 @@ export function classifySSEError(err: SSEClientError): LLMErrorData {
+     return { message, kind: 'network', retryable: true, status, hint: '请求超时，正在重试' };
+   }
+   if (status === 400) {
+-    if (CONTEXT_LIMIT_PATTERN.test(err.message)) {
++    if (CONTEXT_LIMIT_PATTERN.test(message)) {
+       return {
+         message,
+         kind: 'context_limit',

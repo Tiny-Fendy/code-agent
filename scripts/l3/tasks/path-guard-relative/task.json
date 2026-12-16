@@ -1,0 +1,19 @@
+{
+  "id": "path-guard-relative",
+  "title": "PathGuard 增加绝对路径转相对路径",
+  "commit": "f3ace61",
+  "prompt": "packages/agent-core/src/tools/support/PathGuard.ts 的 PathGuard 需要一个把绝对路径转成项目相对路径的方法（日志与 UI 展示用）：\n\ntoRelative(absPath: string): string\n\n- 路径等于项目根：返回空串 ''；\n- 路径在项目根内：返回以 / 分隔的相对路径（Windows 分隔符也要归一化）；\n- 路径在项目根外：抛 PathGuardError，错误码 path_out_of_root；\n- 不改现有校验方法的行为，只改这一个文件。\n\n改完请自行运行相关测试确认没有回归。",
+  "targetTest": {
+    "path": "packages/agent-core/src/tools/support/__tests__/path-guard-relative.target.test.ts",
+    "command": "pnpm --filter @code-agent/agent-core exec vitest run src/tools/support/__tests__/path-guard-relative.target.test.ts"
+  },
+  "baselineCommand": "pnpm build:packages && pnpm check",
+  "trace": {
+    "mustRead": [
+      "packages/agent-core/src/tools/support/PathGuard.ts"
+    ],
+    "mustRun": [
+      "pnpm"
+    ]
+  }
+}

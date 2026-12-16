@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { truncateMiddle } from '../truncate.js';
+
+describe('truncateMiddle', () => {
+  it('不超限时原样返回', () => {
+    expect(truncateMiddle('short', 5)).toBe('short');
+    expect(truncateMiddle('short', 10)).toBe('short');
+  });
+
+  it('maxChars <= 0 返回空串', () => {
+    expect(truncateMiddle('anything', 0)).toBe('');
+    expect(truncateMiddle('anything', -3)).toBe('');
+  });
+
+  it('超限时保留头尾并插入截断标记', () => {
+    const text = 'abcdefghij';
+
+    expect(truncateMiddle(text, 4)).toBe('ab\n…[截断 6 字符]…\nij');
+    expect(truncateMiddle(text, 5)).toBe('ab\n…[截断 5 字符]…\nhij');
+  });
+
+  it('标记数量与被省略字符一致', () => {
+    const text = 'x'.repeat(100);
+    const result = truncateMiddle(text, 10);
+
+    expect(result).toContain('截断 90 字符');
+    expect(result.startsWith('xxxxx')).toBe(true);
+    expect(result.endsWith('xxxxx')).toBe(true);
+  });
+});

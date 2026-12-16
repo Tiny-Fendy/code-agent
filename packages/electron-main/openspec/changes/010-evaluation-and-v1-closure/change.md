@@ -58,7 +58,7 @@
 ## 3. 任务清单
 
 - [x] 8.1 L2.5 VCR：cassette 格式 + 录制器 + 回放器 + 五类样本 + provider 事件/错误断言
-- [ ] 8.2 L3 golden tasks：任务集 + 判定脚本 + 指标与轨迹断言 + 可重复执行说明
+- [x] 8.2 L3 golden tasks：任务集 + 判定脚本 + 指标与轨迹断言 + 可重复执行说明
 - [ ] 8.3 验收剧本端到端（L2 全链路）+ 运行记录留档
 - [ ] 8.4 性能基线三项：测量脚本 + 首次记录入 `systems/performance.md`
 - [ ] 8.5 `sandbox: true` 验证与开启（或写明不开启原因）
@@ -87,6 +87,48 @@
   仓库内样本由协议样本按真实响应形态构造，**尚未用真实 key 录制**；
   录制器已就绪，拿到凭证后逐场景重录即可，格式与断言不用改。
 
+### 8.2（2026-12-16）
+
+- 纯逻辑（`packages/agent-core/src/evaluation/`，不进公共 API）：
+  `types.ts`（任务 / 观测 / 判定数据结构）、`judge.ts`（目标测试 + 基线 + 轨迹断言 → 逐项证据）、
+  `report.ts`（解决率 / 平均步数 / token / 耗时，token 无数据时为 null 并标注样本数）。
+- 任务集 `scripts/l3/tasks/`：5 个 agent-core 小改动（`tool-manager-describe`、`context-clear-count`、
+  `truncate-middle`、`path-guard-relative`、`classify-http-status`），每个含 `task.json`（提示词 /
+  固定 commit `f3ace61` / 目标测试落点与命令 / 基线命令 / 轨迹断言）、`target.test.ts.txt`（隐藏测试）、
+  `reference.patch`（仅用于自检）。
+- 编排：`scripts/l3/prepare.mjs`（一次性 `git worktree` + 依赖 + `build:packages`）、
+  `scripts/l3/run.mjs`（`--self-check` 用参考补丁验证判定链路；真实模式驱动 `Agent`、确认一律放行、
+  跑目标测试与基线、还原工作区、输出 JSON 报告到 `scripts/l3/reports/`）。
+- 判定口径：`agent-finished` / `target-test` / `no-regression` / `trace-read:*` / `trace-run:*`；
+  基线命令为 `pnpm build:packages && pnpm check`（跨包 typecheck 与测试走 `dist`，不重建会看不到改动）。
+- 测试 14 例（`src/evaluation/__tests__/evaluation.test.ts`）：判定各分支、轨迹提取、汇总口径（含空集与 null token）。
+- 自检结果：5/5 PASS（目标测试与基线均通过），报告留档 `scripts/l3/reports/self-check-*.json`。
+- 验证：`pnpm build:agent && pnpm build:contracts && pnpm check` 全绿（agent-core 371 / electron-main 238 /
+  web 117 / rpc 93 / sse 110），依赖边界 6 条通过。
+- 文档：新增 `packages/agent-core/openspec/systems/evaluation.md`（L2.5 / L3 两层的接入点、样本、
+  判定、指标、隔离与限制）。
+- 偏差：**真实模型基线尚未跑**（无可用 API key），`reference.patch` 与自检只能证明判定链路可用；
+  token 指标暂记 null——provider 流未解析 usage，属数据源缺口（见 §5.1）；
+  `pnpm-lock.yaml` 未入库，`prepare` 的离线安装在无 store 缓存时需联网重试。
+
 ## 5. 遗留待办
 
-（按任务追加）
+### 5.1 token 指标无数据源（2026-12-16，8.2）
+
+- 现状：`OpenAICompatibleProvider` 只翻译 `content` / `tool_calls`，不解析流末的 `usage`；
+  `RunUsage` 字段从第三期起已在落盘 schema 里预留，但没有任何写入方。
+- 影响：L3 报告里 token 一律为 `null`，只能看解决率 / 步数 / 耗时。
+- 接入点（未排期）：请求加 `stream_options: { include_usage: true }`，在 `message_complete`
+  或单独事件里带出 usage，再由 `Session` 写入 `Run.usage`。属协议改动，需要单独立项。
+
+### 5.2 真实模型基线未跑（2026-12-16，8.2）
+
+- 现状：harness 与判定链路已用参考补丁自检通过（5/5），但没有 API key，未产出真实模型基线。
+- 下一步：拿到凭证后执行
+  `node scripts/l3/prepare.mjs && CODE_AGENT_API_KEY=… node scripts/l3/run.mjs --workspace .l3/workspace`，
+  把 `scripts/l3/reports/l3-*.json` 的结论回填 `openspec/systems/evaluation.md` 与 §4。
+
+### 5.3 VCR 样本待真实录制（2026-12-16，8.1）
+
+- 现状：样本按真实响应形态构造，协议字段与真实 provider 一致，但未用真实 key 录制。
+- 下一步：`node scripts/record-vcr.mjs` 逐场景重录；格式与断言不变，版本号不升。
