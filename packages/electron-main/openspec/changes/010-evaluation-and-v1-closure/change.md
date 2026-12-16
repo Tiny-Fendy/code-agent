@@ -64,7 +64,7 @@
 - [x] 8.5 `sandbox: true` 验证与开启（或写明不开启原因）
 - [x] 8.6 012 执行生命周期锚点评估结论
 - [x] 8.7 收口：文档对齐、缺口计划状态、测试基线数字
-- [ ] 8.8 第八期分层测试补齐与 `pnpm check` 全绿
+- [x] 8.8 第八期分层测试补齐与 `pnpm check` 全绿
 
 ## 4. 实现结果与偏差
 
@@ -184,6 +184,20 @@
 - `docs/planning/phase2-gap-plan.md` §5：`sandbox` / 变更审阅 / 验证路径 / 012 四项状态收敛，
   过期期次引用改为实际结论。
 - 未改动代码；`pnpm check` 留到 8.8 作为最终门禁复核。
+
+### 8.8（2026-12-16）
+
+- 分层测试：本期新增 L1 14 例（evaluation 判定与汇总）、L2 1 例（验收剧本端到端）、
+  L2.5 9 例（VCR）、窗口测试 1 处断言更新（sandbox / preload 路径）；
+  其余行为由既有的包内 colocate 测试覆盖，未发现需要补测的缺口。
+- 门禁复核：`pnpm build:agent && pnpm build:contracts && pnpm check` 全绿——
+  **930 项测试**（agent-core 371 / electron-main 239 / web 117 / rpc 93 / sse 110），
+  92 个测试文件，依赖边界 6 条规则通过；全仓无 `.skip` / `.only`。
+- 与 §1.1 口径一致性：数字与 `docs/planning/v1-delivery-plan.md` §1.1 的收口数字一致；
+  性能与 L3 脚本不在 `check` 内（D-8.8）。
+- 结束判定逐条对照：L3 harness 可重复执行（自检 5/5，真实基线待 key，见 §5.2）；
+  验收剧本端到端跑通并留档；三项性能有首次记录且无劣化项（冷缓存首次超线见 §5.4）；
+  `sandbox: true` 已开启并有冒烟证据；`pnpm check` 全绿、无 `.skip` / `.only`。
 
 ## 5. 遗留待办
 
