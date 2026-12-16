@@ -1,0 +1,21 @@
+{
+  "cassetteVersion": 1,
+  "recordedAt": "2026-12-16T02:18:00.000Z",
+  "request": {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "body": "{\"model\":\"deepseek-chat\",\"messages\":[{\"role\":\"user\",\"content\":\"只输出一个词\"}],\"stream\":true}"
+  },
+  "exchanges": [
+    {
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "transfer-encoding": "chunked"
+      },
+      "chunks": [
+        ": keep-alive\n\n"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "cassetteVersion": 1,
+  "recordedAt": "2026-12-16T02:16:00.000Z",
+  "request": {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "body": "{\"model\":\"deepseek-chat\",\"messages\":[{\"role\":\"user\",\"content\":\"输出一段 JSON\"}],\"stream\":true}"
+  },
+  "exchanges": [
+    {
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "transfer-encoding": "chunked"
+      },
+      "chunks": [
+        "data: {\"id\":\"chatcmpl-vcr-malformed\",\"object\":\"chat.completion.chunk\",\"created\":1765843400,\"model\":\"deepseek-chat\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-vcr-malformed\",\"object\":\"chat.completion.chunk\",\"created\":1765843400,\"model\":\"deepseek-chat\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"截断的\n\n",
+        "data: [DONE]\n\n"
+      ]
+    }
+  ]
+}

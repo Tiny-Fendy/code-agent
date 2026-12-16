@@ -1,0 +1,21 @@
+{
+  "cassetteVersion": 1,
+  "recordedAt": "2026-12-16T02:14:00.000Z",
+  "request": {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "body": "{\"model\":\"deepseek-chat\",\"messages\":[{\"role\":\"user\",\"content\":\"连续快速回答十个问题\"}],\"stream\":true}"
+  },
+  "exchanges": [
+    {
+      "status": 429,
+      "headers": {
+        "content-type": "application/json",
+        "retry-after": "2"
+      },
+      "chunks": [
+        "{\"error\":{\"message\":\"Rate limit reached for requests\",\"type\":\"rate_limit_error\",\"code\":\"rate_limit_exceeded\"}}"
+      ]
+    }
+  ]
+}

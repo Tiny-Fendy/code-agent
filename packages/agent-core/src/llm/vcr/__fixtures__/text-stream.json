@@ -1,0 +1,27 @@
+{
+  "cassetteVersion": 1,
+  "recordedAt": "2026-12-16T02:10:00.000Z",
+  "request": {
+    "method": "POST",
+    "url": "https://api.deepseek.com/v1/chat/completions",
+    "body": "{\"model\":\"deepseek-chat\",\"messages\":[{\"role\":\"user\",\"content\":\"用一句话说明什么是 SSE\"}],\"stream\":true}"
+  },
+  "exchanges": [
+    {
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream; charset=utf-8",
+        "transfer-encoding": "chunked"
+      },
+      "chunks": [
+        ": keep-alive\n\n",
+        "data: {\"id\":\"chatcmpl-vcr-text\",\"object\":\"chat.completion.chunk\",\"created\":1765843200,\"model\":\"deepseek-chat\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-vcr-text\",\"object\":\"chat.completion.chunk\",\"created\":1765843200,\"model\":\"deepseek-chat\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"SSE（Server-Sent Events）\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-vcr-text\",\"object\":\"chat.completion.chunk\",\"created\":1765843200,\"model\":\"deepseek-chat\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"是一种基于 HTTP 的\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-vcr-text\",\"object\":\"chat.completion.chunk\",\"created\":1765843200,\"model\":\"deepseek-chat\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"服务器单向推送事件的协议。\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-vcr-text\",\"object\":\"chat.completion.chunk\",\"created\":1765843200,\"model\":\"deepseek-chat\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n"
+      ]
+    }
+  ]
+}

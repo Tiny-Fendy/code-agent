@@ -1,0 +1,92 @@
+# 变更记录：第八期（评测与 v1 收口）
+
+- 日期 / 期次：2026-12-16 / 第八期（评测与 v1 收口）
+- 触发类型：原计划（[v1-delivery-plan §2 第八期](../../../../../docs/planning/v1-delivery-plan.md)）
+- 影响层：测试基建、性能记录、文档收口、Electron 窗口安全开关
+- 原方案：[v1-delivery-plan 第八期](../../../../../docs/planning/v1-delivery-plan.md#第八期评测与-v1-收口)、
+  [工程基线 §5.1 / §5.2 测试分层](../../../../../docs/engineering/engineering-baseline.md)、
+  [工程基线 §9.1 性能指标](../../../../../docs/engineering/engineering-baseline.md)、
+  [蓝图 §2 验收剧本 / §4.9 评测](../../../../../docs/blueprint/agent-v1-blueprint.md)
+
+## 0. 记录载体说明
+
+沿用 006–009 的单文件承载方式：范围、决策、任务与验收写在本文；实现完成后在 §4 补结果与偏差。
+本期不引入新业务能力，只补齐「可执行证据」与收口文档，因此大部分交付物是测试、脚本与记录。
+
+## 1. 范围
+
+### 1.1 本期做
+
+1. **L2.5 录制回放（VCR）**：版本化 cassette 格式、录制器（真实端点，显式运行）、回放器（离线，
+   注入 `fetch` 接缝），样本覆盖文本流 / 工具调用流 / 429 / 畸形 data / 无 `[DONE]` 五类；
+   断言只落在 `OpenAICompatibleProvider` 的事件序列与错误分类上。
+2. **L3 golden tasks harness**：5 个来自本仓库的真实任务，固定 commit 与目标测试；判定脚本 =
+   目标测试通过 + 全量测试不回归；记录解决率、步数、token、耗时；轨迹断言（读过相关文件、跑过验证）。
+   harness 可重复执行，真实运行按需触发，不进入 `pnpm check`。
+3. **验收剧本端到端**：按蓝图 §2 走完「读代码 → 改 3 个文件 → 跑验证 → 失败 → 自修 → 通过 →
+   diff → 逐文件审阅 → 回滚」，用 L2 剧本驱动、真实工具与真实临时工作区，结果留档。
+4. **性能基线三项**：冷启动、事件转发延迟、200 轮堆内存；脚本化测量 + 首次记录写入 `systems/`。
+5. **`sandbox: true` 验证**：核对 preload 产物单文件且只依赖 Electron 内置模块，验证通过则开启；
+   不通过则保留 `sandbox: false` 并写明原因。
+6. **012 执行生命周期锚点评估**：只给结论，不默认补锚点。
+7. **收口**：文档与实现对齐、缺口计划状态更新、测试基线数字更新。
+
+### 1.2 本期不做
+
+- 不新增业务功能，不改事件协议；除非证据显示现有事件无法还原验收剧本（见 D-8.10）。
+- 不做公开 benchmark 对比（蓝图 §4.9：公开 benchmark 不作为日常迭代手段）。
+- L3 不进入 CI / `pnpm check`：依赖真实模型与网络，抖动与成本不可控。
+- 不做 web 端性能（渲染性能、包体积）基线，指标范围按基线 §9.1 只覆盖主进程三项。
+- 不补权限持久化 / Plan 模式 / TodoWrite（第九期，条件期次）。
+
+## 2. 设计决策
+
+| 编号 | 决策 | 理由 |
+| --- | --- | --- |
+| D-8.1 | VCR 的接入点是**全局 `fetch`**，不改 `OpenAICompatibleProvider` 生产代码 | `SSEClient` 已支持 `fetchImpl`，默认取全局 `fetch`；从 `fetch` 层注入即可让真实 SSE 解析、累积器、错误分类全部走原路径，测试与生产同构 |
+| D-8.2 | cassette 为**版本化原始帧**：`{ cassetteVersion, recordedAt, request, exchanges[] }`，每帧是 SSE 原始文本 | 保留字节级真实（多行 `data:`、注释、畸形 JSON），解析逻辑不被回放层绕过；协议变化时版本号失配直接报错，不静默回退 |
+| D-8.3 | 错误路径由**帧层面**表达（非 2xx 状态、畸形 data、无 `[DONE]`），回放层不伪造 `SSEClientError` | 否则测的是回放器而不是 provider 的错误翻译 |
+| D-8.4 | 回放零延迟顺序推流；录制器只在显式脚本中使用，样本目录 `packages/agent-core/src/llm/vcr/__fixtures__/` | 回放要秒级稳定；录制需要真实 key 与网络，不能成为 check 的前置 |
+| D-8.5 | L3 判定唯一标准 = **目标测试通过 + 全量测试不回归**；模型自述与人工观察不计分 | 蓝图 §4.9「判定必须客观可执行」 |
+| D-8.6 | 验收剧本的自动化形态是 **L2 剧本 + 真实工具 + 真实临时工作区**；真实模型的同一剧本由 L3 承接 | 两者分工：L2 证明链路能走通且可重复，L3 证明模型能自己走通；混在一起会既不稳定又难定位 |
+| D-8.7 | 性能测量口径：冷启动 = 主进程打点（`app.whenReady` → 窗口 `did-finish-load`）；事件转发延迟 = RPC 帧两侧时间戳差值取中位数；堆内存 = 200 轮假事件，比较前 50 轮与后 50 轮的 `heapUsed` 均值 | 与基线 §9.1 一一对应；只做量级判断，不设硬门槛 |
+| D-8.8 | 性能脚本与 L3 脚本都不进 `pnpm check`；`check` 只保留可重复的轻量断言（如进程内事件转发延迟上限） | 噪声、耗时与外部依赖都不该阻塞日常提交 |
+| D-8.9 | `sandbox: true` 先验证再开启：preload 必须单文件、只 import `electron` 内置模块；不满足则不开并记录 | 基线 §8.5：`sandbox: false` 是既成事实而非决定 |
+| D-8.10 | 012 执行生命周期锚点**默认不补**：现有 `step` / `tool_start` / `tool_end` / `retry` / `compact` 事件与 7.8 轨迹已能还原剧本 | 蓝图 §4.8 要求克制；新增锚点会与轨迹形成第二套生命周期真相 |
+| D-8.11 | 收口只改「状态与数字」，不改已定决策；缺口计划逐项写「已吸收 / 仍缺失 / 不做」 | 避免收口期顺手改范围，导致下一期前提漂移 |
+
+## 3. 任务清单
+
+- [x] 8.1 L2.5 VCR：cassette 格式 + 录制器 + 回放器 + 五类样本 + provider 事件/错误断言
+- [ ] 8.2 L3 golden tasks：任务集 + 判定脚本 + 指标与轨迹断言 + 可重复执行说明
+- [ ] 8.3 验收剧本端到端（L2 全链路）+ 运行记录留档
+- [ ] 8.4 性能基线三项：测量脚本 + 首次记录入 `systems/performance.md`
+- [ ] 8.5 `sandbox: true` 验证与开启（或写明不开启原因）
+- [ ] 8.6 012 执行生命周期锚点评估结论
+- [ ] 8.7 收口：文档对齐、缺口计划状态、测试基线数字
+- [ ] 8.8 第八期分层测试补齐与 `pnpm check` 全绿
+
+## 4. 实现结果与偏差
+
+### 8.1（2026-12-16）
+
+- 新增 `packages/agent-core/src/llm/vcr/`：`types.ts`（cassette 格式 + 校验，版本失配即抛错）、
+  `replay.ts`（`createReplayFetch`：按交换顺序零延迟推流，非 2xx 用文本响应表达，failure 用 fetch 拒绝表达，
+  过滤 `content-encoding` / `content-length` / `transfer-encoding`）、`record.ts`（`createRecordingFetch`：
+  响应体 tee 分流，边转发边落块；连接失败记 `failure`）。
+- 样本目录 `src/llm/vcr/__fixtures__/`：`text-stream`（含 `: keep-alive` 注释行）、`tool-call-stream`
+  （arguments 分三段拼接）、`rate-limit-429`、`malformed-data`、`broken-stream`（无 `[DONE]` 且无内容）。
+- 录制器 `scripts/record-vcr.mjs`：需 `CODE_AGENT_API_KEY`，读 `agent-core/dist`，可选 `--tools`；
+  只在显式运行时录制，不进入 `pnpm check`。
+- 测试 9 例（`src/llm/vcr/__tests__/vcr.test.ts`）：文本流事件序列与拼接、工具调用增量与最终参数、
+  429 → `rate_limit`、畸形 data → `invalid_output`、无 `[DONE]` → `stream_broken`、
+  版本失配构造即抛错、交换耗尽 → `network`、录制→回放事件序列一致、连接失败录制与回放同构。
+- 验证：`pnpm build:agent && pnpm build:contracts && pnpm check` 全绿（agent-core 357 / electron-main 238 /
+  web 117 / rpc 93 / sse 110），依赖边界 6 条通过。
+- 偏差：生产代码零改动——回放接在 `SSEClient` 默认使用的全局 `fetch` 上（D-8.1）；
+  仓库内样本由协议样本按真实响应形态构造，**尚未用真实 key 录制**；
+  录制器已就绪，拿到凭证后逐场景重录即可，格式与断言不用改。
+
+## 5. 遗留待办
+
+（按任务追加）
