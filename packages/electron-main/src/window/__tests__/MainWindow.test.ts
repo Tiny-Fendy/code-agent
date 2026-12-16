@@ -82,18 +82,19 @@ describe('MainWindow 创建与安全配置', () => {
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
+        sandbox: true,
       },
     });
   });
 
-  it('preload 指向构建产物目录下的 preload/index.mjs', () => {
+  it('preload 指向构建产物目录下的 preload/index.js（沙箱要求单文件 CJS）', () => {
     delete process.env.ELECTRON_RENDERER_URL;
 
     new MainWindow({ logger });
 
     const preload = lastWindow().options.webPreferences.preload as string;
     expect(path.normalize(preload)).toBe(
-      path.normalize(path.join(import.meta.dirname, '../../../src/preload/index.mjs')),
+      path.normalize(path.join(import.meta.dirname, '../../../src/preload/index.js')),
     );
   });
 });

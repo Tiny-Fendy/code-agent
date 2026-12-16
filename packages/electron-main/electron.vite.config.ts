@@ -29,7 +29,16 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
         },
+        // 只把 electron 当外部依赖，其余全部打包进单文件：
+        // 沙箱化 preload 不能 require 外部包（sandbox: true 的前置条件）
+        external: ['electron'],
+        output: {
+          format: 'cjs',
+          entryFileNames: 'index.js',
+        },
       },
+      // electron-vite 默认把 dependencies 外部化；把 rpc 包排除后才会被打进单文件
+      externalizeDeps: { exclude: ['@code-agent/rpc'] },
     },
   },
   renderer: {

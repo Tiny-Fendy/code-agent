@@ -61,7 +61,7 @@
 - [x] 8.2 L3 golden tasks：任务集 + 判定脚本 + 指标与轨迹断言 + 可重复执行说明
 - [x] 8.3 验收剧本端到端（L2 全链路）+ 运行记录留档
 - [x] 8.4 性能基线三项：测量脚本 + 首次记录入 `systems/performance.md`
-- [ ] 8.5 `sandbox: true` 验证与开启（或写明不开启原因）
+- [x] 8.5 `sandbox: true` 验证与开启（或写明不开启原因）
 - [ ] 8.6 012 执行生命周期锚点评估结论
 - [ ] 8.7 收口：文档对齐、缺口计划状态、测试基线数字
 - [ ] 8.8 第八期分层测试补齐与 `pnpm check` 全绿
@@ -137,6 +137,20 @@
 - 验证：`pnpm check` 全绿（agent-core 371 / electron-main 239 / web 117 / rpc 93 / sse 110），边界 6 条通过。
 - 偏差：事件转发口径是进程内 loopback（不含 Electron IPC 与 React 渲染），不能当作用户可感知延迟；
   UI 侧真实时延仍以 Inspector 人工读数为准。冷缓存首次启动超线，见 §5.4。
+
+### 8.5（2026-12-16）
+
+- 前置验证发现真实缺口：preload 产物为 ESM（`index.mjs`）且把 `@code-agent/rpc/preload`
+  留作外部依赖——沙箱化 preload 不能 require 外部包，也不支持 ESM。
+- 修复：`electron.vite.config.ts` 的 preload 构建改为单文件 CJS（`format: 'cjs'`、`entryFileNames: 'index.js'`、
+  `external: ['electron']`、`externalizeDeps.exclude: ['@code-agent/rpc']`）；产物 `dist/preload/index.js`
+  12.26kB，全文只有一处 `require("electron")`。
+- 开启：`MainWindow` 的 `sandbox: true`，preload 路径改为 `../preload/index.js`。
+- 冒烟：应用启动后窗口加载完成，主进程执行 `typeof window.transport` 得到 `object`（桥已挂载）；
+  冷启动温热复测 3 次中位 1341.7ms，无退化。
+- 测试：`MainWindow.test.ts` 断言 `sandbox: true` 与新 preload 路径。
+- 文档：`docs/engineering/engineering-baseline.md` §8.5 从「待验证改进项」改为「已开启 + 证据」。
+- 偏差：冒烟只证明桥存在，未覆盖每个 RPC 方法的调用；功能回归由既有的全量测试与 e2e 承担。
 
 ## 5. 遗留待办
 

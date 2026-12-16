@@ -26,11 +26,12 @@ export class MainWindow {
       minWidth: 800,
       minHeight: 600,
       webPreferences: {
-        preload: path.join(import.meta.dirname, '../preload/index.mjs'),
+        // 沙箱要求 preload 为单文件 CJS 且只依赖 electron 内置模块（见 electron.vite.config）
+        preload: path.join(import.meta.dirname, '../preload/index.js'),
         // 安全配置
         contextIsolation: true,
         nodeIntegration: false,
-        sandbox: false,
+        sandbox: true,
       },
     });
 

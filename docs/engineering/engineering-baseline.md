@@ -769,9 +769,9 @@ main 与 agent-core 的代码视为可信。**真正的危险面只有两个：�
 
 ### 8.5 渲染进程
 
-现状：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: false`（[MainWindow.ts](../../packages/electron-main/src/window/MainWindow.ts#L29-L31)）。
+现状：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`（[MainWindow.ts](../../packages/electron-main/src/window/MainWindow.ts)）。
 
-前两项是硬底线，不得回退。`sandbox: false` 是既成事实而非决定——preload 由 electron-vite 打成单文件、只依赖 `electron` 内置模块，具备开启 `sandbox: true` 的条件。作为待验证改进项，验证通过就开启。
+前两项是硬底线，不得回退。`sandbox: true` 于第八期开启（2026-12-16）：前置验证通过——preload 由 electron-vite 打成单文件 CJS（`dist/preload/index.js`，仅 `require('electron')`），依赖在 `electron.vite.config.ts` 中通过 `externalizeDeps.exclude` 打入而不是外部化。冒烟：应用启动后窗口 `did-finish-load`，`typeof window.transport === 'object'`（桥已挂载）；开启后冷启动温热中位数 1341.7ms，无退化。
 
 ### 8.6 供应链
 

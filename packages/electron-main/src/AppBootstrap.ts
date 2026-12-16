@@ -156,6 +156,16 @@ export class AppBootstrap {
   private reportColdStart(): void {
     const elapsedMs = process.uptime() * 1000;
     console.log(`PERF_COLD_START_MS=${elapsedMs.toFixed(1)}`);
-    app.quit();
+    // 沙箱冒烟：页面能加载不代表 preload 挂上了桥，桥缺失时调用会全部失败
+    const win = BrowserWindow.getAllWindows()[0];
+    void win?.webContents
+      .executeJavaScript('typeof window.transport')
+      .then((kind) => {
+        console.log(`PERF_BRIDGE=${String(kind)}`);
+      })
+      .catch((err: unknown) => {
+        console.log(`PERF_BRIDGE=error:${String(err)}`);
+      })
+      .finally(() => app.quit());
   }
 }
