@@ -11,12 +11,14 @@ import type { Logger } from '@code-agent/contracts';
 
 export interface MainWindowOptions {
   logger: Logger;
+  /** 页面首次加载完成（性能采样用，生产不传） */
+  onReady?: () => void;
 }
 
 export class MainWindow {
   private readonly win: BrowserWindow;
 
-  constructor({ logger }: MainWindowOptions) {
+  constructor({ logger, onReady }: MainWindowOptions) {
     this.win = new BrowserWindow({
       title: 'Code Agent',
       width: 1200,
@@ -34,6 +36,10 @@ export class MainWindow {
 
     this.load();
     this.openDevToolsInDevelopment();
+
+    if (onReady) {
+      this.win.webContents.once('did-finish-load', onReady);
+    }
 
     this.win.on('closed', () => {
       logger.info('window closed');

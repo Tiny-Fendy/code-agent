@@ -60,7 +60,7 @@
 - [x] 8.1 L2.5 VCR：cassette 格式 + 录制器 + 回放器 + 五类样本 + provider 事件/错误断言
 - [x] 8.2 L3 golden tasks：任务集 + 判定脚本 + 指标与轨迹断言 + 可重复执行说明
 - [x] 8.3 验收剧本端到端（L2 全链路）+ 运行记录留档
-- [ ] 8.4 性能基线三项：测量脚本 + 首次记录入 `systems/performance.md`
+- [x] 8.4 性能基线三项：测量脚本 + 首次记录入 `systems/performance.md`
 - [ ] 8.5 `sandbox: true` 验证与开启（或写明不开启原因）
 - [ ] 8.6 012 执行生命周期锚点评估结论
 - [ ] 8.7 收口：文档对齐、缺口计划状态、测试基线数字
@@ -125,6 +125,19 @@
 - 验证：`pnpm check` 全绿（agent-core 371 / electron-main 239 / web 117 / rpc 93 / sse 110），边界 6 条通过。
 - 偏差：验收剧本的自动化形态是 L2（可重复、零成本）；真实模型走同一条剧本仍待 L3 基线（§5.2）。
 
+### 8.4（2026-12-16）
+
+- 打点：`MainWindow` 新增可选 `onReady`（`did-finish-load` 一次）；`AppBootstrap` 在
+  `CODE_AGENT_PERF=1` 时输出 `PERF_COLD_START_MS=<ms>` 并退出，生产不进入该分支。
+- 脚本 `scripts/perf/`：`cold-start.mjs`（多次启动取中位数）、`event-latency.mjs`（500 帧中位 / p95 / 最大）、
+  `heap.mjs`（200 轮、每 10 轮 GC 后采样，算前后 1/4 均值差与线性斜率）。
+- 首次记录（`packages/electron-main/openspec/systems/performance.md`）：
+  冷启动温热 5 次中位 **1358.7ms**（< 2s）、首次冷缓存 2268.3ms；
+  事件转发 500 帧中位 0.000ms / p95 0.001ms（< 50ms）；200 轮堆内存 12.45→13.01MB、斜率 0.30MB/100 轮。
+- 验证：`pnpm check` 全绿（agent-core 371 / electron-main 239 / web 117 / rpc 93 / sse 110），边界 6 条通过。
+- 偏差：事件转发口径是进程内 loopback（不含 Electron IPC 与 React 渲染），不能当作用户可感知延迟；
+  UI 侧真实时延仍以 Inspector 人工读数为准。冷缓存首次启动超线，见 §5.4。
+
 ## 5. 遗留待办
 
 ### 5.1 token 指标无数据源（2026-12-16，8.2）
@@ -146,3 +159,9 @@
 
 - 现状：样本按真实响应形态构造，协议字段与真实 provider 一致，但未用真实 key 录制。
 - 下一步：`node scripts/record-vcr.mjs` 逐场景重录；格式与断言不变，版本号不升。
+
+### 5.4 冷缓存首次启动 2.27s，超 2s 基线（2026-12-16，8.4）
+
+- 现状：构建后首次启动（系统缓存未热）中位约 2.27s；温热后稳定在 1.35–1.54s。
+- 候选原因：Electron 二进制加载、单包 2.9MB renderer 产物解析、macOS 首次签名校验。
+- 下一步（未排期）：renderer 拆包 / 延迟加载；或明确把冷启动基线改为「温热条件」并在文档写死口径。

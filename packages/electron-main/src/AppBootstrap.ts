@@ -138,6 +138,24 @@ export class AppBootstrap {
   }
 
   private createWindow(): void {
-    new MainWindow({ logger: this.logger });
+    new MainWindow({
+      logger: this.logger,
+      // 冷启动采样：只在显式开启时输出一行结果并退出（scripts/perf/cold-start.mjs）
+      ...(process.env.CODE_AGENT_PERF === '1'
+        ? { onReady: () => this.reportColdStart() }
+        : {}),
+    });
+  }
+
+  /**
+   * 冷启动打点（基线 §9.1）
+   *
+   * 口径：进程启动（Node 的 uptime 起点）→ 窗口首次 did-finish-load。
+   * 只做量级判断，不设硬门槛；生产运行不进入此分支。
+   */
+  private reportColdStart(): void {
+    const elapsedMs = process.uptime() * 1000;
+    console.log(`PERF_COLD_START_MS=${elapsedMs.toFixed(1)}`);
+    app.quit();
   }
 }
