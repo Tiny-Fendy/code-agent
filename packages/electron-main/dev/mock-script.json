@@ -430,12 +430,107 @@
           ]
         }
       ]
+    },
+    {
+      "trigger": ["会话恢复", "重启恢复", "历史恢复"],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "先写入一份演示文件（相对当前工作区根：restore-demo.md），然后收尾。完成后请退出应用再启动：历史列表应列出本轮会话，打开为只读，Run 详情里能看到变更与轨迹。",
+          "toolCalls": [
+            {
+              "id": "call_restore_write",
+              "name": "write_file",
+              "arguments": {
+                "file_path": "restore-demo.md",
+                "content": "# 会话恢复演示\n\n- 本文件由 mock 剧本「会话恢复」写入\n- 用途：重启应用后验证历史列表、只读打开、快照与轨迹\n"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "演示文件已写入工作区根目录，本轮收尾。现在退出并重启应用继续验证。",
+          "toolCalls": [
+            {
+              "id": "call_restore_finish",
+              "name": "finish",
+              "arguments": {
+                "summary": "会话恢复演示完成：在工作区根写入 restore-demo.md，重启后可验证历史与只读。"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "trigger": ["项目记忆", "AGENTS.md", "记忆注入"],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "先读取仓库根的 AGENTS.md，确认项目记忆文件存在且宿主可读取。",
+          "toolCalls": [
+            {
+              "id": "call_memory_read",
+              "name": "read_file",
+              "arguments": { "file_path": "AGENTS.md" }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "AGENTS.md 已读取。注意：本剧本是假模型，只能证明记忆文件可读；system prompt 注入是否生效需用真实模型验证。",
+          "toolCalls": [
+            {
+              "id": "call_memory_finish",
+              "name": "finish",
+              "arguments": {
+                "summary": "项目记忆演示完成：已读取 AGENTS.md；注入效果需真实模型验证。"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "trigger": ["压缩演示", "触发压缩", "compact"],
+      "turns": [
+        {
+          "role": "assistant",
+          "content": "先执行一条命令生成约 20KB 输出，把上下文推过压缩阈值（maxTokens × 0.8）；请在确认弹窗中允许。",
+          "toolCalls": [
+            {
+              "id": "call_compact_fill",
+              "name": "run_command",
+              "arguments": {
+                "command": "awk 'BEGIN{for(i=0;i<20000;i++)printf \"x\"}'",
+                "timeout_ms": 10000
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": "上下文已压缩：保留最近对话与关键结论，任务继续。"
+        },
+        {
+          "role": "assistant",
+          "content": "压缩演示结束。打开 Run 详情的运行页签，应能看到一条「压缩」记录。",
+          "toolCalls": [
+            {
+              "id": "call_compact_finish",
+              "name": "finish",
+              "arguments": { "summary": "压缩演示完成：长输出触发上下文压缩。" }
+            }
+          ]
+        }
+      ]
     }
   ],
   "default": [
     {
       "role": "assistant",
-      "content": "可用演示话术（直接发送以下任意一条）：\n- 基础流程：文本流 + list_dir + 确认执行命令 + finish\n- 错误重试：429 → 自动重试 → 完成\n- 服务端重试：连续 502 → 退避重试 → 完成\n- 鉴权失败：401 → 不重试 → 错误提示\n- 流式中断：长文本输出，期间点停止\n- 确认中中断：确认弹窗期间点停止\n- 工具中断：批准 sleep 30 后点停止\n- 工具拒绝：拒绝命令后模型继续\n- 提问：ask_user 选项交互\n- 长输出：seq 1 200000，观察尾部截断与落盘路径\n- 危险命令：rm -rf / 被黑名单拦截\n- 受保护目录：写入 .agent/config.json 被 PathGuard 拒绝"
+      "content": "可用演示话术（直接发送以下任意一条）：\n- 基础流程：文本流 + list_dir + 确认执行命令 + finish\n- 错误重试：429 → 自动重试 → 完成\n- 服务端重试：连续 502 → 退避重试 → 完成\n- 鉴权失败：401 → 不重试 → 错误提示\n- 流式中断：长文本输出，期间点停止\n- 确认中中断：确认弹窗期间点停止\n- 工具中断：批准 sleep 30 后点停止\n- 工具拒绝：拒绝命令后模型继续\n- 提问：ask_user 选项交互\n- 长输出：seq 1 200000，观察尾部截断与落盘路径\n- 危险命令：rm -rf / 被黑名单拦截\n- 受保护目录：写入 .agent/config.json 被 PathGuard 拒绝\n- 会话恢复：写入工作区根的 restore-demo.md 后退出重开，验证历史列表与只读\n- 项目记忆：读取 AGENTS.md（注入效果需真实模型验证）\n- 压缩演示：长输出触发压缩，运行页签应出现「压缩」记录"
     }
   ]
 }

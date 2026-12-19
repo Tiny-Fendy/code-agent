@@ -44,6 +44,9 @@ const DEV_SCENARIOS = [
   '长输出',
   '危险命令',
   '受保护目录',
+  '会话恢复',
+  '项目记忆',
+  '压缩演示',
 ] as const;
 
 export default function ChatInput() {
