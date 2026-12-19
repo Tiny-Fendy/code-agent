@@ -11,6 +11,7 @@ import type { RpcRouter } from '@code-agent/rpc/main';
 import { ChatServiceImpl } from './ChatServiceImpl';
 import { ConfigServiceImpl } from './ConfigServiceImpl';
 import { FileServiceImpl } from './FileServiceImpl';
+import { PermissionsServiceImpl } from './PermissionsServiceImpl';
 import { SessionHost } from './SessionHost';
 import { WorkspaceState } from './WorkspaceState';
 import { JsonSessionStore } from '../../store/JsonSessionStore';
@@ -41,6 +42,10 @@ export async function registerServices(
     codec: new ElectronSecretCodec(),
   });
   await configService.load(); // 预载缓存，供会话创建时同步取配置快照
+
+  // 权限规则同样预载：工具可见性与确认判定都要同步读取
+  const permissionsService = new PermissionsServiceImpl({ paths, store: fileStore, logger });
+  await permissionsService.load();
 
   // 会话在启动时预热：send / getSession 因此可同步返回，忙锁由内核保证。
   // ChatServiceImpl 先构造以绑定 ask_user 端口，再 init 固化到会话 ports。
@@ -73,5 +78,6 @@ export async function registerServices(
     configService,
     chatService,
     new FileServiceImpl(workspace),
+    permissionsService,
   ]);
 }

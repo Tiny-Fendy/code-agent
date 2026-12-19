@@ -13,6 +13,7 @@ import type { AgentEvent, ChatSendResult } from '../agent-events/events.js';
 import type { AppConfig, ConfigStatus, TestConnResult } from '../app-config/config.js';
 import type { UserInputResponse } from '../capabilities/index.js';
 import type { FileNode } from '../file/node.js';
+import type { PermissionRules } from '../permissions/index.js';
 import type {
   RollbackResult,
   RunDiff,
@@ -130,11 +131,24 @@ export interface FileService extends ServiceDef<'file'> {
   readFile(filePath: string): Promise<string>;
 }
 
+export interface PermissionsService extends ServiceDef<'permissions'> {
+  /** 读取当前生效的工具名清单（deny 已优先，allow 中不含 deny 项） */
+  get(): Promise<PermissionRules>;
+  /**
+   * 覆盖写入清单
+   *
+   * 宿主负责规范化（去空白 / 去重 / 排序 / deny 优先）与 `finish` / `ask_user` 保护，
+   * 写入后立即生效（下一次工具可见性与确认判定即读取新规则）。
+   */
+  set(rules: PermissionRules): Promise<void>;
+}
+
 /** 聚合根：web 客户端与服务端注册共同的类型依据 */
 export interface MainServices {
   config: ConfigService;
   chat: ChatService;
   file: FileService;
+  permissions: PermissionsService;
 }
 
 // 编译期断言：MainServices 键必须与各服务 serviceName 字面量一致。

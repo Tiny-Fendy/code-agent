@@ -27,6 +27,9 @@ export * from './file/node.js';
 // 验证路径（探测建议 / 已确认命令）
 export * from './verification/index.js';
 
+// 权限规则（工具名 allow / deny 清单）
+export * from './permissions/index.js';
+
 // 错误契约（错误码三层归属 + 跨进程 WireError）
 export * from './errors/index.js';
 

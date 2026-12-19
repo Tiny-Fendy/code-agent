@@ -54,7 +54,7 @@ function createRouterStub() {
 }
 
 describe('registerServices', () => {
-  it('按 serviceName 注册 config / chat / file 三个服务', async () => {
+  it('按 serviceName 注册 config / chat / file / permissions 四个服务', async () => {
     const { router, registerAll } = createRouterStub();
 
     await registerServices(router, dir, logger);
@@ -65,6 +65,7 @@ describe('registerServices', () => {
       'config',
       'chat',
       'file',
+      'permissions',
     ]);
   });
 

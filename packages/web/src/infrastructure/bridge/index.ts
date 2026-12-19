@@ -26,6 +26,7 @@ const streamMethods = {
   config: {},
   chat: { send: true },
   file: {},
+  permissions: {},
 } satisfies StreamMethodsOf<MainServices>;
 
 export const rpc: RpcClient<MainServices> = createRpcClient<MainServices>(transport, streamMethods);
