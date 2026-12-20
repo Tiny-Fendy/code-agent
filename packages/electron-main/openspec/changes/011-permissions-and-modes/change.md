@@ -50,7 +50,7 @@
 - [x] 9.4 Web 设置页简单列表：工具勾选、保存、生效说明
 - [x] 9.5 分层测试：L1 策略与存储、L2 e2e（deny 不弹确认 / allow 跳过确认）
 - [x] 9.6 文档与 mock：`systems/permissions.md`、`storage.md` 分区状态、`Agent.md`、计划状态、mock 剧本
-- [ ] 9.7 收口：`pnpm check` 全绿、测试基线数字、偏差记录
+- [x] 9.7 收口：`pnpm check` 全绿、测试基线数字、偏差记录
 
 ## 4. 实现结果与偏差
 
@@ -135,6 +135,19 @@
   与话术无关；演示路径改为「任意写文件话术 + 设置页切换允许/禁用」，已写入根 `Agent.md`。
 - 验证：纯文档改动，复跑 `pnpm check` 仍 964 项全绿。
 - 偏差：无。
+
+### 9.7 收口（2026-12-20）
+
+- `pnpm check` 全绿（typecheck + 全仓 test + 依赖边界 6 条）；无 `.skip` / `.only`（全仓测试文件检索 0 命中）。
+- 测试基线：**964 项**——agent-core 379 / electron-main 261 / web 121 / rpc 93 / sse 110；
+  相对第九期开工前（930 项）净增 34 项，全部落在权限链路（schema 7 / 服务 7 / 策略适配 3 /
+  编排器 5 / Agent 3 / SessionHost 1 / e2e 4 / web store 4）。
+- 偏差汇总（详见各任务小节）：判定位置在内核 `ToolOrchestrator` 而非 `SessionHost` confirm 路由（D-11.5）；
+  设置页入口为「设置弹窗 → 独立工具权限弹窗」；mock 工具清单是六个演示工具的子集；
+  e2e 不断言模型可见工具清单（由 Agent 单测覆盖）；`dev/mock-script.json` 未改（权限与话术无关）。
+- 变更复审：本期偏离均已记入本文件且无 `open` 项；后续期次无硬依赖（Plan/Build 与 TodoWrite 可独立开工），
+  决策已双同步到 `systems/permissions.md`、`systems/storage.md` 与 `docs/planning/v1-delivery-plan.md`。
+- §5 遗留待办确认保留，均为「能力边界」而非「本期未完成」。
 
 ## 5. 遗留待办
 
