@@ -31,6 +31,8 @@ src/
         ├── ChatServiceImpl.ts    # ChatService ↔ SessionHost 适配（流/取消/业务码）
         ├── SessionHost.ts        # 会话宿主：scope 快照 + 确认桥接 + 取消收口（不依赖 Electron/RPC）
         ├── FileServiceImpl.ts    # 目录对话框 / 文件树 / 读文件
+        ├── PermissionsServiceImpl.ts  # 工具权限清单读写 / 内置工具元数据
+        ├── PermissionsToolPolicy.ts   # 权限清单 → 内核 ToolPolicy 三态判定
         ├── WorkspaceState.ts     # 当前项目路径（服务间共享）
         └── index.ts              # registerServices：Composition Root
 ```
@@ -45,7 +47,7 @@ bootstrap()
 ├─ await app.whenReady()
 └─ start()
    ├─ new RpcRouter<MainServices>({ serviceKeys })   # 键白名单运行时保险
-   ├─ await registerServices(router, userData, logger) # 预载配置 → 注册三个服务
+   ├─ await registerServices(router, userData, logger) # 预载配置 → 注册四个服务
    ├─ bindIpc(router)                                # ipcMain.handle ↔ Router
    ├─ [dev] 加载 React DevTools 扩展（建窗前）
    ├─ createWindow()                                 # new MainWindow
@@ -102,6 +104,18 @@ bootstrap()
 - 读文件（UTF-8）
 - 目录在前、文件在后，各自按名称排序
 
+### PermissionsServiceImpl
+
+工具权限清单的宿主侧实现（方案见 `openspec/systems/permissions.md`）：
+
+- `userData/permissions.json`：`{ version: 1, allow, deny }`，写入前统一规范化（去空白 / 去重 / 排序 / 从 allow 剔除 deny / 控制流工具不入 deny）
+- `getCached()` 同步读缓存，供每次工具判定使用；`set()` 规范化后原子写并保留 `.bak`
+- 读取或迁移失败回落空规则并告警——空规则等于「全部走确认」，权限故障不阻断启动
+- `getTools()` 由组合根惰性构建的 `ToolManager` 提供内置工具元数据（只读元数据，不参与执行）
+
+`PermissionsToolPolicy` 把清单翻译成内核 `ToolPolicy` 的三态：`deny > allow > ask`；
+每次判定都读当前缓存，因此保存后确认 / 拒绝立即生效（工具可见性仍是 Agent 构造时快照）。
+
 ## Inspector（开发态可观测性）
 
 来源：`@code-agent/rpc/main`（方案见 `libs/rpc/openspec/changes/002-rpc-inspector/`）
@@ -127,6 +141,7 @@ bootstrap()
 **systems/**：
 
 - [IPC / RPC 通信子系统](./openspec/systems/rpc-communication.md)
+- [权限子系统](./openspec/systems/permissions.md)
 - 窗口与生命周期管理 — 待记录
 
 ## 构建

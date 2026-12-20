@@ -198,7 +198,7 @@
 | `config.json.bak` | 否 | `persist()` 每次先以同一份密文文档写 `.bak`，且两次写入都关闭自动轮转，旧明文不会被轮转进备份 |
 | `config.json.tmp-*` | 否 | tmp 内容来自已编码文档（密文）；进程异常残留由下一次写入的 tmp 清理逻辑删除 |
 | `config.json.bak.tmp-*` | 否 | 同上，内容为密文 |
-| `permissions.json` | 否 | 第九期起由 `PermissionsServiceImpl` 写入：只含工具名字符串，原子写 + `.bak` 轮转 |
+| `permissions.json` | 否 | 第九期起由 `PermissionsServiceImpl` 写入：只含工具名字符串，原子写 + `.bak` 轮转（方案见 [permissions.md](./permissions.md)） |
 | 会话目录 | 否 | `SessionHost.buildOptions()` 的 `configSnapshot` 只含 model / baseUrl / 温度等非敏感字段，apiKey 明确剔除；消息只含用户主动输入的内容 |
 | 渲染进程持久化 | 否 | Web 侧无 `localStorage` / `sessionStorage` / `indexedDB` 写入；API Key 只在设置表单内短暂持有 |
 | 系统层旧数据块 | 不在应用控制范围 | APFS 快照、Time Machine、文件系统日志可能保留被删除的旧块；应用目录内无可访问副本 |

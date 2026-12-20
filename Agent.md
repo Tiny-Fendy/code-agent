@@ -114,7 +114,10 @@ pnpm dev
 > - **项目记忆**：发送「项目记忆」→ 读取 `AGENTS.md`。剧本是假模型，只能证明记忆文件可读，
 >   **system prompt 注入需用真实模型验证**；
 > - **压缩演示**：发送「压缩演示」→ 长输出把上下文推过 `maxTokens × 0.8`，
->   运行页签应出现「压缩」记录；若设置里把 `maxTokens` 调大很多可能不触发，此时以一句摘要收尾。
+>   运行页签应出现「压缩」记录；若设置里把 `maxTokens` 调大很多可能不触发，此时以一句摘要收尾；
+> - **工具权限**：设置 → 管理工具权限，把 `write_file` 设为「允许（跳过确认）」后发写文件任务，
+>   应不再弹确认；改为「禁用」后当前会话再调用会得到「已被权限策略禁用」，新会话里模型看不到该工具。
+>   规则落在 `<userData>/permissions.json`，方案见 [systems/permissions.md](./packages/electron-main/openspec/systems/permissions.md)。
 
 ### 构建
 

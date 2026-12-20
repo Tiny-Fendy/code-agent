@@ -49,7 +49,7 @@
 - [x] 9.3 宿主接线：策略适配器、`SessionPorts` 透传、组合根装配、RPC 注册
 - [x] 9.4 Web 设置页简单列表：工具勾选、保存、生效说明
 - [x] 9.5 分层测试：L1 策略与存储、L2 e2e（deny 不弹确认 / allow 跳过确认）
-- [ ] 9.6 文档与 mock：`systems/permissions.md`、`storage.md` 分区状态、`Agent.md`、计划状态、mock 剧本
+- [x] 9.6 文档与 mock：`systems/permissions.md`、`storage.md` 分区状态、`Agent.md`、计划状态、mock 剧本
 - [ ] 9.7 收口：`pnpm check` 全绿、测试基线数字、偏差记录
 
 ## 4. 实现结果与偏差
@@ -119,6 +119,22 @@
   `PermissionsServiceImpl.getTools` 1 例（透传 catalog、未装配为空）。
 - 验证：`pnpm check` 全绿，964 项（electron-main 261 / web 121）；边界 6 条通过。
 - 偏差：e2e 未断言「模型可见工具清单」——MockProvider 忽略 tools 参数；可见性由 9.2 的 Agent 单测覆盖。
+
+### 9.6（2026-12-20）
+
+- 新建 `systems/permissions.md`：定位、规则模型与规范化口径、持久化形状、`ToolPolicy` 判定链路、
+  生效时机表（可见性快照 vs 确认/拒绝实时）、设置页交互、已知限制。
+- 索引同步：`systems/README.md` 收录权限子系统；`systems/storage.md` 的 `permissions.json`
+  分区状态改为「第九期起由 `PermissionsServiceImpl` 写入」，并交叉引用方案文档。
+- 根 `Agent.md` 快速开始的演示清单补「工具权限」一步（设置 → 管理工具权限 → 允许/禁用 `write_file`，
+  规则落在 `<userData>/permissions.json`）；`packages/electron-main/Agent.md` 补两个服务文件的目录说明、
+  `PermissionsServiceImpl` / `PermissionsToolPolicy` 小节与 systems 索引。
+- 计划状态：[v1-delivery-plan](../../../../../docs/planning/v1-delivery-plan.md) 的 §1.1、§1.2、§1.3、§1.5 状态行与
+  §2 状态注更新；§3 第九期补「执行状态（2026-12-20）」，写明判定放在内核 `ToolOrchestrator` 的偏差。
+- mock 剧本：**不改** `dev/mock-script.json`——剧本按固定话术切换对话分支，权限判定发生在工具调用之前，
+  与话术无关；演示路径改为「任意写文件话术 + 设置页切换允许/禁用」，已写入根 `Agent.md`。
+- 验证：纯文档改动，复跑 `pnpm check` 仍 964 项全绿。
+- 偏差：无。
 
 ## 5. 遗留待办
 

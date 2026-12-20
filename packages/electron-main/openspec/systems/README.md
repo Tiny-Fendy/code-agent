@@ -17,6 +17,7 @@
 
 - [IPC / RPC 通信子系统](./rpc-communication.md)：单通道 dispatch、信封化错误、Unary / Streaming 交互模式、流的终局与取消、服务注册
 - [持久化与存储子系统](./storage.md)：路径分区、原子写与备份轮转、会话存储、失败与恢复语义、单实例并发约束
+- [权限子系统](./permissions.md)：工具名 allow / deny 清单、规范化口径、`ToolPolicy` 判定链路、可见性快照与 fail-closed
 - [性能基线](./performance.md)：冷启动、事件转发延迟、长会话堆内存三项的口径、脚本与首次记录
 - 窗口与生命周期管理 — 待记录
 
