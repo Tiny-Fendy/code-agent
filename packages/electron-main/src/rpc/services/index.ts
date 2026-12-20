@@ -12,6 +12,7 @@ import { ChatServiceImpl } from './ChatServiceImpl';
 import { ConfigServiceImpl } from './ConfigServiceImpl';
 import { FileServiceImpl } from './FileServiceImpl';
 import { PermissionsServiceImpl } from './PermissionsServiceImpl';
+import { PermissionsToolPolicy } from './PermissionsToolPolicy';
 import { SessionHost } from './SessionHost';
 import { WorkspaceState } from './WorkspaceState';
 import { JsonSessionStore } from '../../store/JsonSessionStore';
@@ -46,6 +47,8 @@ export async function registerServices(
   // 权限规则同样预载：工具可见性与确认判定都要同步读取
   const permissionsService = new PermissionsServiceImpl({ paths, store: fileStore, logger });
   await permissionsService.load();
+  // 策略读缓存：保存后确认/拒绝判定实时生效；可见性随下一次 Agent 重建
+  const toolPolicy = new PermissionsToolPolicy(() => permissionsService.getCached());
 
   // 会话在启动时预热：send / getSession 因此可同步返回，忙锁由内核保证。
   // ChatServiceImpl 先构造以绑定 ask_user 端口，再 init 固化到会话 ports。
@@ -70,6 +73,8 @@ export async function registerServices(
     // 轨迹：内核投影，宿主落盘；读取时按「无终局 + 无 end」推导崩溃
     traceSink: traceWriter,
     runTrace: new WorkspaceRunTrace({ paths, logger, fileStore }),
+    // 权限：permissions.json 的 allow / deny 清单翻译成内核三态判定
+    toolPolicy,
   });
   const chatService = new ChatServiceImpl(sessionHost);
   await sessionHost.init();

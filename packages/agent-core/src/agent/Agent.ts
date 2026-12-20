@@ -45,6 +45,7 @@ import type {
 import { LLMProvider, type LLMRequest } from '../llm/LLMProvider.js';
 import { OpenAICompatibleProvider } from '../llm/OpenAICompatible.js';
 import { ToolManager } from '../tools/ToolManager.js';
+import { decideToolPolicy, toPolicyInput, type ToolPolicy } from '../tools/policy.js';
 import { ContextManager } from '../context/ContextManager.js';
 import { NullLogger } from '../logging/index.js';
 import { Compactor } from './Compactor.js';
@@ -99,6 +100,8 @@ export class Agent {
   /** 在途 LLM 请求句柄（含压缩摘要请求）：abort() 时立即中断，不等流事件到达 */
   private currentRequest: LLMRequest | null = null;
   private readonly logger: Logger;
+  /** 工具权限策略（第九期）：可见性在构造时过滤，确认判定在每次调用前实时执行 */
+  private readonly toolPolicy: ToolPolicy | undefined;
 
   private readonly loop: ReActLoop;
 
@@ -108,6 +111,8 @@ export class Agent {
     this.logger = options?.logger ?? new NullLogger();
     // 内置工具在 ToolManager 构造时自动注册；同一 logger 实例贯穿全链路
     this.toolManager = new ToolManager(projectPath, this.logger);
+    this.toolPolicy = options?.toolPolicy;
+    this.applyToolPolicy();
     this.toolContext = {
       projectPath,
       logger: this.logger,
@@ -161,6 +166,7 @@ export class Agent {
       isAborted: () => this.aborted,
       getSignal: () => this.toolContext.signal,
       onConfirm: options?.onConfirm,
+      toolPolicy: this.toolPolicy,
       getToolContext: () => this.toolContext,
     });
 
@@ -184,6 +190,28 @@ export class Agent {
     for (const message of options?.initialMessages ?? []) {
       this.contextManager.addMessage(message);
     }
+  }
+
+  /**
+   * 应用权限策略的可见性：deny 工具从模型可见清单中移除
+   *
+   * 判定只按工具名（不带 call）——可见性是静态列表，策略实现必须能在没有 call 时给出结论；
+   * 执行前还会带 call 再判一次，防止「判定依赖参数」的策略被绕过（见 ToolOrchestrator）。
+   */
+  private applyToolPolicy(): void {
+    const policy = this.toolPolicy;
+    if (!policy) return;
+    const names = this.toolManager.getToolNames();
+    const allowed = names.filter((name) => {
+      const tool = this.toolManager.get(name);
+      return decideToolPolicy(policy, toPolicyInput(tool, name)) !== 'deny';
+    });
+    if (allowed.length === names.length) return;
+    this.toolManager.setToolWhitelist(allowed);
+    this.logger.info('权限策略已过滤工具可见性', {
+      total: names.length,
+      allowed: allowed.length,
+    });
   }
 
   /**

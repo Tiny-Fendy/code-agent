@@ -16,6 +16,7 @@ import type {
 import type { ContextManager } from '../context/ContextManager.js';
 import type { ToolManager } from '../tools/ToolManager.js';
 import { ABORTED, raceAbort } from '../tools/support/abort.js';
+import { decideToolPolicy, toPolicyInput, type ToolPolicy } from '../tools/policy.js';
 import { ToolEventBuilder } from './ToolEventBuilder.js';
 
 /** 用户拒绝执行工具时回灌给 LLM 的结果 */
@@ -23,6 +24,13 @@ const DENIED_RESULT: ToolResult = {
   success: false,
   content: '',
   error: '用户拒绝了本次工具调用',
+};
+
+/** 权限策略拒绝：语义是「该工具不可用」，与用户主动拒绝区分 */
+const POLICY_DENIED_RESULT: ToolResult = {
+  success: false,
+  content: '',
+  error: '该工具已被权限策略禁用（deny 清单），未执行',
 };
 
 /**
@@ -46,6 +54,8 @@ export interface ToolOrchestratorDeps {
   getSignal(): AbortSignal | undefined;
   /** 高危工具确认回调；未注入时一律拒绝 */
   onConfirm?: (toolCall: ToolCall) => Promise<boolean>;
+  /** 工具权限策略；缺省时按元数据走确认（第九期） */
+  toolPolicy?: ToolPolicy;
   /** 执行工具时需要的宿主上下文 */
   getToolContext(): ToolContext;
 }
@@ -66,8 +76,28 @@ export class ToolOrchestrator {
     const { toolManager, contextManager, logger } = this.deps;
     const eventBuilder = new ToolEventBuilder(toolCall, toolManager.isDestructive(toolCall.name));
 
+    // 权限策略先判：deny 直接拒绝（不发确认事件、不进入等待），allow 跳过确认，
+    // ask 才按工具元数据决定是否需要用户确认（第九期 D-11.5 / D-11.6）
+    const policyDecision = decideToolPolicy(
+      this.deps.toolPolicy,
+      toPolicyInput(toolManager.get(toolCall.name), toolCall.name),
+      toolCall,
+    );
+    if (policyDecision === 'deny') {
+      logger.warn('权限策略拒绝工具', { tool: toolCall.name });
+      yield eventBuilder.result(POLICY_DENIED_RESULT);
+      contextManager.addMessage({
+        role: 'tool',
+        content: `Error: ${POLICY_DENIED_RESULT.error}`,
+        toolCallId: toolCall.id,
+        name: toolCall.name,
+      });
+      answered.add(toolCall.id);
+      return null;
+    }
+
     // 高危工具：先请求用户确认，拒绝则跳过执行（仍需回灌 tool 消息，协议要求每个 tool_call 都有响应）
-    if (toolManager.requiresConfirmation(toolCall.name)) {
+    if (policyDecision === 'ask' && toolManager.requiresConfirmation(toolCall.name)) {
       yield eventBuilder.confirm();
       logger.info('确认请求', { tool: toolCall.name });
 

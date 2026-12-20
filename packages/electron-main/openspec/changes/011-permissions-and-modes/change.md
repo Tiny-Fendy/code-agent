@@ -45,8 +45,8 @@
 ## 3. 任务清单
 
 - [x] 9.1 契约与存储：`PermissionRules` 类型、`PermissionsService` RPC、`permissions.json` schema 与实现、启动加载、单测
-- [ ] 9.2 内核 `ToolPolicy` 端口：工具列表过滤 / 执行前判定 / fail-closed + 单测
-- [ ] 9.3 宿主接线：策略适配器、`SessionPorts` 透传、组合根装配、RPC 注册
+- [x] 9.2 内核 `ToolPolicy` 端口：工具列表过滤 / 执行前判定 / fail-closed + 单测
+- [x] 9.3 宿主接线：策略适配器、`SessionPorts` 透传、组合根装配、RPC 注册
 - [ ] 9.4 Web 设置页简单列表：工具勾选、保存、生效说明
 - [ ] 9.5 分层测试：L1 策略与存储、L2 e2e（deny 不弹确认 / allow 跳过确认）
 - [ ] 9.6 文档与 mock：`systems/permissions.md`、`storage.md` 分区状态、`Agent.md`、计划状态、mock 剧本
@@ -67,6 +67,32 @@
 - 测试：schema 7 例（规范化 / deny 优先 / 控制流保护 / 非法输入 / 迁移）；服务 6 例
   （缺省空规则 / 损坏回落并告警 / 读取规范化 / 写入带版本 / 重启可读 / 缓存副本隔离）；
   `registerServices` 断言更新为四个服务。electron-main 252 项通过。
+- 偏差：无。
+
+### 9.2（2026-12-19）
+
+- 新增 `agent-core/src/tools/policy.ts`：`ToolPolicyDecision`、`ToolPolicyInput`、`ToolPolicy` 端口；
+  `decideToolPolicy` 统一兜底——端口缺失→`ask`，异常或非法返回→`deny`；`toPolicyInput` 投影元数据。
+- `AgentOptions.toolPolicy`；`Agent` 构造时按 `deny` 过滤 `ToolManager` 白名单（模型不可见），
+  并把策略传给 `ToolOrchestrator`。
+- `ToolOrchestrator` 在**发确认事件之前**判定：`deny` 直接回填「已被权限策略禁用」结果（不发 confirm / start），
+  `allow` 跳过确认，`ask` 才按 `requiresConfirmation` 走原确认流程；执行前判定带 `call`，可收紧仅按参数拒绝的策略。
+- 契约注释同步生效范围：确认/拒绝实时生效；可见性是 Agent 构造时快照，新会话或恢复后才变化。
+- 测试 8 例：编排器 5（allow 无确认事件 / ask 走确认 / deny 短路 / 异常 fail-closed / 执行前二次判定），
+  Agent 3（deny 不可见 / allow 仅跳确认 / 异常按 deny 隐藏）。agent-core 379 项通过。
+- 偏差：无。
+
+### 9.3（2026-12-19）
+
+- 内核透传：`SessionPorts.toolPolicy?` 声明；`Session` 构造 `Agent` 时注入，恢复会话同样生效。
+- 宿主适配器：新增 `PermissionsToolPolicy`，把 `permissions.json` 的 allow/deny 翻译成三态判定；
+  每次判定都读 `PermissionsServiceImpl.getCached()`，因此设置保存后确认/拒绝**立即**变化。
+- 装配：`SessionHostDeps.toolPolicy` 可选注入（缺省不启用，行为与第九期之前一致）；
+  组合根创建策略并同时传给 `SessionHost` 与服务注册表。
+- 生效边界（写入契约注释与本文件）：可见性是 Agent 构造时快照，当前会话中途保存的新规则
+  只影响确认/拒绝判定；要让被 deny 的工具立刻从模型工具清单消失，需要新建会话或恢复后的 Agent 重建。
+- 测试 4 例：适配器 3（deny 优先 / allow 与 ask / 每次读当前规则）；SessionHost 1（策略注入 ports，缺省不注入）。
+  electron-main 256 项通过。
 - 偏差：无。
 
 ## 5. 遗留待办

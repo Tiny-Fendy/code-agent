@@ -137,8 +137,9 @@ export interface PermissionsService extends ServiceDef<'permissions'> {
   /**
    * 覆盖写入清单
    *
-   * 宿主负责规范化（去空白 / 去重 / 排序 / deny 优先）与 `finish` / `ask_user` 保护，
-   * 写入后立即生效（下一次工具可见性与确认判定即读取新规则）。
+   * 宿主负责规范化（去空白 / 去重 / 排序 / deny 优先）与 `finish` / `ask_user` 保护。
+   * 生效范围：确认与拒绝判定实时读取新规则；工具可见性是 Agent 构造时快照，
+   * 需下一次 Agent 重建（新会话 / 恢复）才会变化。
    */
   set(rules: PermissionRules): Promise<void>;
 }

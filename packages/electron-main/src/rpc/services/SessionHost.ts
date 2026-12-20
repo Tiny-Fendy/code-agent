@@ -39,6 +39,7 @@ import {
   SessionNotInitializedError,
   defaultIdFactory,
   systemClock,
+  type ToolPolicy,
 } from '@code-agent/agent-core';
 import {
   readProjectMemory as defaultReadProjectMemory,
@@ -115,6 +116,8 @@ export interface SessionHostDeps {
   traceSink?: RunTraceSink;
   /** 运行轨迹读取：缺省返回 `missing` */
   runTrace?: RunTraceReader;
+  /** 工具权限策略：缺省不启用（全部按工具元数据走确认） */
+  toolPolicy?: ToolPolicy;
 }
 
 /** 待决确认：完整键与决议函数 */
@@ -611,6 +614,8 @@ export class SessionHost {
       ...(this.deps.snapshot ? { snapshot: this.deps.snapshot(workspace) } : {}),
       // 轨迹端口缺失时内核不记录轨迹（观测线，不影响恢复）
       ...(this.deps.traceSink ? { trace: this.deps.traceSink } : {}),
+      // 权限策略缺失时内核全部按工具元数据走确认
+      ...(this.deps.toolPolicy ? { toolPolicy: this.deps.toolPolicy } : {}),
     };
     return { config, scope, ports };
   }

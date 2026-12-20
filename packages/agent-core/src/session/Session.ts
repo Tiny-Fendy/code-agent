@@ -157,6 +157,7 @@ export class Session implements SessionLike {
         initialMessages: history,
         onMessage: (message) => this.handleMessage(message),
         onSummary: (summary) => this.handleSummary(summary),
+        ...(options.ports.toolPolicy ? { toolPolicy: options.ports.toolPolicy } : {}),
       },
     );
   }

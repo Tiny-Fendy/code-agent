@@ -61,6 +61,13 @@ export { BaseTool } from './tools/base.js';
 export { generateToolWhitelist } from './tools/toolProfiles.js';
 export type { Tool } from './tools/base.js';
 export type { ToolMode } from './tools/toolProfiles.js';
+export { decideToolPolicy, toPolicyInput } from './tools/policy.js';
+export type {
+  ToolMetadataLike,
+  ToolPolicy,
+  ToolPolicyDecision,
+  ToolPolicyInput,
+} from './tools/policy.js';
 
 // 文件工具
 export {

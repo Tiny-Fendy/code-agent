@@ -21,6 +21,7 @@ import type {
   RunRecord,
 } from './types.js';
 import type { RunTraceSink } from './trace.js';
+import type { ToolPolicy } from '../tools/policy.js';
 
 /** 时钟端口（可注入，便于测试与回放） */
 export interface Clock {
@@ -71,6 +72,8 @@ export interface SessionPorts {
   askUser?: UserInputCallback;
   /** 运行轨迹写入；缺失时不记录轨迹（主流程不受影响） */
   trace?: RunTraceSink;
+  /** 工具权限策略；缺失时全部按工具元数据走确认（第九期） */
+  toolPolicy?: ToolPolicy;
   logger: Logger;
   clock: Clock;
   ids: IdFactory;

@@ -22,6 +22,7 @@ import type {
   RunResult,
   RunTraceSink,
   ToolConfirmRequest,
+  ToolPolicy,
 } from '@code-agent/agent-core';
 import { SessionHost, type SessionCreateOptions } from '../SessionHost';
 import type { ProjectMemoryReader } from '../../../project/projectMemory';
@@ -115,6 +116,7 @@ function createHarness(
   scriptFor?: (session: FakeSession) => Script,
   readProjectMemory?: ProjectMemoryReader,
   verification?: VerificationPort,
+  toolPolicy?: ToolPolicy,
 ) {
   const config = { value: structuredClone(APP_CONFIG) };
   const project = { projectPath: '/tmp/project' as string | null };
@@ -126,6 +128,7 @@ function createHarness(
     logger,
     readProjectMemory: readProjectMemory ?? (async () => undefined),
     ...(verification ? { verification } : {}),
+    ...(toolPolicy ? { toolPolicy } : {}),
     createSession: async (options) => {
       const session = new FakeSession(options);
       if (scriptFor) session.script = scriptFor(session);
@@ -236,6 +239,18 @@ describe('SessionHost 会话创建', () => {
     await h.host.init();
 
     expect(h.sessions[0].options.scope.workspace).toBe(process.cwd());
+  });
+
+  it('权限策略注入到会话 ports；缺省时不注入', async () => {
+    const policy: ToolPolicy = { decide: () => 'ask' };
+    const h = createHarness(undefined, undefined, undefined, policy);
+    await h.host.init();
+
+    expect(h.sessions[0].options.ports.toolPolicy).toBe(policy);
+
+    const withoutPolicy = createHarness();
+    await withoutPolicy.host.init();
+    expect(withoutPolicy.sessions[0].options.ports.toolPolicy).toBeUndefined();
   });
 
   it('配置与项目路径变更不重建会话（scope 创建后固定）', async () => {
