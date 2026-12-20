@@ -12,3 +12,14 @@ export interface PermissionRules {
   /** 命中后工具对模型不可见，且执行前再次拒绝 */
   deny: string[];
 }
+
+/** 可配置工具的一项元数据（设置页列表用） */
+export interface PermissionToolInfo {
+  name: string;
+  description: string;
+  readOnly: boolean;
+  destructive: boolean;
+  requiresConfirmation: boolean;
+  /** 控制流工具（finish / ask_user）：设置页必须禁用「禁用」选项 */
+  protectedTool: boolean;
+}

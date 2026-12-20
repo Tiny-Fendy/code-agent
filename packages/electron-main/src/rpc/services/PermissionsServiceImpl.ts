@@ -9,7 +9,12 @@
  * 空规则等价于「全部走确认」，是安全默认。
  */
 
-import type { Logger, PermissionRules, PermissionsService } from '@code-agent/contracts';
+import type {
+  Logger,
+  PermissionRules,
+  PermissionToolInfo,
+  PermissionsService,
+} from '@code-agent/contracts';
 import { JsonFileStore } from '../../store/JsonFileStore.js';
 import { runMigrations } from '../../store/migrations.js';
 import {
@@ -26,6 +31,8 @@ export interface PermissionsServiceImplOptions {
   /** 与其余存储消费者共享的文件存储；缺省使用真实文件系统 */
   store?: JsonFileStore;
   logger: Logger;
+  /** 可配置工具清单来源；缺省返回空列表（宿主未装配工具管理器时） */
+  toolCatalog?: () => PermissionToolInfo[];
 }
 
 const EMPTY_RULES: PermissionRules = { allow: [], deny: [] };
@@ -37,12 +44,14 @@ export class PermissionsServiceImpl implements PermissionsService {
   private readonly paths: StoragePaths;
   private readonly store: JsonFileStore;
   private readonly logger: Logger;
+  private readonly toolCatalog: () => PermissionToolInfo[];
   private cache: PermissionRules = { ...EMPTY_RULES };
 
   constructor(options: PermissionsServiceImplOptions) {
     this.paths = options.paths;
     this.store = options.store ?? new JsonFileStore();
     this.logger = options.logger;
+    this.toolCatalog = options.toolCatalog ?? (() => []);
   }
 
   /** 启动时调用：从磁盘加载规则到缓存；任何失败都回落空规则 */
@@ -69,6 +78,10 @@ export class PermissionsServiceImpl implements PermissionsService {
 
   async get(): Promise<PermissionRules> {
     return { allow: [...this.cache.allow], deny: [...this.cache.deny] };
+  }
+
+  async getTools(): Promise<PermissionToolInfo[]> {
+    return this.toolCatalog();
   }
 
   async set(rules: PermissionRules): Promise<void> {

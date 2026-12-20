@@ -13,7 +13,7 @@ import type { AgentEvent, ChatSendResult } from '../agent-events/events.js';
 import type { AppConfig, ConfigStatus, TestConnResult } from '../app-config/config.js';
 import type { UserInputResponse } from '../capabilities/index.js';
 import type { FileNode } from '../file/node.js';
-import type { PermissionRules } from '../permissions/index.js';
+import type { PermissionRules, PermissionToolInfo } from '../permissions/index.js';
 import type {
   RollbackResult,
   RunDiff,
@@ -142,6 +142,8 @@ export interface PermissionsService extends ServiceDef<'permissions'> {
    * 需下一次 Agent 重建（新会话 / 恢复）才会变化。
    */
   set(rules: PermissionRules): Promise<void>;
+  /** 可配置工具清单（内置工具元数据），设置页据此渲染勾选项 */
+  getTools(): Promise<PermissionToolInfo[]>;
 }
 
 /** 聚合根：web 客户端与服务端注册共同的类型依据 */

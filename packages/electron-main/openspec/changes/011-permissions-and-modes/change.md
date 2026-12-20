@@ -47,7 +47,7 @@
 - [x] 9.1 契约与存储：`PermissionRules` 类型、`PermissionsService` RPC、`permissions.json` schema 与实现、启动加载、单测
 - [x] 9.2 内核 `ToolPolicy` 端口：工具列表过滤 / 执行前判定 / fail-closed + 单测
 - [x] 9.3 宿主接线：策略适配器、`SessionPorts` 透传、组合根装配、RPC 注册
-- [ ] 9.4 Web 设置页简单列表：工具勾选、保存、生效说明
+- [x] 9.4 Web 设置页简单列表：工具勾选、保存、生效说明
 - [ ] 9.5 分层测试：L1 策略与存储、L2 e2e（deny 不弹确认 / allow 跳过确认）
 - [ ] 9.6 文档与 mock：`systems/permissions.md`、`storage.md` 分区状态、`Agent.md`、计划状态、mock 剧本
 - [ ] 9.7 收口：`pnpm check` 全绿、测试基线数字、偏差记录
@@ -94,6 +94,20 @@
 - 测试 4 例：适配器 3（deny 优先 / allow 与 ask / 每次读当前规则）；SessionHost 1（策略注入 ports，缺省不注入）。
   electron-main 256 项通过。
 - 偏差：无。
+
+### 9.4（2026-12-20）
+
+- 契约：`PermissionToolInfo`（名称 / 描述 / 只读 / 高危 / 需确认 / 控制流）与 `permissions.getTools()`。
+- 宿主：`PermissionsServiceImpl` 新增 `toolCatalog` 依赖；组合根惰性建一个 `ToolManager` 读取内置工具元数据
+  （只读元数据、不参与执行，工作区切换无需重建），并把 `PROTECTED_TOOLS` 标为 `protectedTool`。
+- Web：新增 `permissionsStore`（规则 + 工具清单 + 保存）与 `PermissionsModal`——每个工具一行，
+  三态下拉「默认（每次确认）/ 允许（跳过确认）/ 禁用（模型不可见）」，控制流工具下拉置灰；
+  设置弹窗底部加入口按钮。草稿态与已保存规则分离，取消不写盘。
+- 文案明确两件事：按工具名生效、不区分参数；危险命令黑名单独立生效（允许 `run_command` 不等于放行 `rm -rf`）。
+- mock：`permissions.get / getTools / set` 内存态实现，六个演示工具覆盖只读 / 需确认 / 高危 / 控制流四类标签。
+- 验证：`pnpm check` 全绿，955 项；边界 6 条通过。
+- 偏差：设置页入口是「设置弹窗 → 按钮 → 独立工具权限弹窗」，而非把长列表塞进配置表单；
+  mock 工具清单是固定演示数据，不含 search_regex 等其余内置工具。
 
 ## 5. 遗留待办
 

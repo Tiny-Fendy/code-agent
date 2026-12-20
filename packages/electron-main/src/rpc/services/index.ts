@@ -6,8 +6,9 @@
  * （契约 ServiceDef 显式声明，编译期与 MainServices 键对齐）；白名单不符启动即 throw。
  */
 
-import type { Logger, MainServices } from '@code-agent/contracts';
+import type { Logger, MainServices, PermissionToolInfo } from '@code-agent/contracts';
 import type { RpcRouter } from '@code-agent/rpc/main';
+import { ToolManager } from '@code-agent/agent-core';
 import { ChatServiceImpl } from './ChatServiceImpl';
 import { ConfigServiceImpl } from './ConfigServiceImpl';
 import { FileServiceImpl } from './FileServiceImpl';
@@ -23,6 +24,7 @@ import { WorkspaceSnapshot, cleanupAllSnapshots } from '../../store/snapshot';
 import { WorkspaceRunDiff } from '../../store/runDiff';
 import { WorkspaceRollback } from '../../store/rollback';
 import { RunTraceWriter, WorkspaceRunTrace, cleanupAllTraces } from '../../store/trace';
+import { PROTECTED_TOOLS } from '../../store/permissionsSchema';
 
 export async function registerServices(
   router: RpcRouter<MainServices>,
@@ -45,7 +47,31 @@ export async function registerServices(
   await configService.load(); // 预载缓存，供会话创建时同步取配置快照
 
   // 权限规则同样预载：工具可见性与确认判定都要同步读取
-  const permissionsService = new PermissionsServiceImpl({ paths, store: fileStore, logger });
+  //
+  // 工具清单只用于设置页渲染，元数据与工作区无关：惰性建一个 ToolManager 读取名称与元信息，
+  // 不参与任何执行；工作区切换不需要重建。
+  let catalogManager: ToolManager | null = null;
+  const toolCatalog = (): PermissionToolInfo[] => {
+    catalogManager ??= new ToolManager(workspace.projectPath ?? process.cwd(), logger);
+    const manager = catalogManager;
+    return manager.getToolNames().map((name) => {
+      const tool = manager.get(name);
+      return {
+        name,
+        description: tool?.description ?? '',
+        readOnly: tool?.readOnly ?? false,
+        destructive: tool?.destructive ?? false,
+        requiresConfirmation: tool?.requiresConfirmation ?? false,
+        protectedTool: (PROTECTED_TOOLS as readonly string[]).includes(name),
+      };
+    });
+  };
+  const permissionsService = new PermissionsServiceImpl({
+    paths,
+    store: fileStore,
+    logger,
+    toolCatalog,
+  });
   await permissionsService.load();
   // 策略读缓存：保存后确认/拒绝判定实时生效；可见性随下一次 Agent 重建
   const toolPolicy = new PermissionsToolPolicy(() => permissionsService.getCached());

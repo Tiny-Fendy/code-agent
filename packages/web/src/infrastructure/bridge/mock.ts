@@ -25,6 +25,8 @@ import {
   type ChatSendResult,
   type FileDiff,
   type FileNode,
+  type PermissionRules,
+  type PermissionToolInfo,
   type SessionSummary,
   type TranscriptMessage,
   type UserInputResponse,
@@ -66,6 +68,20 @@ interface AskDecision {
 // ---- 假项目（纯浏览器调试文件树与预览） ----
 
 const DEMO_ROOT = '/Users/tiny/Project/demo';
+
+// ---- 权限规则（浏览器 mock：内存态，刷新后回到空规则） ----
+
+let permissionRules: PermissionRules = { allow: [], deny: [] };
+
+/** 与真实工具同名的演示清单：覆盖只读 / 需确认 / 高危 / 控制流四类标签 */
+const MOCK_PERMISSION_TOOLS: PermissionToolInfo[] = [
+  { name: 'read_file', description: '读取文件', readOnly: true, destructive: false, requiresConfirmation: false, protectedTool: false },
+  { name: 'write_file', description: '写入文件', readOnly: false, destructive: false, requiresConfirmation: true, protectedTool: false },
+  { name: 'edit_file', description: '编辑文件', readOnly: false, destructive: false, requiresConfirmation: true, protectedTool: false },
+  { name: 'run_command', description: '执行命令', readOnly: false, destructive: true, requiresConfirmation: true, protectedTool: false },
+  { name: 'finish', description: '结束任务', readOnly: true, destructive: false, requiresConfirmation: false, protectedTool: true },
+  { name: 'ask_user', description: '向用户提问', readOnly: true, destructive: false, requiresConfirmation: false, protectedTool: true },
+];
 
 const FAKE_TREE: FileNode[] = [
   {
@@ -689,6 +705,18 @@ export function createMockTransport(): Transport {
             return { ok: true, data: { ok: false, error: 'mock：无法连接该地址' } };
           }
           return { ok: true, data: { ok: true } };
+        }
+
+        // ---- permissions：内存态规则，演示设置页三态选择 ----
+        if (service === 'permissions' && method === 'get') {
+          return { ok: true, data: structuredClone(permissionRules) };
+        }
+        if (service === 'permissions' && method === 'getTools') {
+          return { ok: true, data: structuredClone(MOCK_PERMISSION_TOOLS) };
+        }
+        if (service === 'permissions' && method === 'set') {
+          permissionRules = structuredClone(args[0] as PermissionRules);
+          return { ok: true, data: null };
         }
 
         // ---- chat.getSession ----

@@ -8,14 +8,16 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Alert, Button, Form, Input, InputNumber, Modal, message } from 'antd';
+import { Alert, Button, Divider, Form, Input, InputNumber, Modal, message } from 'antd';
 import type { ConfigStatus, TestConnResult } from '@code-agent/contracts';
 import { useSettingsStore } from '@/presentation/store/settingsStore';
+import { usePermissionsStore } from '@/presentation/store/permissionsStore';
 import {
   toAppConfig,
   toFormValues,
   type AppConfigFormValues,
 } from '@/domain/config/settings';
+import PermissionsModal from './PermissionsModal';
 
 const { TextArea } = Input;
 
@@ -29,6 +31,7 @@ export default function SettingsModal() {
   const loadConfig = useSettingsStore((s) => s.loadConfig);
   const saveConfig = useSettingsStore((s) => s.saveConfig);
   const testConnection = useSettingsStore((s) => s.testConnection);
+  const openPermissions = usePermissionsStore((s) => s.openPermissions);
 
   /** 连接测试结果：内联展示，比 toast 更便于对照表单排查 */
   const [testing, setTesting] = useState(false);
@@ -138,7 +141,20 @@ export default function SettingsModal() {
             message={testResult.ok ? '连接正常' : `连接失败：${testResult.error ?? '未知错误'}`}
           />
         )}
+
+        <Divider style={{ margin: '12px 0' }} />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div>
+            <div>工具权限</div>
+            <div style={{ color: '#888', fontSize: 12 }}>
+              按工具名设置是否跳过确认或禁用，独立于危险命令黑名单
+            </div>
+          </div>
+          <Button onClick={openPermissions}>管理工具权限</Button>
+        </div>
       </Form>
+
+      <PermissionsModal />
     </Modal>
   );
 }
