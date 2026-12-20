@@ -117,4 +117,27 @@ describe('PermissionsServiceImpl 写入', () => {
 
     await expect(service.get()).resolves.toEqual({ allow: ['read_file'], deny: [] });
   });
+
+  it('getTools 透传工具清单；未装配 catalog 时返回空列表', async () => {
+    const tools = [
+      {
+        name: 'read_file',
+        description: '读取文件',
+        readOnly: true,
+        destructive: false,
+        requiresConfirmation: false,
+        protectedTool: false,
+      },
+    ];
+    const withCatalog = new PermissionsServiceImpl({
+      paths,
+      store: new JsonFileStore(),
+      logger: createLogger(),
+      toolCatalog: () => tools,
+    });
+    await expect(withCatalog.getTools()).resolves.toEqual(tools);
+
+    const withoutCatalog = createService();
+    await expect(withoutCatalog.getTools()).resolves.toEqual([]);
+  });
 });

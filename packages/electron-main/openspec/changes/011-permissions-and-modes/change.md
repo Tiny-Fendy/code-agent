@@ -48,7 +48,7 @@
 - [x] 9.2 内核 `ToolPolicy` 端口：工具列表过滤 / 执行前判定 / fail-closed + 单测
 - [x] 9.3 宿主接线：策略适配器、`SessionPorts` 透传、组合根装配、RPC 注册
 - [x] 9.4 Web 设置页简单列表：工具勾选、保存、生效说明
-- [ ] 9.5 分层测试：L1 策略与存储、L2 e2e（deny 不弹确认 / allow 跳过确认）
+- [x] 9.5 分层测试：L1 策略与存储、L2 e2e（deny 不弹确认 / allow 跳过确认）
 - [ ] 9.6 文档与 mock：`systems/permissions.md`、`storage.md` 分区状态、`Agent.md`、计划状态、mock 剧本
 - [ ] 9.7 收口：`pnpm check` 全绿、测试基线数字、偏差记录
 
@@ -108,6 +108,17 @@
 - 验证：`pnpm check` 全绿，955 项；边界 6 条通过。
 - 偏差：设置页入口是「设置弹窗 → 按钮 → 独立工具权限弹窗」，而非把长列表塞进配置表单；
   mock 工具清单是固定演示数据，不含 search_regex 等其余内置工具。
+
+### 9.5（2026-12-20）
+
+- L2 全链路（新增 `permissionsPipeline.e2e.test.ts`）：真实装配 `PermissionsServiceImpl` +
+  `PermissionsToolPolicy` + `SessionHost`，规则经 RPC 写入 `permissions.json` 后生效。
+  覆盖四例：`allow` 命中不弹确认且文件落盘；`deny` 命中无确认、无 `tool_call_start`、结果含「权限策略」；
+  未命中规则仍弹确认（回归默认路径）；`permissions.get` 返回规范化结果（deny 优先、`finish` 不入 deny）。
+- L1 补齐：`permissionsStore` 4 例（并行加载 / 失败保留旧状态 / 保存更新 / 保存失败保留旧规则）；
+  `PermissionsServiceImpl.getTools` 1 例（透传 catalog、未装配为空）。
+- 验证：`pnpm check` 全绿，964 项（electron-main 261 / web 121）；边界 6 条通过。
+- 偏差：e2e 未断言「模型可见工具清单」——MockProvider 忽略 tools 参数；可见性由 9.2 的 Agent 单测覆盖。
 
 ## 5. 遗留待办
 
