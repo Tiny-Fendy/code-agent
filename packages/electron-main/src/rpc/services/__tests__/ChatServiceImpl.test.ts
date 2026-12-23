@@ -62,6 +62,7 @@ function createHost(script: Script) {
     confirm: vi.fn(),
     getSessionInfo: vi.fn(() => SESSION_INFO),
     recover: vi.fn(async () => {}),
+    setMode: vi.fn(async (mode: SessionInfo['mode']) => ({ ...SESSION_INFO, mode })),
     setAskUserHandler: vi.fn((handler: typeof askHandler) => {
       askHandler = handler;
     }),
@@ -221,6 +222,25 @@ describe('ChatServiceImpl 其余方法', () => {
 
     await expect(service.recover()).resolves.toEqual(SESSION_INFO);
     expect(host.recover).toHaveBeenCalledTimes(1);
+  });
+
+  it('setMode 转发给宿主并返回切换后的会话信息', async () => {
+    const { host, service } = createService(() => async function* () {
+      return { runId: 't-1', outcome: { status: 'completed', steps: 0 } };
+    });
+    host.setMode.mockResolvedValue({ ...SESSION_INFO, mode: 'plan' });
+
+    await expect(service.setMode('plan')).resolves.toMatchObject({ mode: 'plan' });
+    expect(host.setMode).toHaveBeenCalledWith('plan');
+  });
+
+  it('setMode 的内核异常原样抛给 RPC 层（忙锁由信封承载）', async () => {
+    const { host, service } = createService(() => async function* () {
+      return { runId: 't-1', outcome: { status: 'completed', steps: 0 } };
+    });
+    host.setMode.mockRejectedValue(new Error('会话处于 running 状态'));
+
+    await expect(service.setMode('plan')).rejects.toThrow('running');
   });
 });
 

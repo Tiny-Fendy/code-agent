@@ -45,7 +45,7 @@
 
 - [x] 10.1 契约与内核模式：`AgentMode`、`Agent.setMode`、可见性交集、提示词模式段、`Session.mode` 持久化 + 单测
 - [x] 10.2 TodoWrite 工具与清单派生：`todo_write` + `SessionPorts.todos` + `todos.json` 落盘 / 恢复 + 单测
-- [ ] 10.3 宿主接线：`ChatServiceImpl` / `SessionHost` 的 `setMode` 与 `getTodos`、组合根注册 + 单测
+- [x] 10.3 宿主接线：`ChatServiceImpl` / `SessionHost` 的 `setMode` 与清单信息透出、组合根装配 + 单测
 - [ ] 10.4 Web：模式开关、任务清单面板、store 与 mock bridge + 组件测试
 - [ ] 10.5 剧本与全链路 e2e：计划模式 / 任务清单剧本 + 链路断言
 - [ ] 10.6 文档：`systems/session.md`、`systems/permissions.md`、`systems/storage.md`、根 `Agent.md`
@@ -92,8 +92,23 @@
   `getSession` 已经是 UI 的会话信息入口，多开一条只为读一个数组不划算。
 - 验证：`pnpm check` 全绿，994 项（agent-core 404 / electron-main 266 / web 121 / rpc 93 / sse 110）。
 
+### 10.3（2026-12-23）
+
+- RPC 面：`chat.setMode` + `chat.getSession().todos`（清单随会话信息返回，不单独开读接口）。
+- 宿主：`SessionHost.setMode` 只转发——状态校验（仅 idle）与落盘都在内核，避免同一套规则在两层各写一遍；
+  `ChatServiceImpl.setMode` 直接把内核异常交给 RPC 层，由信封 `RPC_HANDLER_ERROR` 携带原因（`chat.BUSY` 只用于流式终局）。
+- 组合根：`todo_write` 是 `ToolManager` 的内置工具，随会话创建自动注册；
+  权限设置页的工具清单（`permissions.getTools`）因此自动多出 `todo_write`，无需额外装配。
+- 新建会话默认回到 `build`（不继承上一个会话的模式）：模式是会话状态，不是应用偏好；
+  「记住上次模式」属偏好层，本期不做（见 §5）。
+- 测试 2 例：`ChatServiceImpl` 的 `setMode` 转发与异常透传。
+- 验证：`pnpm check` 全绿，996 项（electron-main 268，其余不变）。
+- 偏差：任务清单原计划是独立 `chat.getTodos`，改为并入 `SessionInfo.todos`（见 10.2 偏差说明）。
+
 ## 5. 遗留待办
 
+- **记住上次模式（偏好层）**：新建会话现在固定回到 `build`。若用户希望「上次切到 plan，新建会话仍是 plan」，
+  需要一条应用级偏好（`config.json` 或独立 preferences 分区），与「模式属于会话状态」的语义区分开，本期不做。
 - **命令级规则（规则 DSL）**：现在 Plan 模式按工具粒度收窄，`run_command` 整体不可见，因此 plan 阶段
   跑不了 `git status` / `git diff` 这类只读命令。要做到「允许 `git status`、禁止 `git commit`」需要
   `run_command(git status*)` 形式的参数级规则，属规则 DSL 范畴，v1 不做。
