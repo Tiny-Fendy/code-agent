@@ -138,7 +138,10 @@ export function applyWireEvent(conv: Conversation, runId: string, event: AgentEv
       break;
 
     case 'todo_updated':
-      // 清单是会话级资产，由专门的 store 消费；轮次流水不需要它
+      // 清单是会话级资产：整体替换（与内核全量替换语义一致）
+      conv.setTodos(
+        event.data.todos.map((todo) => ({ content: todo.content, status: todo.status })),
+      );
       break;
 
     case 'llm_retry':

@@ -619,6 +619,72 @@ body {
   color: #ff4d4f;
 }
 
+/* 任务清单入口：轻量按钮，点击展开浮层（避免常驻面板挤压对话区） */
+.chat-todo-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid #e5e6eb;
+  border-radius: 12px;
+  background: #fafafa;
+  color: #4b5563;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.chat-todo-trigger:hover {
+  border-color: #12b886;
+  color: #0b7a5b;
+}
+
+.chat-todo-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+  min-width: 220px;
+}
+
+.chat-todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 13px;
+  color: #333;
+}
+
+.chat-todo-mark {
+  flex: none;
+  width: 14px;
+  color: #9ca3af;
+}
+
+.chat-todo-item.is-in_progress {
+  color: #0b7a5b;
+  font-weight: 500;
+}
+
+.chat-todo-item.is-in_progress .chat-todo-mark {
+  color: #12b886;
+}
+
+.chat-todo-item.is-completed {
+  color: #9ca3af;
+  text-decoration: line-through;
+}
+
+.chat-todo-item.is-completed .chat-todo-mark {
+  color: #12b886;
+}
+
+.chat-input-mode-error {
+  font-size: 12px;
+  color: #ff4d4f;
+}
+
 /* 圆形 icon 按钮：发送可用时主色底白图标，hover 加深；禁用时灰底；停止为红色 */
 .chat-input-btn {
   width: 32px;

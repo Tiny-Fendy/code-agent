@@ -15,6 +15,7 @@ const gateway: ChatGateway = {
   confirmTool: (toolCallId, ok) => rpc.chat.confirmTool(toolCallId, ok),
   answerUserInput: (toolCallId, response) => rpc.chat.answerUserInput(toolCallId, response),
   getSession: () => rpc.chat.getSession(),
+  setMode: (mode) => rpc.chat.setMode(mode),
   recover: () => rpc.chat.recover(),
   getVerificationSetup: () => rpc.chat.getVerificationSetup(),
   confirmVerification: (command, source) => rpc.chat.confirmVerification(command, source),

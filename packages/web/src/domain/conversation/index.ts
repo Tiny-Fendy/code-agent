@@ -13,11 +13,13 @@ export type { MessageRole } from './Message';
 export { Part, TextPart, ToolCallPart } from './parts';
 export type { ToolCallPartInit } from './parts';
 export type {
+  AgentMode,
   ConversationSnapshot,
   MessageSnapshot,
   PartKind,
   PartSnapshot,
   TextPartSnapshot,
+  TodoSnapshot,
   ToolCallPartSnapshot,
   ToolCallSnapshot,
 } from './snapshot';

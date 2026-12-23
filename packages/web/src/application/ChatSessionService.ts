@@ -50,6 +50,12 @@ export interface ChatGateway {
   /** 读取主进程会话信息（sessionId 用于绑定 Conversation.id） */
   getSession(): Promise<SessionInfo>;
   /**
+   * 切换会话模式（plan / build）
+   *
+   * 仅空闲会话可切：流式中调用会被内核拒绝。
+   */
+  setMode(mode: SessionInfo['mode']): Promise<SessionInfo>;
+  /**
    * 重连恢复：收口渲染进程失联后遗留的轮次，返回恢复后的会话信息
    *
    * 仅在启动时检测到主进程仍处于非 idle 状态时调用。
@@ -83,6 +89,9 @@ export class ChatSessionService {
         this.conversation.setProjectMemoryOversized(
           Boolean(info.scope.projectMemory?.oversized),
         );
+        // 模式与清单随会话信息下发：恢复/刷新后界面立刻回到真实状态
+        this.conversation.setMode(info.mode);
+        this.conversation.setTodos(info.todos);
         if (info.status === 'idle') return;
         // 渲染进程重连：主进程仍挂着上一轮的孤儿轮次（如 awaiting_confirm），
         // 旧流句柄已不存在，不收口的话后续 send 会一直命中 chat.BUSY。
@@ -90,6 +99,8 @@ export class ChatSessionService {
           this.conversation.setProjectMemoryOversized(
             Boolean(recovered.scope.projectMemory?.oversized),
           );
+          this.conversation.setMode(recovered.mode);
+          this.conversation.setTodos(recovered.todos);
         });
       })
       .catch((err: unknown) => console.error('会话初始化失败', err));
@@ -109,6 +120,18 @@ export class ChatSessionService {
   subscribe(listener: () => void): () => void {
     return this.conversation.subscribe(listener);
   }
+
+  /**
+   * 切换模式
+   *
+   * 先落主进程、成功后才改领域状态：与工具确认一致，界面不抢先显示"已切换"。
+   * 内核拒绝（忙 / 已关闭）时异常上抛给调用方提示。
+   */
+  setMode = async (mode: SessionInfo['mode']): Promise<void> => {
+    const info = await this.gateway.setMode(mode);
+    this.conversation.setMode(info.mode);
+    this.conversation.setTodos(info.todos);
+  };
 
   // ---- 动作（供 presentation 调用）----
 

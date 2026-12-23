@@ -16,6 +16,15 @@ import type {
 
 export type PartKind = 'text' | 'toolCall';
 
+/** 会话模式（领域自有词汇，与 contracts 结构一致；翻译在 application/intake） */
+export type AgentMode = 'plan' | 'build';
+
+/** 任务清单条目（全量替换语义） */
+export interface TodoSnapshot {
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+}
+
 export interface TextPartSnapshot {
   kind: 'text';
   text: string;
@@ -67,4 +76,8 @@ export interface ConversationSnapshot {
   status: ConversationStatus;
   /** 项目记忆（AGENTS.md）超长，未注入本轮上下文 */
   projectMemoryOversized: boolean;
+  /** 当前会话模式（plan 时写工具不可用） */
+  mode: AgentMode;
+  /** 会话级任务清单（空数组表示无清单） */
+  todos: TodoSnapshot[];
 }

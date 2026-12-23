@@ -8,9 +8,10 @@
  */
 
 import { useState } from 'react';
-import { Input } from 'antd';
-import { SendOutlined, StopOutlined } from '@ant-design/icons';
+import { Input, Popover, Segmented } from 'antd';
+import { ProfileOutlined, SendOutlined, StopOutlined } from '@ant-design/icons';
 import { useChatStream } from '@/presentation/hooks/useChatStream';
+import type { AgentMode, TodoSnapshot } from '@/domain/conversation';
 
 const { TextArea } = Input;
 
@@ -47,14 +48,58 @@ const DEV_SCENARIOS = [
   '会话恢复',
   '项目记忆',
   '压缩演示',
+  '任务清单',
 ] as const;
+
+/** 清单状态标记（与 todo_write 的工具回显一致） */
+const TODO_MARK: Record<TodoSnapshot['status'], string> = {
+  pending: '○',
+  in_progress: '⟳',
+  completed: '✓',
+};
+
+/** 任务清单浮层内容 */
+function TodoList({ todos }: { todos: TodoSnapshot[] }) {
+  return (
+    <ul className="chat-todo-list">
+      {todos.map((todo) => (
+        <li key={`${todo.status}:${todo.content}`} className={`chat-todo-item is-${todo.status}`}>
+          <span className="chat-todo-mark">{TODO_MARK[todo.status]}</span>
+          <span>{todo.content}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function ChatInput() {
   const [value, setValue] = useState('');
-  const { send, stop, isStreaming } = useChatStream();
+  const [modeBusy, setModeBusy] = useState(false);
+  const [modeError, setModeError] = useState<string | null>(null);
+  const { send, stop, isStreaming, mode, todos, setMode } = useChatStream();
   const charCount = value.length;
   const showCount = charCount > COUNT_VISIBLE_THRESHOLD;
   const showScenarios = import.meta.env.DEV && !isStreaming;
+
+  const doneCount = todos.filter((todo) => todo.status === 'completed').length;
+  const doingCount = todos.filter((todo) => todo.status === 'in_progress').length;
+
+  /**
+   * 切换模式：流式中禁止（内核也只在 idle 接受）
+   *
+   * 失败时保留原模式并提示——领域状态只在主进程确认后才更新。
+   */
+  const handleModeChange = (next: string) => {
+    const target = next as AgentMode;
+    if (isStreaming || modeBusy || target === mode) return;
+    setModeError(null);
+    setModeBusy(true);
+    setMode(target)
+      .catch((err: unknown) => {
+        setModeError(err instanceof Error ? err.message : '切换模式失败');
+      })
+      .finally(() => setModeBusy(false));
+  };
 
   const handleSend = () => {
     if (isStreaming) return;
@@ -106,8 +151,39 @@ export default function ChatInput() {
           variant="borderless"
         />
         <div className="chat-input-toolbar">
-          {/* 左侧保留区：后续可放附件、截图、字数等；当前仅在接近上限时展示计数 */}
           <div className="chat-input-toolbar-left">
+            <Segmented
+              size="small"
+              value={mode}
+              disabled={isStreaming || modeBusy}
+              options={[
+                { label: 'Plan', value: 'plan' },
+                { label: 'Build', value: 'build' },
+              ]}
+              onChange={(next) => handleModeChange(String(next))}
+              title={
+                mode === 'plan'
+                  ? 'Plan：只读规划，写工具不可用'
+                  : 'Build：可写模式，按权限与确认执行'
+              }
+            />
+            {todos.length > 0 && (
+              <Popover
+                placement="topLeft"
+                title="任务清单"
+                content={<TodoList todos={todos} />}
+                trigger="click"
+              >
+                <button type="button" className="chat-todo-trigger" aria-label="任务清单">
+                  <ProfileOutlined />
+                  <span>
+                    任务 {doneCount}/{todos.length}
+                    {doingCount > 0 ? ` · 进行中 ${doingCount}` : ''}
+                  </span>
+                </button>
+              </Popover>
+            )}
+            {modeError && <span className="chat-input-mode-error">切换失败：{modeError}</span>}
             {showCount && (
               <span
                 className={`chat-input-count ${charCount >= MAX_INPUT_CHARS ? 'chat-input-count-exceed' : ''}`}

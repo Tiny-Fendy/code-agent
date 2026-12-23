@@ -21,6 +21,28 @@ function startRun(conv: Conversation, text = 'hi'): string {
 }
 
 describe('applyWireEvent', () => {
+  it('todo_updated：整体替换会话清单，不进入消息流', () => {
+    const conv = new Conversation();
+    const runId = startRun(conv);
+
+    applyWireEvent(conv, runId, {
+      type: 'todo_updated',
+      data: {
+        todos: [
+          { content: '读代码', status: 'completed' },
+          { content: '改实现', status: 'in_progress' },
+        ],
+      },
+    });
+
+    expect(conv.getSnapshot().todos).toEqual([
+      { content: '读代码', status: 'completed' },
+      { content: '改实现', status: 'in_progress' },
+    ]);
+    // 清单是会话资产，不应生成消息
+    expect(conv.getSnapshot().messages).toHaveLength(2);
+  });
+
   it('text_delta：增量归并到同一文本片段', () => {
     const conv = new Conversation();
     const runId = startRun(conv);

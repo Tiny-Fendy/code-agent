@@ -11,7 +11,7 @@
 import { Run } from './Run';
 import { ToolCallPart } from './parts';
 import type { Message } from './Message';
-import type { ConversationSnapshot, MessageSnapshot } from './snapshot';
+import type { AgentMode, ConversationSnapshot, MessageSnapshot, TodoSnapshot } from './snapshot';
 import {
   toRunError,
   type ConversationStatus,
@@ -42,6 +42,10 @@ export class Conversation {
   private readonly messageSnapshots = new Map<string, MessageSnapshot>();
   /** 项目记忆超长（宿主 getSession 返回 scope 后设置） */
   private projectMemoryOversized = false;
+  /** 会话模式（宿主 getSession / setMode 同步；渲染侧只读展示） */
+  private mode: AgentMode = 'build';
+  /** 会话级任务清单（由 todo_updated 事件与 getSession 同步） */
+  private todos: TodoSnapshot[] = [];
 
   constructor(init: ConversationInit = {}) {
     this.sessionId = init.id ?? 'default';
@@ -68,6 +72,19 @@ export class Conversation {
   setProjectMemoryOversized(oversized: boolean): void {
     if (this.projectMemoryOversized === oversized) return;
     this.projectMemoryOversized = oversized;
+    this.emit();
+  }
+
+  /** 同步会话模式（仅主进程确认后才更新，避免界面先于内核显示新模式） */
+  setMode(mode: AgentMode): void {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    this.emit();
+  }
+
+  /** 整体替换任务清单（全量替换语义与内核一致） */
+  setTodos(todos: TodoSnapshot[]): void {
+    this.todos = todos.map((todo) => ({ ...todo }));
     this.emit();
   }
 
@@ -348,6 +365,8 @@ export class Conversation {
       pendingAskId: this.pendingAskId,
       status: this.status,
       projectMemoryOversized: this.projectMemoryOversized,
+      mode: this.mode,
+      todos: this.todos,
     };
   }
 

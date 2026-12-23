@@ -7,7 +7,7 @@
 
 import { useChatStore } from '@/presentation/store/chatStore';
 import { chatSession } from '@/application/createChatSession';
-import type { ConversationStatus } from '@/domain/conversation';
+import type { AgentMode, ConversationStatus, TodoSnapshot } from '@/domain/conversation';
 import type { UserInputResponse } from '@code-agent/contracts';
 
 export interface ChatStreamControls {
@@ -16,12 +16,18 @@ export interface ChatStreamControls {
   confirmTool: (ok: boolean) => void;
   answerUser: (toolCallId: string, response: UserInputResponse) => Promise<void>;
   retry: () => void;
+  /** 切换会话模式（plan / build）；失败时抛错由调用方提示 */
+  setMode: (mode: AgentMode) => Promise<void>;
+  mode: AgentMode;
+  todos: TodoSnapshot[];
   isStreaming: boolean;
   status: ConversationStatus;
 }
 
 export function useChatStream(): ChatStreamControls {
   const status = useChatStore((s) => s.status);
+  const mode = useChatStore((s) => s.mode);
+  const todos = useChatStore((s) => s.todos);
 
   return {
     send: chatSession.send,
@@ -29,6 +35,9 @@ export function useChatStream(): ChatStreamControls {
     confirmTool: chatSession.confirm,
     answerUser: chatSession.answerUser,
     retry: chatSession.retry,
+    setMode: chatSession.setMode,
+    mode,
+    todos,
     // awaitingConfirm 也属于「进行中」：输入框禁用、显示停止按钮
     isStreaming: status !== 'idle',
     status,

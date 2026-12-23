@@ -85,6 +85,7 @@ function createHarness(sessionStatus: SessionInfo['status'] = 'idle') {
     confirmTool,
     answerUserInput,
     getSession,
+    setMode: vi.fn(async (mode: SessionInfo['mode']) => ({ ...sessionInfo, mode })),
     recover,
     getVerificationSetup,
     confirmVerification,
@@ -124,6 +125,16 @@ describe('ChatSessionService', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(recover).not.toHaveBeenCalled();
+  });
+
+  it('setMode 成功后才更新领域模式', async () => {
+    const { service } = createHarness('idle');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(service.getSnapshot().mode).toBe('build');
+
+    await service.setMode('plan');
+
+    expect(service.getSnapshot().mode).toBe('plan');
   });
 
   it('newSession 取消在途流、清空轮次并绑定新的会话 id', async () => {

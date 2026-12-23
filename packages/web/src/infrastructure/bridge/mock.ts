@@ -21,6 +21,7 @@ import type { Transport, StreamFrame, RpcResponse } from '@code-agent/rpc/protoc
 import {
   DEFAULT_CONFIG,
   type AgentEvent,
+  type AgentMode,
   type AppConfig,
   type ChatSendResult,
   type FileDiff,
@@ -28,6 +29,7 @@ import {
   type PermissionRules,
   type PermissionToolInfo,
   type SessionSummary,
+  type TodoItem,
   type TranscriptMessage,
   type UserInputResponse,
   type VerificationConfig,
@@ -229,6 +231,9 @@ export function createMockTransport(): Transport {
   // 历史会话假数据：验证列表、只读流水与新建会话交互
   let activeSessionId = 'mock-session-1';
   let sessionSeq = 1;
+  /** 会话模式与任务清单：浏览器 mock 无内核，用模块态模拟 */
+  let mockMode: AgentMode = 'build';
+  let mockTodos: TodoItem[] = [];
   /** 宿主侧 Run id：每轮自增，终局带回（对齐真实链路，前端按它读差异 / 轨迹） */
   let runSeq = 0;
   const mockSessions: SessionSummary[] = [
@@ -727,6 +732,23 @@ export function createMockTransport(): Transport {
               sessionId: activeSessionId,
               status: 'idle',
               scope: { workspace: DEMO_ROOT, configSnapshot: { model: 'mock' } },
+              mode: mockMode,
+              todos: structuredClone(mockTodos),
+            },
+          };
+        }
+
+        // ---- chat.setMode：mock 直接改模块态（真实链路由内核校验 idle） ----
+        if (service === 'chat' && method === 'setMode') {
+          mockMode = args[0] as AgentMode;
+          return {
+            ok: true,
+            data: {
+              sessionId: activeSessionId,
+              status: 'idle',
+              scope: { workspace: DEMO_ROOT, configSnapshot: { model: 'mock' } },
+              mode: mockMode,
+              todos: structuredClone(mockTodos),
             },
           };
         }
@@ -739,6 +761,8 @@ export function createMockTransport(): Transport {
               sessionId: activeSessionId,
               status: 'idle',
               scope: { workspace: DEMO_ROOT, configSnapshot: { model: 'mock' } },
+              mode: mockMode,
+              todos: structuredClone(mockTodos),
             },
           };
         }

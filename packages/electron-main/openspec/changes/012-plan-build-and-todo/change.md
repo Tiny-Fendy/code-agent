@@ -46,7 +46,7 @@
 - [x] 10.1 契约与内核模式：`AgentMode`、`Agent.setMode`、可见性交集、提示词模式段、`Session.mode` 持久化 + 单测
 - [x] 10.2 TodoWrite 工具与清单派生：`todo_write` + `SessionPorts.todos` + `todos.json` 落盘 / 恢复 + 单测
 - [x] 10.3 宿主接线：`ChatServiceImpl` / `SessionHost` 的 `setMode` 与清单信息透出、组合根装配 + 单测
-- [ ] 10.4 Web：模式开关、任务清单面板、store 与 mock bridge + 组件测试
+- [x] 10.4 Web：模式开关、任务清单面板、store 与 mock bridge + 组件测试
 - [ ] 10.5 剧本与全链路 e2e：计划模式 / 任务清单剧本 + 链路断言
 - [ ] 10.6 文档：`systems/session.md`、`systems/permissions.md`、`systems/storage.md`、根 `Agent.md`
 - [ ] 10.7 收口：`pnpm check` 全绿、测试基线数字、偏差汇总
@@ -104,6 +104,22 @@
 - 测试 2 例：`ChatServiceImpl` 的 `setMode` 转发与异常透传。
 - 验证：`pnpm check` 全绿，996 项（electron-main 268，其余不变）。
 - 偏差：任务清单原计划是独立 `chat.getTodos`，改为并入 `SessionInfo.todos`（见 10.2 偏差说明）。
+
+### 10.4（2026-12-23）
+
+- 领域：`ConversationSnapshot` 增加 `mode` / `todos`；`Conversation.setMode`（幂等）/ `setTodos`（整体替换）。
+  `AgentMode` / `TodoSnapshot` 定义在领域内（`snapshot.ts`）而不是从 contracts 引入——
+  该目录的既有约束是「零外部依赖」，翻译留在 `application/intake`。
+- 事件与初始化：`wireIntake` 处理 `todo_updated`（不进消息流）；`ChatSessionService` 在 `getSession` /
+  `recover` 后同步模式与清单，新增 `setMode`（先落主进程、成功后才改领域状态）。
+- UI：输入框工具栏左侧 `Segmented`（Plan / Build，流式中禁用），切换失败显示行内错误；
+  有清单时出现「任务 2/5 · 进行中 1」按钮，点击 `Popover` 展开清单（✓ / ⟳ / ○ 三态，完成项删除线）。
+- mock：`chat.getSession` / `chat.recover` 返回 `mode` / `todos`，新增 `chat.setMode`（模块态）；
+  开发剧本按钮补「任务清单」入口。
+- 测试 2 例：`ChatSessionService.setMode` 只在成功后更新领域模式；`wireIntake` 的 `todo_updated` 整体替换且不生成消息。
+- 偏差：清单用浮层而非常驻面板（对话区空间优先，且清单不是每轮都看）；
+  切换失败提示用行内文字——本包未引入 antd `message`，不为一个错误提示新增全局容器。
+- 验证：`pnpm check` 全绿，998 项（web 123，其余不变）。
 
 ## 5. 遗留待办
 
