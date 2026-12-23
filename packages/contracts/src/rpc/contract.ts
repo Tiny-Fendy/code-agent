@@ -15,6 +15,7 @@ import type { UserInputResponse } from '../capabilities/index.js';
 import type { FileNode } from '../file/node.js';
 import type { PermissionRules, PermissionToolInfo } from '../permissions/index.js';
 import type {
+  AgentMode,
   RollbackResult,
   RunDiff,
   RunTrace,
@@ -88,6 +89,13 @@ export interface ChatService extends ServiceDef<'chat'> {
   getTranscript(sessionId: SessionId): Promise<SessionTranscript>;
   /** 新建并切换到新会话 */
   createSession(): Promise<SessionInfo>;
+  /**
+   * 切换会话模式（plan / build）
+   *
+   * 仅空闲会话可切：运行中切换会让同一轮的工具表、提示词与已发出的工具调用互相矛盾。
+   * 返回切换后的会话信息；忙或已关闭由宿主抛错（信封错误）。
+   */
+  setMode(mode: AgentMode): Promise<SessionInfo>;
   /**
    * 验证路径探测：已配置则返回落盘命令，否则返回按优先级排列的建议
    *

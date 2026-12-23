@@ -46,6 +46,7 @@ import { LLMProvider, type LLMRequest } from '../llm/LLMProvider.js';
 import { OpenAICompatibleProvider } from '../llm/OpenAICompatible.js';
 import { ToolManager } from '../tools/ToolManager.js';
 import { decideToolPolicy, toPolicyInput, type ToolPolicy } from '../tools/policy.js';
+import { DEFAULT_AGENT_MODE, type AgentMode } from '../tools/toolProfiles.js';
 import { ContextManager } from '../context/ContextManager.js';
 import { NullLogger } from '../logging/index.js';
 import { Compactor } from './Compactor.js';
@@ -80,11 +81,30 @@ ask_user 工具的使用：
 - 解释要简洁明了
 - 遵循最佳实践`;
 
-/** 组合最终系统提示词：基础提示词 + 宿主追加段（项目记忆等） */
-function composeSystemPrompt(config: AgentConfig): string {
+/**
+ * plan 模式的提示词段
+ *
+ * 只负责"行为引导"：真正的约束是写工具从工具表里消失（见 applyVisibility）。
+ * 缺这一段时，模型会反复尝试调用已被移除的工具、把步数浪费在重试上。
+ */
+const PLAN_SYSTEM_PROMPT = `当前处于 Plan（规划）模式：这一阶段只做调查和方案设计，不修改任何文件。
+
+Plan 模式的要求：
+1. 先用只读工具（list_dir / read_file / search_by_regex 等）把现状弄清楚，不要凭空假设
+2. 输出分步计划：每一步要做什么、涉及哪些文件、风险与取舍
+3. 不要尝试写入或修改文件（写工具在当前模式不可用），也不要声称"已经改好了"
+4. 需要用户拍板方案时调用 ask_user；计划成型后调用 finish 交计划，summary 写计划本身
+5. 用户切换到 Build 模式后才会执行，届时按计划逐步落地`;
+
+/** 组合最终系统提示词：基础提示词 + 模式段 + 宿主追加段（项目记忆等） */
+function composeSystemPrompt(config: AgentConfig, mode: AgentMode): string {
   const base = config.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
+  const parts = [base];
+  // 模式段放在追加段之前：项目记忆是"事实补充"，模式是"行为约束"，约束更靠前更稳
+  if (mode === 'plan') parts.push(PLAN_SYSTEM_PROMPT);
   const append = config.systemPromptAppend?.trim();
-  return append ? `${base}\n\n${append}` : base;
+  if (append) parts.push(append);
+  return parts.join('\n\n');
 }
 
 export class Agent {
@@ -102,6 +122,8 @@ export class Agent {
   private readonly logger: Logger;
   /** 工具权限策略（第九期）：可见性在构造时过滤，确认判定在每次调用前实时执行 */
   private readonly toolPolicy: ToolPolicy | undefined;
+  /** 当前会话模式（第十期）：可见性由 applyVisibility 计算，提示词随模式切换替换 */
+  private mode: AgentMode;
 
   private readonly loop: ReActLoop;
 
@@ -112,7 +134,8 @@ export class Agent {
     // 内置工具在 ToolManager 构造时自动注册；同一 logger 实例贯穿全链路
     this.toolManager = new ToolManager(projectPath, this.logger);
     this.toolPolicy = options?.toolPolicy;
-    this.applyToolPolicy();
+    this.mode = options?.mode ?? DEFAULT_AGENT_MODE;
+    this.applyVisibility();
     this.toolContext = {
       projectPath,
       logger: this.logger,
@@ -180,7 +203,7 @@ export class Agent {
     });
 
     // 初始化系统提示词
-    const systemPrompt = composeSystemPrompt(config);
+    const systemPrompt = composeSystemPrompt(config, this.mode);
     this.contextManager.addMessage({
       role: 'system',
       content: systemPrompt,
@@ -192,26 +215,54 @@ export class Agent {
     }
   }
 
+  /** 当前会话模式 */
+  get currentMode(): AgentMode {
+    return this.mode;
+  }
+
   /**
-   * 应用权限策略的可见性：deny 工具从模型可见清单中移除
+   * 切换会话模式
    *
-   * 判定只按工具名（不带 call）——可见性是静态列表，策略实现必须能在没有 call 时给出结论；
-   * 执行前还会带 call 再判一次，防止「判定依赖参数」的策略被绕过（见 ToolOrchestrator）。
+   * 做两件事：重算工具可见性、替换系统提示词里的模式段。上下文一行不丢。
+   * 同一模式重复调用是空操作（避免无谓的提示词重写与日志噪声）。
    */
-  private applyToolPolicy(): void {
+  setMode(mode: AgentMode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.applyVisibility();
+    this.contextManager.setSystemMessage(composeSystemPrompt(this.config, mode));
+    this.logger.info('会话模式已切换', { mode, tools: this.toolManager.getToolNames().length });
+  }
+
+  /**
+   * 计算模型可见工具：全部工具 ∩ 模式白名单 ∩ 权限 allow/deny
+   *
+   * 顺序上模式先收窄、权限再剔除，因此「权限允许」不能突破 plan 模式——
+   * 否则允许清单会成为绕过只读阶段的漏洞。
+   *
+   * 权限判定只按工具名（不带 call）——可见性是静态列表，策略实现必须能在没有 call
+   * 时给出结论；执行前还会带 call 再判一次（见 ToolOrchestrator）。
+   *
+   * 每次都整体重写白名单（而不是"全部允许就置 null"）：模式切换后必须能把
+   * 早先收窄的结果恢复回来，增量式跳过会留下过期白名单。
+   */
+  private applyVisibility(): void {
+    const modeAllowed = new Set(this.toolManager.getWhitelist(this.mode));
     const policy = this.toolPolicy;
-    if (!policy) return;
-    const names = this.toolManager.getToolNames();
+    const names = this.toolManager.getAllToolNames();
     const allowed = names.filter((name) => {
-      const tool = this.toolManager.get(name);
-      return decideToolPolicy(policy, toPolicyInput(tool, name)) !== 'deny';
+      if (!modeAllowed.has(name)) return false;
+      if (!policy) return true;
+      return decideToolPolicy(policy, toPolicyInput(this.toolManager.get(name), name)) !== 'deny';
     });
-    if (allowed.length === names.length) return;
     this.toolManager.setToolWhitelist(allowed);
-    this.logger.info('权限策略已过滤工具可见性', {
-      total: names.length,
-      allowed: allowed.length,
-    });
+    if (allowed.length !== names.length) {
+      this.logger.info('工具可见性已按模式与权限收窄', {
+        mode: this.mode,
+        total: names.length,
+        allowed: allowed.length,
+      });
+    }
   }
 
   /**
@@ -265,7 +316,7 @@ export class Agent {
   clearHistory(): void {
     this.contextManager.clear();
     // 重新添加系统提示词
-    const systemPrompt = composeSystemPrompt(this.config);
+    const systemPrompt = composeSystemPrompt(this.config, this.mode);
     this.contextManager.addMessage({
       role: 'system',
       content: systemPrompt,

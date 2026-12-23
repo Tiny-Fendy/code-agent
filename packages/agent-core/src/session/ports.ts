@@ -22,6 +22,7 @@ import type {
 } from './types.js';
 import type { RunTraceSink } from './trace.js';
 import type { ToolPolicy } from '../tools/policy.js';
+import type { AgentMode } from '../tools/toolProfiles.js';
 
 /** 时钟端口（可注入，便于测试与回放） */
 export interface Clock {
@@ -50,6 +51,8 @@ export interface SessionStore {
   finalizeRun(sessionId: SessionId, record: RunRecord): Promise<void>;
   appendSummary(sessionId: SessionId, summary: SummaryRecord): Promise<void>;
   updateStatus(sessionId: SessionId, status: SessionStatus, updatedAt: number): Promise<void>;
+  /** 更新会话模式（plan / build）；旧数据无该字段时读取按 build 处理 */
+  updateMode(sessionId: SessionId, mode: AgentMode, updatedAt: number): Promise<void>;
   /**
    * 加载会话
    *

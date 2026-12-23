@@ -50,6 +50,23 @@ export class ContextManager {
     this.onMessage?.(message);
   }
 
+  /**
+   * 替换系统提示词（模式切换用）
+   *
+   * 为什么是替换而不是追加：plan / build 来回切会累积多条互相矛盾的 system，
+   * 既浪费预算也让模型无所适从。压缩只保留前导 system 消息，所以这里始终写在下标 0：
+   * 已有前导 system 时收敛为一条，没有时前插一条。
+   *
+   * 不触发 onMessage：系统提示词不是对话内容，不进轮次记账。
+   */
+  setSystemMessage(content: string): void {
+    let leading = 0;
+    while (leading < this.messages.length && this.messages[leading].role === 'system') {
+      leading++;
+    }
+    this.messages.splice(0, leading, { role: 'system', content });
+  }
+
   /** 获取所有消息 */
   getMessages(): ChatMessage[] {
     return [...this.messages];

@@ -11,7 +11,7 @@ import type { Tool } from './base.js';
 import type { ToolDefinition, ToolResult, ToolContext, Logger } from '../types.js';
 import { NullLogger } from '../logging/NullLogger.js';
 import { generateToolWhitelist } from './toolProfiles.js';
-import type { ToolMode } from './toolProfiles.js';
+import type { AgentMode } from './toolProfiles.js';
 import {
   ListDirTool,
   ReadFileTool,
@@ -86,8 +86,13 @@ export class ToolManager {
   }
 
   /** 生成指定模式的工具白名单（只生成，不应用） */
-  getWhitelist(mode: ToolMode): string[] {
+  getWhitelist(mode: AgentMode): string[] {
     return generateToolWhitelist(Array.from(this.tools.values()), mode);
+  }
+
+  /** 全部已注册工具名（不受白名单影响，供内核重新计算可见性） */
+  getAllToolNames(): string[] {
+    return Array.from(this.tools.keys());
   }
 
   /**

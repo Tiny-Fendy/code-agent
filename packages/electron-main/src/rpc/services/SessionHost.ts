@@ -53,6 +53,7 @@ import type { RunDiffReader } from '../../store/runDiff';
 import type { RunRollbackReader } from '../../store/rollback';
 import type { RunTraceReader } from '../../store/trace';
 import type {
+  AgentMode,
   SessionLike,
   SessionMeta,
   SessionPorts,
@@ -322,6 +323,16 @@ export class SessionHost {
 
   getSessionInfo(): SessionInfo {
     return this.requireSession().getSessionInfo();
+  }
+
+  /**
+   * 切换当前会话模式（plan / build）
+   *
+   * 校验与落盘都在内核：忙 / 已关闭由 `Session.setMode` 抛错，
+   * 宿主编排层只做转发，避免同一套状态规则在两层各写一遍。
+   */
+  async setMode(mode: AgentMode): Promise<SessionInfo> {
+    return this.requireSession().setMode(mode);
   }
 
   /**

@@ -123,6 +123,24 @@ export function describeSessionStoreContract(
       expect(loaded.meta.updatedAt).toBe(30);
     });
 
+    it('模式更新落到 meta，未设置时缺省不造字段', async () => {
+      const store = await createStore();
+      await store.create(makeMeta('s1', 1));
+
+      const fresh = await store.load('s1');
+      expect(fresh.meta.mode).toBeUndefined();
+
+      await store.updateMode('s1', 'plan', 40);
+      const loaded = await store.load('s1');
+      expect(loaded.meta.mode).toBe('plan');
+      expect(loaded.meta.updatedAt).toBe(40);
+
+      await store.updateMode('s1', 'build', 50);
+      const back = await store.load('s1');
+      expect(back.meta.mode).toBe('build');
+      expect(back.meta.updatedAt).toBe(50);
+    });
+
     it('list 按创建时间稳定排序', async () => {
       const store = await createStore();
       await store.create(makeMeta('s-b', 2));

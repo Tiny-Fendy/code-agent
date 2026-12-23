@@ -29,6 +29,7 @@ import type {
 } from '../types.js';
 import { Agent } from '../agent/Agent.js';
 import { ContextManager } from '../context/ContextManager.js';
+import { DEFAULT_AGENT_MODE, type AgentMode } from '../tools/toolProfiles.js';
 import { withProjectMemory } from './projectMemory.js';
 import {
   SessionBusyError,
@@ -117,6 +118,8 @@ export interface SessionOptions {
   config: AgentConfig;
   /** 会话作用域，创建时固定 */
   scope: SessionScope;
+  /** 初始模式；缺省 build。恢复时以落盘 meta 为准，这里不生效 */
+  mode?: AgentMode;
   ports: SessionPorts;
 }
 
@@ -125,6 +128,8 @@ export interface SessionLike {
   readonly id: SessionId;
   readonly currentStatus: SessionStatus;
   getSessionInfo(): SessionInfo;
+  /** 切换模式（仅 idle 可用），返回切换后的会话信息 */
+  setMode(mode: AgentMode): Promise<SessionInfo>;
   startRun(input: string): AsyncGenerator<SessionEvent, RunResult>;
   abort(): void;
   close(): Promise<void>;
@@ -158,6 +163,7 @@ export class Session implements SessionLike {
         onMessage: (message) => this.handleMessage(message),
         onSummary: (summary) => this.handleSummary(summary),
         ...(options.ports.toolPolicy ? { toolPolicy: options.ports.toolPolicy } : {}),
+        mode: meta.mode ?? DEFAULT_AGENT_MODE,
       },
     );
   }
@@ -173,6 +179,7 @@ export class Session implements SessionLike {
       createdAt: now,
       updatedAt: now,
       runCount: 0,
+      mode: options.mode ?? DEFAULT_AGENT_MODE,
     };
     await store.create(meta);
     return new Session(options, meta, []);
@@ -204,8 +211,45 @@ export class Session implements SessionLike {
   }
 
   /** 对外会话摘要（RPC `chat.getSession` 使用） */
-  getSessionInfo(): { sessionId: SessionId; status: SessionStatus; scope: SessionScope } {
-    return { sessionId: this.meta.id, status: this.status, scope: this.meta.scope };
+  getSessionInfo(): SessionInfo {
+    return {
+      sessionId: this.meta.id,
+      status: this.status,
+      scope: this.meta.scope,
+      mode: this.meta.mode ?? DEFAULT_AGENT_MODE,
+    };
+  }
+
+  /**
+   * 切换会话模式（plan / build）
+   *
+   * 只在 idle 时允许：running / awaiting_confirm 中途抽换工具集，会让同一轮的
+   * 工具表、提示词与已发出的工具调用互相矛盾。closed 为终态，也不允许切。
+   *
+   * 顺序是先改内存与 Agent、再落盘：落盘失败只告警——模式在本次运行内已生效，
+   * 报错反而会让用户误以为切换失败。重启后以落盘值为准。
+   */
+  async setMode(mode: AgentMode): Promise<SessionInfo> {
+    if (this.status === 'closed') throw new SessionClosedError(this.meta.id);
+    if (this.status !== 'idle') throw new SessionBusyError(this.meta.id, this.status);
+    if ((this.meta.mode ?? DEFAULT_AGENT_MODE) === mode) return this.getSessionInfo();
+
+    const at = this.ports.clock.now();
+    this.meta.mode = mode;
+    this.meta.updatedAt = Math.max(this.meta.updatedAt, at);
+    this.agent.setMode(mode);
+
+    try {
+      await this.ports.store.updateMode(this.meta.id, mode, at);
+    } catch (err) {
+      this.ports.logger.warn('会话模式落盘失败', {
+        sessionId: this.meta.id,
+        mode,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    this.ports.logger.info('会话模式切换', { sessionId: this.meta.id, mode });
+    return this.getSessionInfo();
   }
 
   /** 历史快照（只读展示/诊断用） */

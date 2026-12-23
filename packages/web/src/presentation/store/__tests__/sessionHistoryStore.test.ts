@@ -215,6 +215,7 @@ describe('新建会话', () => {
       sessionId: 'new',
       status: 'idle',
       scope: { workspace: '/tmp/project', configSnapshot: {} },
+      mode: 'build',
     };
     mocks.createSession.mockResolvedValue(info);
     mocks.listSessions.mockResolvedValue({

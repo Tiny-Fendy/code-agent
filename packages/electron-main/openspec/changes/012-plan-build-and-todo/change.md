@@ -1,0 +1,82 @@
+# 变更记录：第十期（Plan / Build 双模式与 TodoWrite）
+
+- 日期 / 期次：2026-12-23 / 第十期（第九期顺延项）
+- 触发类型：原计划（[v1-delivery-plan §2 第九期](../../../../../docs/planning/v1-delivery-plan.md) 顺延项）
+- 影响层：代码（contracts / agent-core / electron-main / web）、`systems/`、mock 剧本
+
+## 0. 记录载体说明
+
+沿用 006–011 的单文件承载方式：范围、决策、任务与验收写在本文；实现完成后在 §4 补结果与偏差。
+
+## 1. 范围
+
+### 1.1 本期做
+
+1. **会话模式（Plan / Build）**：`AgentMode` 作为会话状态写入 `meta.json`，默认 `build`；仅 `idle` 时可切换。
+2. **可见性交集**：`模型可见工具 = 全部工具 ∩ 模式白名单 ∩ 权限 allow/deny`；模式比权限更严。
+3. **模式提示词**：plan 模式在 system 消息中追加一段（先调查、给分步计划、不落盘），切模式时替换既有 system 消息。
+4. **UI 开关**：输入框工具栏 `Segmented` 切换 Plan / Build；流式中置灰。
+5. **TodoWrite**：新增 `todo_write` 工具（全量替换语义、只读会话资产）、会话级清单、`todos.json` 落盘、恢复、`todo_updated` 事件、UI 清单面板。
+6. **测试与文档**：内核 / 会话 / 宿主 / web 分层测试 + 全链路 e2e；`systems/session.md`、`permissions.md`、`storage.md` 同步。
+
+### 1.2 本期不做
+
+- 规则 DSL / 参数级权限（`run_command(git status)` 这类粒度）。
+- 「记住上次选择的模式」偏好、按工作区记忆模式。
+- 清单历史版本 / 多清单并存（只保留当前清单快照）。
+- Plan 模式产出自动转成清单（模型可在 plan 下自行调用 `todo_write`，但不做强制）。
+
+## 2. 设计决策
+
+| 编号 | 决策 | 理由 |
+| --- | --- | --- |
+| D-12.1 | 模式是**会话状态**（`SessionMeta.mode`），不是 scope 字段 | scope 语义是"创建后不可变"，而模式要能中途切 |
+| D-12.2 | 仅 `idle` 可切模式，其余状态抛 `SessionBusyError` | 运行中抽掉工具集会让同一轮的工具表与提示词不一致 |
+| D-12.3 | 可见性取交集：模式白名单优先收窄，权限只能进一步剔除 | 否则权限「允许」会成为绕过 plan 的后门 |
+| D-12.4 | 判定依据是工具的 `readOnly` 元数据，不按工具名特判 | 新增工具只需正确声明；拦截代码零增长 |
+| D-12.5 | 切模式替换既有 system 消息，不追加新消息 | 多条 system 会随切换次数累积，浪费上下文且互相矛盾 |
+| D-12.6 | `todo_write` 为 `readOnly: true`、`requiresConfirmation: false` | 不触碰工作区；plan 阶段产出的清单正是执行阶段的输入 |
+| D-12.7 | 清单是**会话级**资产，全量替换语义 | 增量 add/update 会让状态漂移难排查；每会话一份符合"任务板"直觉 |
+| D-12.8 | 清单状态由 `Session` 从 `tool_call_start` 事件派生并落盘 | 与"Session 从 run_command 结果匹配验证命令"同构；Agent 不按工具名特判 |
+| D-12.9 | `meta.json` 的 `mode` 为可选字段，缺省按 `build` 读入，不升 schema 版本 | 旧会话数据必须能直接打开 |
+| D-12.10 | `todos.json` 独立分区，不塞进 `meta.json` | 清单更新频率高于 meta，独立文件避免每次更新都重写元信息 |
+
+## 3. 任务清单
+
+- [x] 10.1 契约与内核模式：`AgentMode`、`Agent.setMode`、可见性交集、提示词模式段、`Session.mode` 持久化 + 单测
+- [ ] 10.2 TodoWrite 工具与清单派生：`todo_write` + `SessionPorts.todos` + `todos.json` 落盘 / 恢复 + 单测
+- [ ] 10.3 宿主接线：`ChatServiceImpl` / `SessionHost` 的 `setMode` 与 `getTodos`、组合根注册 + 单测
+- [ ] 10.4 Web：模式开关、任务清单面板、store 与 mock bridge + 组件测试
+- [ ] 10.5 剧本与全链路 e2e：计划模式 / 任务清单剧本 + 链路断言
+- [ ] 10.6 文档：`systems/session.md`、`systems/permissions.md`、`systems/storage.md`、根 `Agent.md`
+- [ ] 10.7 收口：`pnpm check` 全绿、测试基线数字、偏差汇总
+
+## 4. 实现结果与偏差
+
+### 10.1（2026-12-23）
+
+- 模式词汇：`ToolMode` 更名 `AgentMode`（同一概念从"白名单生成参数"提升为"会话模式"），
+  新增 `DEFAULT_AGENT_MODE = 'build'` 与 `isAgentMode`（宿主读盘校验用），不保留旧名别名。
+- 内核可见性：`Agent.applyToolPolicy` 改为 `applyVisibility`——**全部工具 ∩ 模式白名单 ∩ 权限 deny**，
+  每次都整体重写白名单（不再"全部允许就置 null"），否则切回 build 会留下过期白名单。
+  `ToolManager` 新增 `getAllToolNames()`（不受白名单影响的原始清单）。
+- 提示词：`composeSystemPrompt(config, mode)` 组装「基础 + plan 段 + 项目记忆追加」；
+  `ContextManager.setSystemMessage` 就地替换前导 system（切模式不累积多条互相矛盾的 system，也不触发轮次记账）。
+- 会话状态：`SessionMeta.mode?` 为可选字段（旧数据缺省 build，不升 schema）；`SessionStore.updateMode`；
+  `Session.setMode` 仅 idle 可切（closed / busy 分别抛 `SessionClosedError` / `SessionBusyError`），
+  先改内存与 Agent 再落盘（落盘失败只告警，避免误报切换失败）；`SessionInfo.mode` 暴露给 UI。
+- 契约与宿主：`ChatService.setMode(mode)`；`ChatServiceImpl` 转发 `SessionHost.setMode`；
+  `JsonSessionStore` 的 `toMeta` 仅在 mode 合法时带键。
+- 测试 13 例：Agent 6（plan 隐藏写工具 / build 全量 / 切换后清单与提示词同步且 system 仅一条 / 上下文不丢 /
+  权限 allow 不能突破 plan / 权限 deny 在 build 生效）、Session 6（缺省 build 落盘 / 切换落盘与恢复 /
+  幂等不推进 updatedAt / 运行中拒绝 / closed 拒绝 / plan 下发给 LLM 的清单不含写工具）、
+  契约测试 1（updateMode 往返 + 未设置不造字段）、SessionHost 1（模式转发）。
+- 验证：`pnpm check` 全绿，979 项（agent-core 391 / electron-main 264 / web 121 / rpc 93 / sse 110）。
+- 偏差：无。
+
+## 5. 遗留待办
+
+- **命令级规则（规则 DSL）**：现在 Plan 模式按工具粒度收窄，`run_command` 整体不可见，因此 plan 阶段
+  跑不了 `git status` / `git diff` 这类只读命令。要做到「允许 `git status`、禁止 `git commit`」需要
+  `run_command(git status*)` 形式的参数级规则，属规则 DSL 范畴，v1 不做。
+  前置：`permissions.json` 的 `version: 1` 已预留升级位，升级时需一次 migration。

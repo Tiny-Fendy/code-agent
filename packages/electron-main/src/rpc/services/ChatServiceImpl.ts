@@ -10,6 +10,7 @@
 
 import type {
   AgentEvent,
+  AgentMode,
   ChatSendResult,
   ChatService,
   RollbackResult,
@@ -154,6 +155,11 @@ export class ChatServiceImpl implements ChatService {
 
   async getSession(): Promise<SessionInfo> {
     return this.sessionHost.getSessionInfo();
+  }
+
+  /** 切换会话模式（plan / build）；仅空闲会话可切，忙或已关闭抛错 */
+  async setMode(mode: AgentMode): Promise<SessionInfo> {
+    return this.sessionHost.setMode(mode);
   }
 
   /**

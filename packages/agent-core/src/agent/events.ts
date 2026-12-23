@@ -7,6 +7,7 @@
 
 import type { ToolCall, ToolResult } from '../tools/types.js';
 import type { ToolPolicy } from '../tools/policy.js';
+import type { AgentMode } from '../tools/toolProfiles.js';
 import type { Logger, UserInputCallback } from '../capabilities/index.js';
 import type { ErrorKind } from '../errors/kinds.js';
 
@@ -175,6 +176,8 @@ export interface AgentOptions {
   retry?: RetryHooks;
   /** 工具权限策略；缺省时全部按元数据走确认（第九期） */
   toolPolicy?: ToolPolicy;
+  /** 会话模式；缺省为 build（第十期） */
+  mode?: AgentMode;
 }
 
 /** 重试退避依赖（默认实现无需注入） */

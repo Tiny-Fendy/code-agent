@@ -10,6 +10,7 @@
  */
 
 import type { SessionId, SessionStatus } from '../../types.js';
+import type { AgentMode } from '../../tools/toolProfiles.js';
 import { SessionNotFoundError } from '../errors.js';
 import type { SessionStore } from '../ports.js';
 import type {
@@ -70,6 +71,12 @@ export class InMemorySessionStore implements SessionStore {
   ): Promise<void> {
     const entry = this.require(sessionId);
     entry.meta.status = status;
+    entry.meta.updatedAt = Math.max(entry.meta.updatedAt, updatedAt);
+  }
+
+  async updateMode(sessionId: SessionId, mode: AgentMode, updatedAt: number): Promise<void> {
+    const entry = this.require(sessionId);
+    entry.meta.mode = mode;
     entry.meta.updatedAt = Math.max(entry.meta.updatedAt, updatedAt);
   }
 

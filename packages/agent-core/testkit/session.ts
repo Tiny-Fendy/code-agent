@@ -25,6 +25,7 @@ import type { Clock, SessionPorts } from '../src/session/ports.js';
 import { Session } from '../src/session/Session.js';
 import { InMemorySessionStore } from '../src/session/stores/InMemorySessionStore.js';
 import type { SessionScope, RunResult } from '../src/session/types.js';
+import type { AgentMode } from '../src/tools/toolProfiles.js';
 
 /** 按调用序号返回脚本的假 LLM */
 export class FakeProvider extends LLMProvider {
@@ -118,12 +119,15 @@ export function createHarness() {
     ports,
     scope,
     config,
-    /** 创建新会话（可临时替换端口） */
-    create(options: { scope?: SessionScope; ports?: SessionPorts } = {}) {
+    /** 创建新会话（可临时替换端口 / 指定初始模式） */
+    create(
+      options: { scope?: SessionScope; ports?: SessionPorts; mode?: AgentMode } = {},
+    ) {
       return Session.create({
         config,
         scope: options.scope ?? scope,
         ports: options.ports ?? ports,
+        ...(options.mode ? { mode: options.mode } : {}),
       });
     },
     /** 从 store 恢复会话 */

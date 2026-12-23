@@ -77,6 +77,7 @@ class FakeSession implements SessionLike {
       sessionId: this.id,
       status: 'idle',
       scope: options.scope,
+      mode: 'build',
     };
   }
 
@@ -105,6 +106,12 @@ class FakeSession implements SessionLike {
   async close(): Promise<void> {
     this.closed = true;
     this.currentStatus = 'closed';
+  }
+
+  /** 模式切换：假会话只记录，宿主层只做转发（真实校验在内核） */
+  async setMode(mode: SessionInfo['mode']): Promise<SessionInfo> {
+    this.info.mode = mode;
+    return this.getSessionInfo();
   }
 
   getSessionInfo(): SessionInfo {
@@ -204,9 +211,20 @@ describe('SessionHost 会话创建', () => {
       sessionId: 's-fake',
       status: 'idle',
       scope: options.scope,
+      mode: 'build',
     });
     expect(h.host.sessionId).toBe('s-fake');
     expect(h.host.currentStatus).toBe('idle');
+  });
+
+  it('切模式仅转发到内核，返回切换后的会话信息', async () => {
+    const h = createHarness();
+    await h.host.init();
+
+    const info = await h.host.setMode('plan');
+
+    expect(info.mode).toBe('plan');
+    expect(h.sessions[0].info.mode).toBe('plan');
   });
 
   it('新会话把 AGENTS.md 读入 scope.projectMemory', async () => {

@@ -45,6 +45,7 @@ const SESSION_INFO: SessionInfo = {
   sessionId: 's-1',
   status: 'idle',
   scope: { workspace: '/tmp/project', configSnapshot: { model: 'fake-model' } },
+  mode: 'build',
 };
 
 type Script = () => () => AsyncGenerator<SessionEvent, RunResult>;

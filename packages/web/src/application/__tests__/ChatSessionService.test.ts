@@ -63,6 +63,7 @@ function createHarness(sessionStatus: SessionInfo['status'] = 'idle') {
     sessionId: 'web-session-1',
     status: sessionStatus,
     scope: { workspace: '/tmp/project', configSnapshot: {} },
+    mode: 'build',
   };
   const getSession = vi.fn(async () => sessionInfo);
   const recover = vi.fn(async () => ({ ...sessionInfo, status: 'idle' as const }));

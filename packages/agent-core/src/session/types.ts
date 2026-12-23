@@ -12,6 +12,7 @@ import type {
   ErrorKind,
   SendResult,
 } from '../agent/events.js';
+import type { AgentMode } from '../tools/toolProfiles.js';
 
 /** 会话唯一标识（跨宿主稳定） */
 export type SessionId = string;
@@ -76,6 +77,8 @@ export interface SessionInfo {
   sessionId: SessionId;
   status: SessionStatus;
   scope: SessionScope;
+  /** 当前模式（plan / build），由会话状态决定，可中途切换 */
+  mode: AgentMode;
 }
 
 /**
@@ -124,6 +127,13 @@ export interface SessionMeta {
   updatedAt: number;
   /** 已开始的 Run 数量（header 落盘即计数，含未终局） */
   runCount: number;
+  /**
+   * 会话模式（第十期）
+   *
+   * 不放进 scope：scope 语义是「创建后不可变」，而模式要能中途切换。
+   * 可选字段：旧数据没有它，读入时按 build 处理（不升 schema 版本）。
+   */
+  mode?: AgentMode;
 }
 
 /** Run 开始时的写前记录（write-ahead） */

@@ -13,6 +13,7 @@ export type {
   SessionStatus,
   SessionScope,
   SessionInfo,
+  AgentMode,
   RunOutcome,
   SessionEvent,
   TraceEntry,

@@ -19,6 +19,7 @@
 
 import path from 'node:path';
 import type {
+  AgentMode,
   ChatMessage,
   LoadedSession,
   RunHeader,
@@ -30,7 +31,7 @@ import type {
   SessionStore,
   SummaryRecord,
 } from '@code-agent/agent-core';
-import { SessionNotFoundError } from '@code-agent/agent-core';
+import { SessionNotFoundError, isAgentMode } from '@code-agent/agent-core';
 import { InvalidPathSegmentError, StoreWriteError } from './errors.js';
 import { JsonFileStore, nodeFileSystem } from './JsonFileStore.js';
 import type { FileSystemLike } from './JsonFileStore.js';
@@ -150,7 +151,7 @@ function toRunRecord(file: RunFile): RunRecord {
 }
 
 function toMeta(file: SessionMetaFile): SessionMeta {
-  return {
+  const meta: SessionMeta = {
     id: file.id,
     scope: file.scope,
     status: file.status,
@@ -158,6 +159,9 @@ function toMeta(file: SessionMetaFile): SessionMeta {
     updatedAt: file.updatedAt,
     runCount: file.runCount,
   };
+  // 旧数据无 mode 字段：不补键，交给内核按 build 处理（不升 schema 版本）
+  if (isAgentMode(file.mode)) meta.mode = file.mode;
+  return meta;
 }
 
 export class JsonSessionStore implements SessionStore {
@@ -271,6 +275,15 @@ export class JsonSessionStore implements SessionStore {
     await this.mutex.run(LOCK_KEY, async () => {
       const state = await this.readState(sessionId);
       state.meta.status = status;
+      state.meta.updatedAt = Math.max(state.meta.updatedAt, updatedAt);
+      await this.writeMeta(state.meta);
+    });
+  }
+
+  async updateMode(sessionId: SessionId, mode: AgentMode, updatedAt: number): Promise<void> {
+    await this.mutex.run(LOCK_KEY, async () => {
+      const state = await this.readState(sessionId);
+      state.meta.mode = mode;
       state.meta.updatedAt = Math.max(state.meta.updatedAt, updatedAt);
       await this.writeMeta(state.meta);
     });
