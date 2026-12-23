@@ -59,12 +59,12 @@ describe('ToolManager', () => {
     rmSync(sandbox, { recursive: true, force: true });
   });
 
-  it('构造时自动注册 9 个内置工具', () => {
+  it('构造时自动注册 10 个内置工具', () => {
     const defs = tm.getDefinitions();
-    expect(defs).toHaveLength(9);
+    expect(defs).toHaveLength(10);
     const names = defs.map((d) => d.name);
     expect(names).toEqual(
-      expect.arrayContaining(['list_dir', 'read_file', 'search_by_regex', 'write_file', 'edit_file', 'run_command', 'finish', 'ask_user', 'web_fetch']),
+      expect.arrayContaining(['list_dir', 'read_file', 'search_by_regex', 'write_file', 'edit_file', 'run_command', 'finish', 'ask_user', 'todo_write', 'web_fetch']),
     );
   });
 
@@ -122,7 +122,7 @@ describe('ToolManager', () => {
     const bombResult = await tm.execute('bomb', {}, ctx);
     expect(bombResult.success).toBe(false);
     expect(bombResult.error).toContain('boom');
-    expect(tm.getDefinitions()).toHaveLength(10);
+    expect(tm.getDefinitions()).toHaveLength(11);
   });
 
   it('超过 100KB 的工具结果在出口截断，保留头部', async () => {
@@ -171,6 +171,7 @@ describe('ToolManager', () => {
       'list_dir',
       'read_file',
       'search_by_regex',
+      'todo_write',
       'web_fetch',
     ];
 
@@ -186,7 +187,7 @@ describe('ToolManager', () => {
     it('build 白名单为全部内置工具', () => {
       const manager = new ToolManager(sandbox);
       const build = manager.getWhitelist('build').sort();
-      expect(build).toHaveLength(9);
+      expect(build).toHaveLength(10);
       expect(build).toEqual(
         [
           ...PLAN_TOOLS,
@@ -225,7 +226,7 @@ describe('ToolManager', () => {
       expect(manager.getDefinitions()).toHaveLength(1);
 
       manager.setToolWhitelist(null);
-      expect(manager.getDefinitions()).toHaveLength(9);
+      expect(manager.getDefinitions()).toHaveLength(10);
     });
   });
 });

@@ -9,6 +9,7 @@
  *   <root>/permissions.json
  *   <root>/logs/app-YYYYMMDD.jsonl
  *   <root>/sessions/<sessionId>/meta.json
+ *   <root>/sessions/<sessionId>/todos.json
  *   <root>/sessions/<sessionId>/runs/<runId>.json
  *   <root>/sessions/<sessionId>/runs/<runId>.trace.jsonl
  *   <root>/sessions/<sessionId>/summaries/<summaryId>.json
@@ -58,6 +59,11 @@ export class StoragePaths {
 
   sessionMetaFile(sessionId: string): string {
     return path.join(this.sessionDir(sessionId), 'meta.json');
+  }
+
+  /** 会话级任务清单（全量快照，独立于 meta 与 runs） */
+  todosFile(sessionId: string): string {
+    return path.join(this.sessionDir(sessionId), 'todos.json');
   }
 
   runsDir(sessionId: string): string {

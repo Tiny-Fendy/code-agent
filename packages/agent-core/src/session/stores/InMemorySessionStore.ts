@@ -11,6 +11,7 @@
 
 import type { SessionId, SessionStatus } from '../../types.js';
 import type { AgentMode } from '../../tools/toolProfiles.js';
+import type { TodoItem } from '../../tools/todo/types.js';
 import { SessionNotFoundError } from '../errors.js';
 import type { SessionStore } from '../ports.js';
 import type {
@@ -28,6 +29,8 @@ interface SessionEntry {
   /** 已终局的记录，按 runId 索引 */
   records: Map<string, RunRecord>;
   summaries: SummaryRecord[];
+  /** 会话级任务清单（全量快照） */
+  todos: TodoItem[];
 }
 
 export class InMemorySessionStore implements SessionStore {
@@ -42,6 +45,7 @@ export class InMemorySessionStore implements SessionStore {
       headers: [],
       records: new Map(),
       summaries: [],
+      todos: [],
     });
   }
 
@@ -80,6 +84,11 @@ export class InMemorySessionStore implements SessionStore {
     entry.meta.updatedAt = Math.max(entry.meta.updatedAt, updatedAt);
   }
 
+  async saveTodos(sessionId: SessionId, todos: TodoItem[]): Promise<void> {
+    const entry = this.require(sessionId);
+    entry.todos = structuredClone(todos);
+  }
+
   async load(sessionId: SessionId): Promise<LoadedSession> {
     const entry = this.require(sessionId);
     const runs = entry.headers
@@ -90,6 +99,7 @@ export class InMemorySessionStore implements SessionStore {
       meta: structuredClone(entry.meta),
       runs,
       summaries: structuredClone(summaries),
+      todos: structuredClone(entry.todos),
     };
   }
 

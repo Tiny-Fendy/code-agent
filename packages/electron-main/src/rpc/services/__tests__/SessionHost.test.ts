@@ -78,6 +78,7 @@ class FakeSession implements SessionLike {
       status: 'idle',
       scope: options.scope,
       mode: 'build',
+      todos: [],
     };
   }
 
@@ -212,6 +213,7 @@ describe('SessionHost 会话创建', () => {
       status: 'idle',
       scope: options.scope,
       mode: 'build',
+      todos: [],
     });
     expect(h.host.sessionId).toBe('s-fake');
     expect(h.host.currentStatus).toBe('idle');

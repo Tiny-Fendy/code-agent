@@ -141,6 +141,22 @@ export function describeSessionStoreContract(
       expect(back.meta.updatedAt).toBe(50);
     });
 
+    it('任务清单全量覆盖，未写过时为空', async () => {
+      const store = await createStore();
+      await store.create(makeMeta('s1', 1));
+      expect((await store.load('s1')).todos).toEqual([]);
+
+      await store.saveTodos('s1', [{ content: 'A', status: 'pending' }]);
+      expect((await store.load('s1')).todos).toEqual([{ content: 'A', status: 'pending' }]);
+
+      // 整体替换而不是追加
+      await store.saveTodos('s1', [{ content: 'B', status: 'completed' }]);
+      expect((await store.load('s1')).todos).toEqual([{ content: 'B', status: 'completed' }]);
+
+      await store.saveTodos('s1', []);
+      expect((await store.load('s1')).todos).toEqual([]);
+    });
+
     it('list 按创建时间稳定排序', async () => {
       const store = await createStore();
       await store.create(makeMeta('s-b', 2));

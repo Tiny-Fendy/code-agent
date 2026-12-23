@@ -91,6 +91,8 @@ describe('Agent 会话模式', () => {
     expect(names).toContain('read_file');
     expect(names).toContain('finish');
     expect(names).toContain('ask_user');
+    // todo_write 只改会话清单、不碰工作区，plan 阶段同样可用
+    expect(names).toContain('todo_write');
   });
 
   it('build 模式（缺省）可见全部工具', async () => {

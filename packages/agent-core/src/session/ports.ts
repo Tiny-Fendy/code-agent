@@ -23,6 +23,7 @@ import type {
 import type { RunTraceSink } from './trace.js';
 import type { ToolPolicy } from '../tools/policy.js';
 import type { AgentMode } from '../tools/toolProfiles.js';
+import type { TodoItem } from '../tools/todo/types.js';
 
 /** 时钟端口（可注入，便于测试与回放） */
 export interface Clock {
@@ -53,6 +54,12 @@ export interface SessionStore {
   updateStatus(sessionId: SessionId, status: SessionStatus, updatedAt: number): Promise<void>;
   /** 更新会话模式（plan / build）；旧数据无该字段时读取按 build 处理 */
   updateMode(sessionId: SessionId, mode: AgentMode, updatedAt: number): Promise<void>;
+  /**
+   * 覆盖写会话级任务清单（全量替换，空数组表示清空）
+   *
+   * 清单是会话资产而非工作区产物：独立分区落盘，不与 Run / 消息混存。
+   */
+  saveTodos(sessionId: SessionId, todos: TodoItem[]): Promise<void>;
   /**
    * 加载会话
    *

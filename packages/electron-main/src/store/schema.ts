@@ -17,6 +17,7 @@ import type {
   SessionMeta,
   SummaryRecord,
   ToolCall,
+  TodoItem,
   VerificationRecord as CoreVerificationRecord,
 } from '@code-agent/agent-core';
 
@@ -97,6 +98,16 @@ export interface SessionMetaFile extends StoredDocument, SessionMeta {}
 /** `sessions/<id>/summaries/<summaryId>.json` */
 export interface SummaryFile extends StoredDocument, SummaryRecord {
   id: string;
+}
+
+/**
+ * `sessions/<id>/todos.json`
+ *
+ * 会话级任务清单：全量快照，一次写入即覆盖。独立文件而不是塞进 meta——
+ * 清单更新频率高于元信息，混在一起会让每次打勾都重写 meta。
+ */
+export interface TodosFile extends StoredDocument {
+  todos: TodoItem[];
 }
 
 /**

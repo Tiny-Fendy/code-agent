@@ -13,6 +13,7 @@ import type {
   SendResult,
 } from '../agent/events.js';
 import type { AgentMode } from '../tools/toolProfiles.js';
+import type { TodoItem } from '../tools/todo/types.js';
 
 /** 会话唯一标识（跨宿主稳定） */
 export type SessionId = string;
@@ -79,6 +80,8 @@ export interface SessionInfo {
   scope: SessionScope;
   /** 当前模式（plan / build），由会话状态决定，可中途切换 */
   mode: AgentMode;
+  /** 会话级任务清单（无清单时为空数组） */
+  todos: TodoItem[];
 }
 
 /**
@@ -218,4 +221,6 @@ export interface LoadedSession {
   meta: SessionMeta;
   runs: RunRecord[];
   summaries: SummaryRecord[];
+  /** 会话级任务清单（缺失视为空） */
+  todos?: TodoItem[];
 }

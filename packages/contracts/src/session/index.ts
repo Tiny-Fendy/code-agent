@@ -14,6 +14,8 @@ export type {
   SessionScope,
   SessionInfo,
   AgentMode,
+  TodoItem,
+  TodoStatus,
   RunOutcome,
   SessionEvent,
   TraceEntry,

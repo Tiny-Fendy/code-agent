@@ -30,6 +30,7 @@ import type {
 import { Agent } from '../agent/Agent.js';
 import { ContextManager } from '../context/ContextManager.js';
 import { DEFAULT_AGENT_MODE, type AgentMode } from '../tools/toolProfiles.js';
+import { parseTodoItems, type TodoItem } from '../tools/todo/types.js';
 import { withProjectMemory } from './projectMemory.js';
 import {
   SessionBusyError,
@@ -62,6 +63,9 @@ const TRANSITIONS: Record<SessionStatus, readonly SessionStatus[]> = {
 
 /** 唯一可能产生验证证据的工具 */
 const RUN_COMMAND_TOOL = 'run_command';
+
+/** 维护会话任务清单的工具（清单状态由 Session 派生） */
+const TODO_TOOL_NAME = 'todo_write';
 
 /** 会改动工作区文件的工具（成功执行才计为文件改动） */
 const MUTATING_TOOLS = new Set(['write_file', 'edit_file']);
@@ -146,11 +150,19 @@ export class Session implements SessionLike {
   /** 是否处于轮次记账窗口（构造期注入历史时不记账） */
   private recording = false;
   private recorded: ChatMessage[] = [];
+  /** 会话级任务清单（由 todo_write 成功执行派生，随会话落盘） */
+  private todos: TodoItem[] = [];
 
-  private constructor(options: SessionOptions, meta: SessionMeta, history: ChatMessage[]) {
+  private constructor(
+    options: SessionOptions,
+    meta: SessionMeta,
+    history: ChatMessage[],
+    todos: TodoItem[] = [],
+  ) {
     this.ports = options.ports;
     this.meta = meta;
     this.status = meta.status;
+    this.todos = todos;
     // 项目记忆来自 scope（创建时读入、恢复时从 meta 带回），内核不重读文件
     this.agent = new Agent(
       withProjectMemory(options.config, meta.scope.projectMemory),
@@ -191,7 +203,7 @@ export class Session implements SessionLike {
     const history = buildReplayMessages(loaded);
     const status: SessionStatus = loaded.meta.status === 'closed' ? 'closed' : 'idle';
     const meta: SessionMeta = { ...loaded.meta, status };
-    return new Session(options, meta, history);
+    return new Session(options, meta, history, loaded.todos ?? []);
   }
 
   get id(): SessionId {
@@ -217,6 +229,7 @@ export class Session implements SessionLike {
       status: this.status,
       scope: this.meta.scope,
       mode: this.meta.mode ?? DEFAULT_AGENT_MODE,
+      todos: this.todos.map((todo) => ({ ...todo })),
     };
   }
 
@@ -346,6 +359,8 @@ export class Session implements SessionLike {
       let outcome: RunRecord['outcome'];
       try {
         const gen = this.agent.run(run.input);
+        // 任务清单派生：start 记下参数，result 成功后提交（避免校验失败的清单被落盘）
+        let pendingTodos: { toolCallId: string; items: TodoItem[] } | null = null;
         let step = await gen.next();
         while (!step.done) {
           // await 保证写前快照在工具真正执行（下一次 gen.next）之前完成
@@ -353,6 +368,14 @@ export class Session implements SessionLike {
           const entry = trace.project(step.value, this.ports.clock.now());
           if (entry) await this.emitTrace(run, entry);
           yield { ...step.value, sessionId: this.meta.id, runId: run.runId };
+
+          const todoEvent = await this.handleTodoEvent(run, step.value, pendingTodos);
+          if (todoEvent.event) {
+            pendingTodos = todoEvent.pending;
+            yield todoEvent.event;
+          } else {
+            pendingTodos = todoEvent.pending;
+          }
           step = await gen.next();
         }
         outcome = step.value;
@@ -529,6 +552,57 @@ export class Session implements SessionLike {
           : {}),
       }),
     };
+  }
+
+  /**
+   * 从事件流派生任务清单（todo_write）
+   *
+   * 为什么放在 Session 而不是 Agent：清单是**会话资产**（跨 Run、可恢复、要落盘），
+   * Agent 层不应知道"哪个工具会改会话状态"。这与「run_command 结果匹配验证命令」
+   * 同构——内核按工具语义解释事件，而不是给 Agent 加业务分支。
+   *
+   * 两段式：`tool_call_start` 记下参数，`tool_call_result` 成功后才提交。
+   * 只有 start 就提交的话，参数校验失败（例如两条 in_progress）也会把脏清单落盘。
+   */
+  private async handleTodoEvent(
+    run: ActiveRun,
+    event: AgentEvent,
+    pending: { toolCallId: string; items: TodoItem[] } | null,
+  ): Promise<{
+    event: SessionEvent | null;
+    pending: { toolCallId: string; items: TodoItem[] } | null;
+  }> {
+    if (event.type === 'tool_call_start' && event.data.toolName === TODO_TOOL_NAME) {
+      const items = parseTodoItems(event.data.arguments?.todos);
+      // 参数形状不合法时不进入待提交状态（工具本身也会以失败结果收口）
+      return { event: null, pending: items ? { toolCallId: event.data.toolCallId, items } : null };
+    }
+
+    if (event.type === 'tool_call_result' && pending?.toolCallId === event.data.toolCallId) {
+      if (!event.data.result.success) return { event: null, pending: null };
+
+      this.todos = pending.items;
+      try {
+        await this.ports.store.saveTodos(this.meta.id, pending.items);
+      } catch (err) {
+        // 落盘失败不阻断本轮：清单在内存里已经生效，UI 仍能看到最新状态
+        this.ports.logger.warn('任务清单落盘失败', {
+          sessionId: this.meta.id,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return {
+        event: {
+          type: 'todo_updated',
+          data: { todos: pending.items.map((todo) => ({ ...todo })) },
+          sessionId: this.meta.id,
+          runId: run.runId,
+        },
+        pending: null,
+      };
+    }
+
+    return { event: null, pending };
   }
 
   /** 为本轮初始化快照容器；端口缺失或失败返回 undefined，不阻断本轮 */

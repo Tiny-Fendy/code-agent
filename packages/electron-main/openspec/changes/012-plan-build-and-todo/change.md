@@ -44,7 +44,7 @@
 ## 3. 任务清单
 
 - [x] 10.1 契约与内核模式：`AgentMode`、`Agent.setMode`、可见性交集、提示词模式段、`Session.mode` 持久化 + 单测
-- [ ] 10.2 TodoWrite 工具与清单派生：`todo_write` + `SessionPorts.todos` + `todos.json` 落盘 / 恢复 + 单测
+- [x] 10.2 TodoWrite 工具与清单派生：`todo_write` + `SessionPorts.todos` + `todos.json` 落盘 / 恢复 + 单测
 - [ ] 10.3 宿主接线：`ChatServiceImpl` / `SessionHost` 的 `setMode` 与 `getTodos`、组合根注册 + 单测
 - [ ] 10.4 Web：模式开关、任务清单面板、store 与 mock bridge + 组件测试
 - [ ] 10.5 剧本与全链路 e2e：计划模式 / 任务清单剧本 + 链路断言
@@ -73,6 +73,24 @@
   契约测试 1（updateMode 往返 + 未设置不造字段）、SessionHost 1（模式转发）。
 - 验证：`pnpm check` 全绿，979 项（agent-core 391 / electron-main 264 / web 121 / rpc 93 / sse 110）。
 - 偏差：无。
+
+### 10.2（2026-12-23）
+
+- 工具：新增 `tools/todo/`——`TodoWriteTool`（全量替换、空数组清空、`readOnly: true`、无需确认）与
+  `types.ts`（`TodoItem` / `TodoStatus` / `normalizeTodos` / `parseTodoItems`）。
+  两条 `in_progress` 直接拒绝（成功执行与"至多一项进行中"是一回事，不会产生脏清单）；
+  条数上限 20 交给 schema（超限报参数错误，不静默截断）。
+- 内核派生：`AgentEvent` 新增 `todo_updated`（由 Session 发出，Agent 不产生）；`Session` 两段式派生——
+  `tool_call_start` 记参数、`tool_call_result` **成功**后才提交并落盘（校验失败的清单不落盘），
+  提交后 yield `todo_updated`。轨迹投影对 `todo_updated` 返回 null（无审阅价值）。
+- 持久化：`SessionStore.saveTodos`；`SessionMetaFile` 之外新增 `sessions/<id>/todos.json`（`TodosFile`）；
+  `LoadedSession.todos`（缺失视为空）；`Session.load` 恢复清单；`SessionInfo.todos` 暴露给 UI。
+- 测试 13 例：工具 8（元数据 / 回显格式 / 清空 / 两条 in_progress 拒绝 / 非法状态 / 超上限 / 规范化 / 脏参数解析）、
+  Session 5（事件 + 落盘 / 恢复保留 / 校验失败不更新 / 未调用不发事件 / 再次提交是替换）；
+  契约测试 1（两种 store 的 saveTodos 往返与覆盖语义）；`ToolManager` 内置工具数 9 → 10。
+- 偏差：清单随 `chat.getSession` 的 `SessionInfo.todos` 返回，未单独开 `chat.getTodos` RPC——
+  `getSession` 已经是 UI 的会话信息入口，多开一条只为读一个数组不划算。
+- 验证：`pnpm check` 全绿，994 项（agent-core 404 / electron-main 266 / web 121 / rpc 93 / sse 110）。
 
 ## 5. 遗留待办
 

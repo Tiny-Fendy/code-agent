@@ -73,6 +73,8 @@ export class TraceProjector {
     switch (event.type) {
       case 'text_delta':
       case 'tool_call_delta':
+      case 'todo_updated':
+        // 增量文本与清单快照对审阅无价值：清单变化可由对应的 todo_write 工具轨迹推出
         return null;
 
       case 'message_complete':

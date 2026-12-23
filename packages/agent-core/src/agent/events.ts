@@ -8,6 +8,7 @@
 import type { ToolCall, ToolResult } from '../tools/types.js';
 import type { ToolPolicy } from '../tools/policy.js';
 import type { AgentMode } from '../tools/toolProfiles.js';
+import type { TodoItem } from '../tools/todo/types.js';
 import type { Logger, UserInputCallback } from '../capabilities/index.js';
 import type { ErrorKind } from '../errors/kinds.js';
 
@@ -70,6 +71,7 @@ export type AgentEventType =
   | 'tool_call_result'
   | 'message_complete'
   | 'context_compact'
+  | 'todo_updated'
   | 'llm_retry';
 
 export type AgentEvent =
@@ -105,6 +107,13 @@ export type AgentEvent =
   | { type: 'tool_call_result'; data: { toolCallId: string; toolName: string; result: ToolResult } }
   | { type: 'message_complete'; data: { message: ChatMessage; step: number; attempt: number } }
   | { type: 'context_compact'; data: { before: number; after: number } }
+  /**
+   * 任务清单变化
+   *
+   * 由 Session 在 `todo_write` 成功执行后派生并发出（Agent 自身不产生），
+   * `todos` 已是规范化后的完整清单，UI 直接整体替换渲染。
+   */
+  | { type: 'todo_updated'; data: { todos: TodoItem[] } }
   | {
       type: 'llm_retry';
       data: {

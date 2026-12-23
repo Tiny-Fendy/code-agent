@@ -137,6 +137,10 @@ export function applyWireEvent(conv: Conversation, runId: string, event: AgentEv
       // 界面暂不展示压缩详情
       break;
 
+    case 'todo_updated':
+      // 清单是会话级资产，由专门的 store 消费；轮次流水不需要它
+      break;
+
     case 'llm_retry':
       // 自动重试：丢弃已收到的半截输出，改写为可感知的重试提示
       conv.noteLlmRetry(runId, event.data);

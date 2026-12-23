@@ -30,6 +30,7 @@ import type {
   SessionStatus,
   SessionStore,
   SummaryRecord,
+  TodoItem,
 } from '@code-agent/agent-core';
 import { SessionNotFoundError, isAgentMode } from '@code-agent/agent-core';
 import { InvalidPathSegmentError, StoreWriteError } from './errors.js';
@@ -45,6 +46,7 @@ import type {
   StoredMessage,
   StoredRunOutcome,
   SummaryFile,
+  TodosFile,
 } from './schema.js';
 import type { StoragePaths } from './StoragePaths.js';
 
@@ -289,12 +291,35 @@ export class JsonSessionStore implements SessionStore {
     });
   }
 
+  /**
+   * 覆盖写会话级任务清单
+   *
+   * 先校验会话存在（meta 可读），再原子写 `todos.json`：
+   * 清单缺失是合法状态（旧会话、从未调用 todo_write），读取时按空清单处理。
+   */
+  async saveTodos(sessionId: SessionId, todos: TodoItem[]): Promise<void> {
+    await this.mutex.run(LOCK_KEY, async () => {
+      const meta = await this.readDocument<SessionMetaFile>(
+        this.paths.sessionMetaFile(sessionId),
+      );
+      if (!meta) throw new SessionNotFoundError(sessionId);
+
+      const path = this.paths.todosFile(sessionId);
+      try {
+        await this.files.write(path, { version: STORAGE_SCHEMA_VERSION, todos } satisfies TodosFile);
+      } catch (err) {
+        throw new StoreWriteError(path, 'write', err);
+      }
+    });
+  }
+
   async load(sessionId: SessionId): Promise<LoadedSession> {
     const state = await this.readState(sessionId);
     return {
       meta: state.meta,
       runs: state.runs.map(toRunRecord),
       summaries: state.summaries.map(toSummaryRecord),
+      todos: state.todos,
     };
   }
 
@@ -332,15 +357,17 @@ export class JsonSessionStore implements SessionStore {
     meta: SessionMeta;
     runs: RunFile[];
     summaries: SummaryFile[];
+    todos: TodoItem[];
   }> {
     const file = await this.readDocument<SessionMetaFile>(
       this.paths.sessionMetaFile(sessionId),
     );
     if (!file) throw new SessionNotFoundError(sessionId);
 
-    const [runs, summaries] = await Promise.all([
+    const [runs, summaries, todos] = await Promise.all([
       this.readRuns(sessionId),
       this.readSummaries(sessionId),
+      this.readTodos(sessionId),
     ]);
 
     const meta = toMeta(file);
@@ -352,7 +379,7 @@ export class JsonSessionStore implements SessionStore {
       meta.updatedAt = Math.max(meta.updatedAt, summary.createdAt);
     }
 
-    return { meta, runs, summaries };
+    return { meta, runs, summaries, todos };
   }
 
   private async readRuns(sessionId: SessionId): Promise<RunFile[]> {
@@ -388,6 +415,12 @@ export class JsonSessionStore implements SessionStore {
     return summaries.sort(
       (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
     );
+  }
+
+  /** 读取任务清单；文件缺失（旧会话 / 从未写过清单）按空清单处理 */
+  private async readTodos(sessionId: SessionId): Promise<TodoItem[]> {
+    const file = await this.readDocument<TodosFile>(this.paths.todosFile(sessionId));
+    return file?.todos ?? [];
   }
 
   /** 读取并执行 migration；文件不存在返回 null */

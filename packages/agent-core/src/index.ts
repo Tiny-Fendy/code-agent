@@ -81,6 +81,10 @@ export {
 // Shell 工具
 export { RunCommandTool } from './tools/shell/index.js';
 
+// 任务清单（第十期：会话级清单 + todo_write 工具）
+export { TodoWriteTool, normalizeTodos, parseTodoItems } from './tools/todo/index.js';
+export type { TodoItem, TodoStatus } from './tools/todo/index.js';
+
 // LLM
 export { LLMProvider, LLMEventType } from './llm/LLMProvider.js';
 export { OpenAICompatibleProvider } from './llm/OpenAICompatible.js';
