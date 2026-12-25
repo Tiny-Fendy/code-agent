@@ -49,7 +49,7 @@
 - [x] 10.4 Web：模式开关、任务清单面板、store 与 mock bridge + 组件测试
 - [x] 10.5 剧本与全链路 e2e：计划模式 / 任务清单剧本 + 链路断言
 - [x] 10.6 文档：`session.md` / `tool-system.md` / `permissions.md` / `storage.md` / 三处 `Agent.md` / 交付计划
-- [ ] 10.7 收口：`pnpm check` 全绿、测试基线数字、偏差汇总
+- [x] 10.7 收口：`pnpm check` 全绿、测试基线数字、偏差汇总
 
 ## 4. 实现结果与偏差
 
@@ -150,6 +150,22 @@
 - `docs/planning/v1-delivery-plan.md`：§1.1 新增第十期行（1001 项）、§1.2 收敛段与 §3 第九期状态段改为
   "顺延项已由第十期完成"、§1.3 能控行补模式、§2 状态注更新到 2026-12-25。
 - 验证：纯文档改动，`pnpm check` 仍 1001 项全绿。
+
+### 10.7（2026-12-25）
+
+- 收口验证：`pnpm check` 全绿（typecheck + 全仓测试 + 依赖边界 6 条）；`.skip` / `.only` 扫描无命中。
+- 测试基线：**1001 项**（agent-core 404 / electron-main 271 / web 123 / rpc 93 / sse 110），
+  较第九期收口的 964 项净增 37 项：模式内核 12、`ChatServiceImpl.setMode` 2、`todo_write` 工具 8、
+  Session 清单 5、存储契约 1、Web 2、e2e 3、清单展示相关 4（含 `ToolManager` 名单与 `Agent.mode` 断言更新）。
+- 偏差汇总（均已在前述小节记录）：
+  1. 清单随 `SessionInfo.todos` 返回，未单开 `chat.getTodos`；
+  2. 清单用浮层而非常驻面板；切换失败用行内文字而非全局 toast；
+  3. 领域层新增自有 `AgentMode` / `TodoSnapshot`，不从 contracts 引入；
+  4. plan 下写工具被拒会先出现工具卡片（与权限 deny 的静默短路不同，保留诊断价值）。
+- 变更复审：无 `open` 项；§5 两条遗留均为能力边界（偏好层记忆、命令级规则 DSL），
+  不阻塞后续期次，也不影响已完成的权限 / 模式 / 清单语义。
+- 决策双同步：模式与清单的结论已写入 `agent-core/openspec/systems/session.md`、`tool-system.md`、
+  `electron-main/openspec/systems/permissions.md`、`storage.md` 与交付计划。
 
 ## 5. 遗留待办
 
