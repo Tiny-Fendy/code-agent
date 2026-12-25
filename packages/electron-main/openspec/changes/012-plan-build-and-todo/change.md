@@ -47,7 +47,7 @@
 - [x] 10.2 TodoWrite 工具与清单派生：`todo_write` + `SessionPorts.todos` + `todos.json` 落盘 / 恢复 + 单测
 - [x] 10.3 宿主接线：`ChatServiceImpl` / `SessionHost` 的 `setMode` 与清单信息透出、组合根装配 + 单测
 - [x] 10.4 Web：模式开关、任务清单面板、store 与 mock bridge + 组件测试
-- [ ] 10.5 剧本与全链路 e2e：计划模式 / 任务清单剧本 + 链路断言
+- [x] 10.5 剧本与全链路 e2e：计划模式 / 任务清单剧本 + 链路断言
 - [ ] 10.6 文档：`systems/session.md`、`systems/permissions.md`、`systems/storage.md`、根 `Agent.md`
 - [ ] 10.7 收口：`pnpm check` 全绿、测试基线数字、偏差汇总
 
@@ -120,6 +120,18 @@
 - 偏差：清单用浮层而非常驻面板（对话区空间优先，且清单不是每轮都看）；
   切换失败提示用行内文字——本包未引入 antd `message`，不为一个错误提示新增全局容器。
 - 验证：`pnpm check` 全绿，998 项（web 123，其余不变）。
+
+### 10.5（2026-12-23）
+
+- 剧本：`dev/mock-script.json` 增加「任务清单」（两次 `todo_write` 全量替换 + `finish`）与
+  「计划模式」（先 `write_file` 被拦、再给方案），默认话术菜单同步两条。
+  「计划模式」剧本需**先把开关切到 Plan** 再发送，否则 `write_file` 在 build 下会走正常确认流程。
+- e2e：`src/rpc/e2e/__tests__/modeAndTodos.e2e.test.ts` 三条——plan 下写工具执行被拒且文件未落盘、
+  `todo_write` 发 `todo_updated` 且 `getSession().todos` 一致、切回 build 可用且新会话回到 build。
+- 已知行为差异（e2e 发现，不是缺陷）：权限 deny 在发 `tool_call_start` **之前**短路，而模式白名单的拒绝发生在
+  `ToolManager.execute` 入口，因此 plan 模式下模型若仍尝试调用写工具，界面会先出现一张工具卡片再显示
+  「当前模式不可用」。前者静默、后者可见，取舍是：plan 下"模型试图越界"对用户有诊断价值。
+- 验证：`pnpm check` 全绿，1001 项（electron-main 271，其余不变）。
 
 ## 5. 遗留待办
 
