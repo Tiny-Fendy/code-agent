@@ -42,6 +42,8 @@ Session 不是"一次对话窗口"，也不是"一个 Agent 实例"——它是*
 ```text
 Session (1)
 ├─ id / status / scope / createdAt
+├─ mode                  ← 'plan' | 'build'，会话状态，可中途切换（仅 idle）
+├─ todos[]               ← 会话级任务清单（todo_write 派生，独立落盘）
 ├─ Run (N)
 │   ├─ runId / input / startedAt / endedAt
 │   ├─ messages[]        ← user / assistant（可带 interrupted 本地标记）/ tool，含 parts
@@ -77,6 +79,44 @@ Agent 保持无会话概念，不引入 ID、状态机、持久化。Session 在
 - 配置（模型、温度等）或工作区变更**不作用于进行中的 Session**；
 - 变更只对之后创建的新 Session 生效；
 - 语义收益：Session 内上下文始终一致，"同一会话前后跑在不同模型/目录"的歧义被消除。
+
+### 3.3 mode：会话级工作模式
+
+`mode ∈ { 'plan', 'build' }`，默认 `build`（等同第十期之前的行为）。
+
+- **归属**：模式是会话状态，落在 `meta.json`，不进 `scope`（`scope` 创建后不可变，模式要能中途切）；
+  新建会话固定回到 `build`——「记住上次模式」属应用偏好，不在本期。
+- **plan 的能力边界**：模型可见工具 = 全部工具 ∩ 模式白名单 ∩ 权限策略。模式白名单按工具的
+  `readOnly` 元数据生成（只读工具 + `finish` / `ask_user` / `todo_write`），因此
+  `write_file` / `edit_file` / `run_command` 在 plan 下**对模型不可见**，不是"调了再拒"。
+  为什么连 `run_command` 也排除：它能 `echo > file`、`git checkout -- .`，破坏力等价于写文件，
+  而命令级白名单属规则 DSL，v1 不做（见 change 012 §5）。
+- **切换时机**：仅 `idle` 可切；`running` / `awaiting_confirm` 拒绝。切换不丢上下文，
+  只重算工具可见性并替换 system prompt 的模式段（`ContextManager.setSystemMessage`，始终只有一条 system）。
+- **优先级**：模式**收窄**权限——即使权限清单把 `write_file` 设为 `allow`，plan 下依然不可见，
+  否则「允许清单」会成为绕过 plan 的后门。
+- **提示词只做引导**：plan 段要求"先调查、给分步计划、不要落盘"。它是行为引导，
+  真正的约束是工具不可见；两层都要，缺工具集则提示词可被任务话术或文件内容绕过。
+- **拒绝的可见性**：模型若仍尝试调用写工具（例如 mock 剧本硬编码），`ToolManager.execute`
+  返回「当前模式不可用」，界面先出现工具卡片再显示失败——与权限 deny 的"静默短路"不同，
+  这里保留可见性，因为"模型试图越界"对用户有诊断价值。
+
+### 3.4 任务清单：会话级资产
+
+`todos ∈ TodoItem[]`，`TodoItem = { content, status: pending | in_progress | completed }`。
+
+- **生产**：模型的 `todo_write` 工具，语义是**全量替换**（空数组清空）。不做增量的原因：
+  长任务里增量极易漂移（重复项、状态与描述不匹配），全量提交幂等、重放安全。
+  同一时刻超过一项 `in_progress` 直接判为失败（避免 UI 进度失真），条数上限 20 交给参数 schema。
+- **派生在 Session**：`todo_write` 成功后由 Session 提交清单、落盘并额外发 `todo_updated`。
+  放在 Session 而不是 Agent，是因为清单是会话资产（跨 Run、可恢复、要落盘），Agent 不该知道
+  "哪个工具会改会话状态"；这与「`run_command` 结果匹配验证命令」同构。
+  两段式：`tool_call_start` 记参数 → `tool_call_result` **成功**才提交，参数校验失败不落脏清单。
+- **为什么工具是 `readOnly: true`**：它只改会话清单，不碰工作区；因此 plan 模式下也可用，
+  "规划阶段产出的清单"正好是执行阶段的输入。
+- **落盘**：`sessions/<id>/todos.json`（全量快照），与 `meta.json` 分开——打勾的频率远高于元信息，
+  混写会让每个 `todo_write` 都重写 meta。文件缺失（旧会话）按空清单处理，不需要 migration。
+
 
 ## 4. 状态机与并发
 
@@ -152,6 +192,9 @@ interface SessionStore {
   appendRunHeader(sessionId: string, header: RunHeader): Promise<void>;
   finalizeRun(sessionId: string, record: RunRecord): Promise<void>;
   appendSummary(sessionId: string, summary: SummaryRecord): Promise<void>;
+  updateStatus(sessionId: string, status: SessionStatus, updatedAt: number): Promise<void>;
+  updateMode(sessionId: string, mode: AgentMode, updatedAt: number): Promise<void>;
+  saveTodos(sessionId: string, todos: TodoItem[]): Promise<void>;
   load(sessionId: string): Promise<LoadedSession>;
   list(): Promise<SessionMeta[]>;
 }
@@ -174,7 +217,8 @@ interface SessionStore {
 
 ```text
 <userData>/sessions/<sessionId>/
-  meta.json                     # schemaVersion / id / scope / status / createdAt / updatedAt
+  meta.json                     # schemaVersion / id / scope / status / mode / createdAt / updatedAt
+  todos.json                    # 会话级任务清单（全量快照，缺失按空清单）
   runs/0001-<runId>.json      # 每轮一个文件
   summaries/0001-<runId>.json  # 压缩摘要，按 afterRunId 排序
 ```
@@ -232,3 +276,4 @@ interface SessionStore {
 | 日期 | 变更 | 关联 change |
 |------|------|------------|
 | 2026-11-08 | Run 终局补充 `llmFailed` 九类字段与中断三分类的记账口径；assistant 消息新增 `interrupted` 本地标记（落盘持久化、发送前剥离） | [006-engine-resilience](../../../electron-main/openspec/changes/006-engine-resilience/change.md) |
+| 2026-12-23 | 新增会话级 `mode`（plan / build，仅 idle 可切）与任务清单 `todos`（`todo_write` 派生、`todos.json` 持久化）；`SessionStore` 增加 `updateMode` / `saveTodos` | [012-plan-build-and-todo](../../../electron-main/openspec/changes/012-plan-build-and-todo/change.md) |

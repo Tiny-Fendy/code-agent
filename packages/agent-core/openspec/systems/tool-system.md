@@ -92,6 +92,7 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 | run_command | Shell 命令执行 | | ✓ | | **是** | **self** |
 | finish | 任务完成时显式结束循环 | ✓ | | | 否 | race |
 | ask_user | 请求用户选择或输入（经宿主回调） | ✓ | | | 否 | **self** |
+| todo_write | 维护会话任务清单（全量替换，空数组清空） | ✓ | | | 否 | race |
 | web_fetch | 网页/只读接口抓取（format 转 markdown/text/html） | ✓ | | ✓ | **是** | **self** |
 
 ## 6. 关键设计决策
@@ -120,6 +121,9 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 | PathGuard 保护 `.git` 与 `.agent` | `.git` 属版本库内部状态，读写皆禁；`.agent` 是工具维护的配置，模型需要读但不能自我改写；按符号链接真实路径判定防绕过 |
 | 读后写前按 mtime/size 冲突检测 | 用户并发修改优先于模型；只对「本会话读过」的文件生效，自身写入后刷新基线，避免把自身改动误判为外部修改；冲突时中止并在错误中附行级差异 |
 | plan 白名单由元数据生成 | `plan` 取 `readOnly` 工具、`build` 取全部；新增工具自动跟随元数据，避免清单漂移。白名单同时作用于 schema 暴露与执行入口 |
+| todo_write 声明为只读工具 | 它只改会话清单、不碰工作区，因此按元数据自动进入 plan 白名单——"规划阶段产出的清单"正好是执行阶段的输入 |
+| todo_write 全量替换而非增量 | 增量在长任务里会漂移（重复项、状态与描述不匹配）；全量提交幂等、重放安全，且 UI 可直接整体替换渲染 |
+| 清单状态由 Session 派生，工具不回写会话 | 工具保持纯函数（校验 + 回显），会话状态归会话层；与「run_command 结果匹配验证命令」同构，避免工具反向依赖会话 |
 | web_fetch 只做 GET 且每次确认 | 与 Claude Code / opencode 的「只读抓取 + 权限优先」一致；写请求交给 run_command |
 
 ## 7. 已知限制与非目标
@@ -127,7 +131,7 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 - 工具串行执行，无并行调度（Agent 引擎层限制）
 - run_command 暂无常驻/后台进程支持（dev server 类命令），后续迭代
 - 黑名单无法穷举（`git push --force`、`git reset --hard` 等仍由确认弹窗兜底）；`run_command` 内的 Shell 写入不受 PathGuard 约束
-- 无工具权限分级、无 per-project 工具开关；plan/build 白名单只提供生成器与过滤接口，尚未接 UI 模式
+- 无工具权限分级、无 per-project 工具开关；plan / build 白名单已接会话模式（第十期），但权限仍是工具名粒度，无参数级规则
 - 自定义工具注入入口已就绪，但尚无真实使用场景验证
 - ask_user 等待期间监听 `ToolContext.signal`，中断返回「用户交互已被中断」；超时仍由宿主回调负责
 - `run_command` / `web_fetch` 已自行收口中断（终止进程组 / 中止 HTTP 并快速返回），其余工具仍由外层竞速；未监听信号的第三方工具可能继续在内部等待
@@ -145,6 +149,7 @@ Agent：把 ToolResult 以 role='tool' 消息回灌上下文
 | 2026-10-21 | ask_user 工具落地：第 8 个内置工具，经 `ToolContext.requestUserInput` 向宿主请求用户选择/输入；支持单选、多选、自由文本；未接入能力时降级为错误观察 | `changes/007-ask-user-tool/` |
 | 2026-10-23 | web_fetch 工具落地：第 9 个内置工具，Agent 首次具备出网能力；仅 GET、参数 url/format/timeout_ms、format 三档（turndown 转 Markdown）、5 MiB + 10000 字符双层截断、每次调用确认；设计对标 Claude Code `WebFetch` 与 opencode `webfetch` | `changes/008-web-fetch-tool/` |
 | 2026-10-24 | 工具参数契约重构：引入 typebox，BaseTool 泛型化（schema 同源 + 校验收敛到 execute），9 个内置工具全量迁移，消除全部参数 as 断言；行为收紧点：run_command/web_fetch 的 timeout_ms 超上限从截断变报错、ask_user 空数组 options 从省略变报错 | `changes/009-tool-schema-typebox/` |
+| 2026-12-23 | todo_write 落地：第 10 个内置工具（只读、无需确认、全量替换、两条 in_progress 报错）；plan 白名单接入会话模式，可见性 = 全部工具 ∩ 模式白名单 ∩ 权限策略 | [012-plan-build-and-todo](../../../electron-main/openspec/changes/012-plan-build-and-todo/change.md) |
 | 2026-10-25 | 门控等待可中断：`ToolContext` 新增可选 `signal`（Agent 每个 run 注入）；ask_user 用该信号协作式中断等待，返回「用户交互已被中断」；运行中工具（run_command / web_fetch）暂不响应中断 | `changes/010-abortable-gates/` |
 | 2026-11-08 | 结果截断收口到 `ToolManager.execute()` 出口（100KB，默认保留头部、`run_command` 保留尾部）；`ToolResult.interrupted` 标记中断的执行中结果；ContextManager 入口截断移除 | 006-engine-resilience |
 | 2026-12-04 | M5 决策：工具声明预算 `maxResultSizeChars` + `truncate` 兜底；`ToolResult` 截断元数据；`run_command` 改尾部并试点落盘 `tool-results/`；把"唯一截断点"修正为"内核层唯一安全上限"（第五期实施） | 006-engine-resilience（复盘 M5） |

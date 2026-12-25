@@ -51,6 +51,21 @@ permissions.json
 - **deny**：直接回填工具错误「该工具已被权限策略禁用（deny 清单），未执行」，会话不进入 `awaiting_confirm`。
 - **fail-closed**：策略端口缺失按 `ask`；端口抛异常或返回非法值按 `deny`。
 
+## 4.1 与 Plan / Build 模式的关系
+
+模式（第十期）与权限是**两层收窄，从严取交集**：
+
+```text
+模型可见工具 = 全部工具 ∩ 模式白名单（plan 只留 readOnly）∩ 权限 deny 剔除
+```
+
+- 顺序上模式先于权限：`Agent` 每次重算可见性都从「全部工具」重新求交集，不会把上一轮的过滤结果再叠一次。
+- **模式压过 allow**：即使设置页把 `write_file` 设为「允许」，plan 模式下它依然不可见——
+  否则"允许清单"会成为绕过 plan 的后门。反过来 `deny` 在 build 下同样生效，二者互不替代。
+- 拒绝时的表现不同：权限 `deny` 在发 `tool_call_start` 之前静默短路；模式白名单的拒绝发生在
+  `ToolManager.execute` 入口，因此会先出现工具卡片再显示「当前模式不可用」。
+  保留这个可见性是有意的——"模型试图越界"对用户有诊断价值。
+
 ## 5. 生效时机
 
 | 动作 | 何时生效 |
@@ -76,5 +91,7 @@ permissions.json
 
 - 粒度是「整个工具」：允许 `run_command` 等于允许它的一切用法，只有黑名单兜底；设置页已写明。
 - 清单升级为规则 DSL（参数级匹配）需要一次 migration；`version` 字段已预留。
+  典型诉求：plan 模式想放开 `git status` 却禁止 `git commit`——当前按工具收窄做不到（详见
+  [012 change §5](../changes/012-plan-build-and-todo/change.md)）。
 - 无审计日志：看不到「谁在什么时候改了规则」。
-- Plan / Build 模式与 TodoWrite 不在本期（第九期方案 A），白名单生成器已在第五期就绪，接入时不需要重做规则层。
+- Plan / Build 模式已由第十期接入（模式收窄权限，见 §4.1）；模式本身不持久化到 `permissions.json`，它是会话状态。

@@ -28,7 +28,8 @@
 | 二期 E RPC Inspector | 已完成：全链路时延拆解与流式帧可视化 |
 | 命名与测试形态 | `Turn` → `Run` 已改完，落盘可直接用 `runs/`；五包测试已 colocate，统一 Vitest |
 | 第三～第八期（v1 主线） | **已完成（2026-12-16）**：持久化 / 引擎健壮性 / 工具安全 / 能验 / 能审 / 评测收口；`pnpm check` 全绿，全量 930 项测试（agent-core 371 / electron-main 239 / web 117 / rpc 93 / sse 110），依赖边界 6 条通过 |
-| 第九期（条件期次） | **方案 A 已完成（2026-12-20）**：权限持久化 + 工具名 allow / deny 清单 + 设置页；`pnpm check` 全绿，全量 964 项测试（agent-core 379 / electron-main 261 / web 121 / rpc 93 / sse 110）。Plan / Build 模式与 TodoWrite 未启动 |
+| 第九期（条件期次） | **方案 A 已完成（2026-12-20）**：权限持久化 + 工具名 allow / deny 清单 + 设置页；`pnpm check` 全绿，全量 964 项测试（agent-core 379 / electron-main 261 / web 121 / rpc 93 / sse 110） |
+| 第十期（第九期顺延项） | **已完成（2026-12-25）**：Plan / Build 会话模式（写工具按模式不可见）+ 会话级任务清单（`todo_write` + `todos.json` 持久化 + 前端浮层）；`pnpm check` 全绿，全量 1001 项测试（agent-core 404 / electron-main 271 / web 123 / rpc 93 / sse 110）。见 [012 change](../../packages/electron-main/openspec/changes/012-plan-build-and-todo/change.md) |
 
 ### 1.2 剩余来源
 
@@ -44,7 +45,8 @@
 **2026-12-16 收敛**：上表除「D 权限引擎」外均已落地——A/B/C 由第三～第五期吸收，
 变更审阅 / 验证路径 / `sandbox` 验证 / 012 评估在第六～第八期收口（结论见
 [第八期 change](../../packages/electron-main/openspec/changes/010-evaluation-and-v1-closure/change.md)）。
-D 缩减后为第九期方案 A，已完成（权限持久化 + 清单 + 设置页）；Plan / Build 与 TodoWrite 未启动。
+D 缩减后为第九期方案 A，已完成（权限持久化 + 清单 + 设置页）；顺延的 Plan / Build 与 TodoWrite
+由第十期完成（会话模式 + 会话级任务清单，见 [012 change](../../packages/electron-main/openspec/changes/012-plan-build-and-todo/change.md)）。
 
 ### 1.3 五脏与期次的映射
 
@@ -54,7 +56,7 @@ D 缩减后为第九期方案 A，已完成（权限持久化 + 清单 + 设置�
 | **能验** | 有 | 第六期 |
 | **能记** | 有（会话落盘 + 项目记忆） | 第三期 + 第六期 |
 | **能审** | 有（快照 / diff / 回滚 / 冲突检测） | 第七期 |
-| **能控** | 有（确认 + 九类错误 + 重试 + 权限清单）；预算仍无 | 第四期 / 第五期 / 第九期（方案 A）；预算未排期 |
+| **能控** | 有（确认 + 九类错误 + 重试 + 权限清单 + Plan/Build 模式）；预算仍无 | 第四期 / 第五期 / 第九期（方案 A）/ 第十期（模式）；预算未排期 |
 
 ### 1.4 验收剧本的推进
 
@@ -110,8 +112,8 @@ D 缩减后为第九期方案 A，已完成（权限持久化 + 清单 + 设置�
 
 > 粗估为单人全职、含测试与文档同步，不含评审、返工与 L3 的模型调用成本。
 >
-> **状态（2026-12-20）**：第三～第八期已完成；第九期按方案 A 完成权限持久化与清单，
-> Plan / Build 与 TodoWrite 未启动。收口数字见 §1.1。
+> **状态（2026-12-25）**：第三～第八期已完成；第九期按方案 A 完成权限持久化与清单，
+> 顺延的 Plan / Build 与 TodoWrite 由第十期完成（收口数字见 §1.1）。
 >
 > 每期结束在 §1.5 通用口径之外增加一次「期次变更复审」，**不改变本表的期次数量与顺序**，只增加环节；细则见 §9 与 [change-management.md](./change-management.md)。
 >
@@ -372,7 +374,8 @@ D 缩减后为第九期方案 A，已完成（权限持久化 + 清单 + 设置�
 记录见 [011 change](../../packages/electron-main/openspec/changes/011-permissions-and-modes/change.md)，
 方案见 [systems/permissions.md](../../packages/electron-main/openspec/systems/permissions.md)。
 实现偏差：判定放在内核 `ToolOrchestrator`（早于确认事件发射），而非在 `SessionHost` 确认回调里查清单；
-效果一致且避免「allow 闪确认卡片 / deny 让用户点了才失败」。Plan / Build 与 TodoWrite 未做。
+效果一致且避免「allow 闪确认卡片 / deny 让用户点了才失败」。当时顺延的 Plan / Build 与 TodoWrite
+已在第十期完成（见 [012 change](../../packages/electron-main/openspec/changes/012-plan-build-and-todo/change.md)）。
 
 **交付物**
 

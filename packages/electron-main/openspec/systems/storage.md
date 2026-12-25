@@ -24,10 +24,11 @@
 ```
 <userData>/
 ├── config.json
-├── permissions.json                      # 只建分区，第九期使用
+├── permissions.json                      # 第九期起：工具名 allow / deny 清单
 ├── logs/                                 # 第七期：运行日志（JSONL，按大小/天数轮转）
 └── sessions/<sessionId>/
-    ├── meta.json
+    ├── meta.json                         # 含 mode（plan / build，缺失按 build）
+    ├── todos.json                        # 第十期：会话级任务清单（全量快照）
     ├── runs/<runId>.json                 # 按 Run 独立文件，避免追加日志撕裂
     ├── runs/<runId>.trace.jsonl          # 第七期：运行轨迹（一 Run 一文件，边跑边追加）
     ├── summaries/<summaryId>.json

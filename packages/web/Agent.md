@@ -76,6 +76,9 @@ rpc 流（infrastructure）
 - `ChatSessionService` 持有流句柄、管理「至多一条在途流」；`Conversation` 只做同步状态变更，不认识 RPC
 - `chatStore` 是纯镜像，不含业务逻辑，状态变更只能经 `ChatSessionService`
 - `sessionHistoryStore` 只读取历史列表与流水，抽屉内预览不切换主进程活动会话；「新建会话」才调用 `chat.createSession` 并复位主对话区
+- 会话模式与任务清单：`AgentMode` / `TodoSnapshot` 定义在 `domain/conversation/snapshot.ts`（领域自有词汇，不 import contracts），
+  由 `wireIntake` 翻译 `todo_updated`、由 `ChatSessionService` 在 `getSession` / `recover` 后同步；
+  `setMode` 先落主进程、成功后才改领域状态，界面不抢先显示"已切换"
 
 ## Bridge 层设计
 

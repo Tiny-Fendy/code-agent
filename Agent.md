@@ -118,6 +118,11 @@ pnpm dev
 > - **工具权限**：设置 → 管理工具权限，把 `write_file` 设为「允许（跳过确认）」后发写文件任务，
 >   应不再弹确认；改为「禁用」后当前会话再调用会得到「已被权限策略禁用」，新会话里模型看不到该工具。
 >   规则落在 `<userData>/permissions.json`，方案见 [systems/permissions.md](./packages/electron-main/openspec/systems/permissions.md)。
+> - **Plan / Build 与任务清单**：输入框左侧切到 `Plan` 后发送「计划模式」话术，
+>   模型尝试写文件会被拦下并改为输出方案（写工具在 plan 下不可见）；切回 `Build` 后能力恢复。
+>   发送「任务清单」话术，`todo_write` 两次全量替换后左侧出现「任务 1/3 · 进行中 1」，点击可看三态；
+>   清单落在 `sessions/<id>/todos.json`，重启或恢复会话后仍在。
+>   方案见 [systems/session.md](./packages/agent-core/openspec/systems/session.md) §3.3 / §3.4。
 
 ### 构建
 

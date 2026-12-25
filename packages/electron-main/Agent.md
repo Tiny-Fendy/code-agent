@@ -116,6 +116,16 @@ bootstrap()
 `PermissionsToolPolicy` 把清单翻译成内核 `ToolPolicy` 的三态：`deny > allow > ask`；
 每次判定都读当前缓存，因此保存后确认 / 拒绝立即生效（工具可见性仍是 Agent 构造时快照）。
 
+### 会话模式与任务清单
+
+模式（`plan` / `build`）与清单（`todos`）都是**会话状态**，宿主只做转发（方案见
+`packages/agent-core/openspec/systems/session.md` §3.3 / §3.4）：
+
+- `chat.setMode(mode)` → `SessionHost.setMode` → `Session.setMode`（仅 idle 可切）；
+  模式写 `meta.json`，可见性由内核按「模式白名单 ∩ 权限策略」重算
+- `chat.getSession()` 的 `SessionInfo` 带 `mode` 与 `todos`，不单开读接口
+- 清单由 `JsonSessionStore.saveTodos` 写入 `sessions/<id>/todos.json`，缺失按空清单
+
 ## Inspector（开发态可观测性）
 
 来源：`@code-agent/rpc/main`（方案见 `libs/rpc/openspec/changes/002-rpc-inspector/`）

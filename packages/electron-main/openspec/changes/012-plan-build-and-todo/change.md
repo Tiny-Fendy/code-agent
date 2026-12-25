@@ -48,7 +48,7 @@
 - [x] 10.3 宿主接线：`ChatServiceImpl` / `SessionHost` 的 `setMode` 与清单信息透出、组合根装配 + 单测
 - [x] 10.4 Web：模式开关、任务清单面板、store 与 mock bridge + 组件测试
 - [x] 10.5 剧本与全链路 e2e：计划模式 / 任务清单剧本 + 链路断言
-- [ ] 10.6 文档：`systems/session.md`、`systems/permissions.md`、`systems/storage.md`、根 `Agent.md`
+- [x] 10.6 文档：`session.md` / `tool-system.md` / `permissions.md` / `storage.md` / 三处 `Agent.md` / 交付计划
 - [ ] 10.7 收口：`pnpm check` 全绿、测试基线数字、偏差汇总
 
 ## 4. 实现结果与偏差
@@ -132,6 +132,24 @@
   `ToolManager.execute` 入口，因此 plan 模式下模型若仍尝试调用写工具，界面会先出现一张工具卡片再显示
   「当前模式不可用」。前者静默、后者可见，取舍是：plan 下"模型试图越界"对用户有诊断价值。
 - 验证：`pnpm check` 全绿，1001 项（electron-main 271，其余不变）。
+
+### 10.6（2026-12-25）
+
+- `agent-core/openspec/systems/session.md`：模型树补 `mode` / `todos`；新增 §3.3（模式归属、能力边界、
+  切换时机、模式压过 allow、提示词只做引导、拒绝可见性）与 §3.4（全量替换语义、Session 派生、只读声明、落盘）；
+  端口契约补 `updateMode` / `saveTodos`；目录布局补 `todos.json`；变更记录补一行。
+- `agent-core/openspec/systems/tool-system.md`：内置工具清单补 `todo_write`（第 10 个）；决策补 3 条
+  （只读声明使其进入 plan 白名单、全量替换、状态由 Session 派生）；已知限制改为"已接会话模式，但仍是工具名粒度"。
+- `electron-main/openspec/systems/permissions.md`：新增 §4.1「与 Plan / Build 模式的关系」
+  （交集公式、模式压过 allow、两种拒绝的可见性差异）；已知限制补命令级规则与模式不落 `permissions.json`。
+- `electron-main/openspec/systems/storage.md`：布局补 `todos.json` 与 `meta.mode`，`permissions.json` 注释改为已启用。
+- 包内文档：`agent-core/Agent.md` 工具表补 `todo_write` 并说明 `AgentOptions.mode`；`electron-main/Agent.md`
+  新增「会话模式与任务清单」小节（宿主只转发、`getSession` 带出、`todos.json` 写入方）；
+  `web/Agent.md` 补领域词汇与 `setMode` 的"先落主进程"约定。
+- 根 `Agent.md`：演示清单补「Plan / Build 与任务清单」一步。
+- `docs/planning/v1-delivery-plan.md`：§1.1 新增第十期行（1001 项）、§1.2 收敛段与 §3 第九期状态段改为
+  "顺延项已由第十期完成"、§1.3 能控行补模式、§2 状态注更新到 2026-12-25。
+- 验证：纯文档改动，`pnpm check` 仍 1001 项全绿。
 
 ## 5. 遗留待办
 

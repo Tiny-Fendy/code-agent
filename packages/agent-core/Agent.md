@@ -60,10 +60,16 @@ src/
 | `run_command` | 执行 Shell 命令 | **是** |
 | `web_fetch` | 抓取网页并转 Markdown（turndown） | **是** |
 | `ask_user` | 向用户提问（选项 / 自由文本） | 否 |
+| `todo_write` | 维护会话任务清单（全量替换，空数组清空） | 否 |
 | `finish` | 主动结束任务并给出总结 | 否 |
 
 工具新增只需实现 `Tool` / `BaseTool` 并在 `ToolManager.createBuiltinTools()` 里加一行；
 宿主也可通过 `ToolManager.register()` 追加自定义工具。
+
+**会话模式**：`AgentOptions.mode`（`plan` / `build`，默认 `build`）决定工具可见性——
+`plan` 只保留 `readOnly` 工具（`list_dir` / `read_file` / `search_by_regex` / `web_fetch` /
+`todo_write`）加控制流工具（`finish` / `ask_user`）。最终可见性 =
+全部工具 ∩ 模式白名单 ∩ 权限策略（deny 剔除），`setMode()` 重算并替换 system prompt 的模式段。
 
 ## 核心模块说明
 
