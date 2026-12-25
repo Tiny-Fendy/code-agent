@@ -25,6 +25,7 @@ import { WorkspaceRunDiff } from '../../store/runDiff';
 import { WorkspaceRollback } from '../../store/rollback';
 import { RunTraceWriter, WorkspaceRunTrace, cleanupAllTraces } from '../../store/trace';
 import { PROTECTED_TOOLS } from '../../store/permissionsSchema';
+import { PreferencesStore } from '../../store/PreferencesStore';
 
 export async function registerServices(
   router: RpcRouter<MainServices>,
@@ -76,6 +77,10 @@ export async function registerServices(
   // 策略读缓存：保存后确认/拒绝判定实时生效；可见性随下一次 Agent 重建
   const toolPolicy = new PermissionsToolPolicy(() => permissionsService.getCached());
 
+  // 界面偏好：只影响「新建会话的初始模式」，与 config（模型/凭据）分区存放
+  const preferencesStore = new PreferencesStore({ paths, files: fileStore, logger });
+  await preferencesStore.load();
+
   // 会话在启动时预热：send / getSession 因此可同步返回，忙锁由内核保证。
   // ChatServiceImpl 先构造以绑定 ask_user 端口，再 init 固化到会话 ports。
   // 存储使用 userData 下的 JSON 分区；init 会扫描并恢复最近一个未关闭会话。
@@ -101,6 +106,11 @@ export async function registerServices(
     runTrace: new WorkspaceRunTrace({ paths, logger, fileStore }),
     // 权限：permissions.json 的 allow / deny 清单翻译成内核三态判定
     toolPolicy,
+    // 偏好：新建会话沿用上次切换的模式；切换成功后回写偏好
+    defaultMode: () => preferencesStore.getCached().defaultMode,
+    onModeChanged: (mode) => {
+      void preferencesStore.setDefaultMode(mode);
+    },
   });
   const chatService = new ChatServiceImpl(sessionHost);
   await sessionHost.init();

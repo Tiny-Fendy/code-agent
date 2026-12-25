@@ -169,8 +169,8 @@
 
 ## 5. 遗留待办
 
-- **记住上次模式（偏好层）**：新建会话现在固定回到 `build`。若用户希望「上次切到 plan，新建会话仍是 plan」，
-  需要一条应用级偏好（`config.json` 或独立 preferences 分区），与「模式属于会话状态」的语义区分开，本期不做。
+- ~~**记住上次模式（偏好层）**~~：**已由 [013-mode-preference](../013-mode-preference/change.md) 完成**
+  （新增 `preferences.json` 存 `defaultMode`，新建会话沿用上次切换的模式）。
 - **命令级规则（规则 DSL）**：现在 Plan 模式按工具粒度收窄，`run_command` 整体不可见，因此 plan 阶段
   跑不了 `git status` / `git diff` 这类只读命令。要做到「允许 `git status`、禁止 `git commit`」需要
   `run_command(git status*)` 形式的参数级规则，属规则 DSL 范畴，v1 不做。

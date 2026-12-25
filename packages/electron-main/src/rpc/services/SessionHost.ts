@@ -81,6 +81,8 @@ export interface SessionCreateOptions {
   config: AgentConfig;
   scope: SessionScope;
   ports: SessionPorts;
+  /** 新会话初始模式；缺省由内核按 build 处理（偏好层注入） */
+  mode?: AgentMode;
 }
 
 /** 会话工厂：默认创建真实内核 Session，测试可注入替身 */
@@ -119,6 +121,15 @@ export interface SessionHostDeps {
   runTrace?: RunTraceReader;
   /** 工具权限策略：缺省不启用（全部按工具元数据走确认） */
   toolPolicy?: ToolPolicy;
+  /**
+   * 新建会话的初始模式：缺省 `build`
+   *
+   * 模式本身是会话状态（`meta.json`）；这里读的是应用偏好「上次用的模式」，
+   * 只决定新会话从哪里开始，不影响已存在的会话。
+   */
+  defaultMode?: () => AgentMode;
+  /** 会话模式切换成功后的通知（宿主据此更新偏好，不参与会话状态） */
+  onModeChanged?: (mode: AgentMode) => void;
 }
 
 /** 待决确认：完整键与决议函数 */
@@ -330,9 +341,12 @@ export class SessionHost {
    *
    * 校验与落盘都在内核：忙 / 已关闭由 `Session.setMode` 抛错，
    * 宿主编排层只做转发，避免同一套状态规则在两层各写一遍。
+   * 成功后再通知外部（宿主用它把模式记为「新建会话的默认值」）。
    */
   async setMode(mode: AgentMode): Promise<SessionInfo> {
-    return this.requireSession().setMode(mode);
+    const info = await this.requireSession().setMode(mode);
+    this.deps.onModeChanged?.(mode);
+    return info;
   }
 
   /**
@@ -635,7 +649,10 @@ export class SessionHost {
     const memory = await this.loadProjectMemory();
     const verificationCommand = await this.loadVerificationCommand();
     const options = this.buildOptions({ memory, verificationCommand });
-    const session = await this.createSession(options);
+    const defaultMode = this.deps.defaultMode?.();
+    const session = await this.createSession(
+      defaultMode ? { ...options, mode: defaultMode } : options,
+    );
     this.deps.logger.info('会话就绪', {
       sessionId: session.id,
       workspace: options.scope.workspace,

@@ -7,6 +7,7 @@
  * 分区（v1）：
  *   <root>/config.json
  *   <root>/permissions.json
+ *   <root>/preferences.json
  *   <root>/logs/app-YYYYMMDD.jsonl
  *   <root>/sessions/<sessionId>/meta.json
  *   <root>/sessions/<sessionId>/todos.json
@@ -43,6 +44,10 @@ export class StoragePaths {
 
   permissionsFile(): string {
     return path.join(this.root, 'permissions.json');
+  }
+
+  preferencesFile(): string {
+    return path.join(this.root, 'preferences.json');
   }
 
   logsDir(): string {

@@ -84,8 +84,9 @@ Agent 保持无会话概念，不引入 ID、状态机、持久化。Session 在
 
 `mode ∈ { 'plan', 'build' }`，默认 `build`（等同第十期之前的行为）。
 
-- **归属**：模式是会话状态，落在 `meta.json`，不进 `scope`（`scope` 创建后不可变，模式要能中途切）；
-  新建会话固定回到 `build`——「记住上次模式」属应用偏好，不在本期。
+- **归属**：模式是会话状态，落在 `meta.json`，不进 `scope`（`scope` 创建后不可变，模式要能中途切）。
+  新建会话的**初始值**来自宿主偏好（`preferences.json` 的 `defaultMode`，缺省 `build`）：
+  模式与会话绑定，"上次用到哪"属应用偏好，两者分开存放。
 - **plan 的能力边界**：模型可见工具 = 全部工具 ∩ 模式白名单 ∩ 权限策略。模式白名单按工具的
   `readOnly` 元数据生成（只读工具 + `finish` / `ask_user` / `todo_write`），因此
   `write_file` / `edit_file` / `run_command` 在 plan 下**对模型不可见**，不是"调了再拒"。

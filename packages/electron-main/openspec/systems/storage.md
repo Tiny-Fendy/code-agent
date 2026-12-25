@@ -25,6 +25,7 @@
 <userData>/
 ├── config.json
 ├── permissions.json                      # 第九期起：工具名 allow / deny 清单
+├── preferences.json                      # 第十一期：界面偏好（defaultMode）
 ├── logs/                                 # 第七期：运行日志（JSONL，按大小/天数轮转）
 └── sessions/<sessionId>/
     ├── meta.json                         # 含 mode（plan / build，缺失按 build）

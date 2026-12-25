@@ -122,7 +122,8 @@ bootstrap()
 `packages/agent-core/openspec/systems/session.md` §3.3 / §3.4）：
 
 - `chat.setMode(mode)` → `SessionHost.setMode` → `Session.setMode`（仅 idle 可切）；
-  模式写 `meta.json`，可见性由内核按「模式白名单 ∩ 权限策略」重算
+  模式写 `meta.json`，可见性由内核按「模式白名单 ∩ 权限策略」重算；
+  切换成功后宿主把模式回写 `preferences.json` 的 `defaultMode`，**新建会话**沿用该偏好
 - `chat.getSession()` 的 `SessionInfo` 带 `mode` 与 `todos`，不单开读接口
 - 清单由 `JsonSessionStore.saveTodos` 写入 `sessions/<id>/todos.json`，缺失按空清单
 

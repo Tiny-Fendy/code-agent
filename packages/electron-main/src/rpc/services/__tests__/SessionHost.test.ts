@@ -23,6 +23,7 @@ import type {
   RunTraceSink,
   ToolConfirmRequest,
   ToolPolicy,
+  AgentMode,
 } from '@code-agent/agent-core';
 import { SessionHost, type SessionCreateOptions } from '../SessionHost';
 import type { ProjectMemoryReader } from '../../../project/projectMemory';
@@ -125,6 +126,7 @@ function createHarness(
   readProjectMemory?: ProjectMemoryReader,
   verification?: VerificationPort,
   toolPolicy?: ToolPolicy,
+  modeDeps?: { defaultMode?: () => AgentMode; onModeChanged?: (mode: AgentMode) => void },
 ) {
   const config = { value: structuredClone(APP_CONFIG) };
   const project = { projectPath: '/tmp/project' as string | null };
@@ -137,6 +139,8 @@ function createHarness(
     readProjectMemory: readProjectMemory ?? (async () => undefined),
     ...(verification ? { verification } : {}),
     ...(toolPolicy ? { toolPolicy } : {}),
+    ...(modeDeps?.defaultMode ? { defaultMode: modeDeps.defaultMode } : {}),
+    ...(modeDeps?.onModeChanged ? { onModeChanged: modeDeps.onModeChanged } : {}),
     createSession: async (options) => {
       const session = new FakeSession(options);
       if (scriptFor) session.script = scriptFor(session);
@@ -227,6 +231,36 @@ describe('SessionHost 会话创建', () => {
 
     expect(info.mode).toBe('plan');
     expect(h.sessions[0].info.mode).toBe('plan');
+  });
+
+  it('切模式成功后通知宿主更新偏好', async () => {
+    const onModeChanged = vi.fn();
+    const h = createHarness(undefined, undefined, undefined, undefined, { onModeChanged });
+    await h.host.init();
+
+    await h.host.setMode('plan');
+
+    expect(onModeChanged).toHaveBeenCalledWith('plan');
+  });
+
+  it('新建会话沿用偏好里的默认模式', async () => {
+    const h = createHarness(undefined, undefined, undefined, undefined, {
+      defaultMode: () => 'plan',
+    });
+    await h.host.init();
+
+    const info = await h.host.newSession();
+
+    expect(h.sessions.at(-1)?.options.mode).toBe('plan');
+    // 假会话固定返回 build，这里只断言宿主把偏好传给了工厂
+    expect(info.sessionId).toBeTruthy();
+  });
+
+  it('未注入偏好时不传 mode，由内核按 build 处理', async () => {
+    const h = createHarness();
+    await h.host.init();
+
+    expect(h.sessions[0].options.mode).toBeUndefined();
   });
 
   it('新会话把 AGENTS.md 读入 scope.projectMemory', async () => {
